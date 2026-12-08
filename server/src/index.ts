@@ -9,11 +9,15 @@ import { createInviteOrCodeGuard } from "./middleware/inviteOrCode.js";
 import { requireSession } from "./middleware/requireSession.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { groupsRouter } from "./routes/groups.js";
+import { chatRouter } from "./routes/chat.js";
 import { avatarsRouter } from "./routes/avatars.js";
 import { invitesRouter } from "./routes/invites.js";
 import { profileRouter } from "./routes/profile.js";
 import { roomsRouter } from "./routes/rooms.js";
 import { tokenRouter } from "./routes/token.js";
+import { setMessageStore } from "./chat/store.js";
+import { openFileMessageStore } from "./chat/storeFile.js";
+import { openPgMessageStore } from "./chat/storePg.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { cleanupPhotos } from "./profile/profile.js";
 import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
@@ -49,6 +53,9 @@ const photos = pool ? setPhotoStore(openPgPhotoStore(pool)) : await initPhotoSto
 await cleanupPhotos(db, photos).catch(() => 0);
 setInterval(() => void cleanupPhotos(db, photos).catch(() => 0), 60 * 60 * 1000).unref();
 
+// Mensagens de texto dos canais (tabela `messages` no Postgres, ou `messages.json` em DATA_DIR).
+const messages = setMessageStore(pool ? openPgMessageStore(pool) : await openFileMessageStore(env.dataDir));
+
 // Convidados são temporários: tira dos grupos quem já saiu (ao iniciar e a cada hora).
 await pruneGuestMembers(db);
 setInterval(() => void pruneGuestMembers(db).catch(() => undefined), 60 * 60 * 1000).unref();
@@ -80,6 +87,7 @@ app.use("/api/invites", invitesRouter);
 app.use("/api/avatars", avatarsRouter);
 app.use("/api/profile", requireSession, profileRouter);
 app.use("/api/groups", requireSession, groupsRouter);
+app.use("/api/chat", requireSession, chatRouter);
 app.use("/api/token", requireSession, tokenRouter);
 app.use("/api/rooms", requireSession, roomsRouter);
 
@@ -129,6 +137,7 @@ async function shutdown(signal: string): Promise<void> {
   const timeout = setTimeout(() => process.exit(1), 10_000);
   try {
     await db.flush();
+    await messages.flush();
     await pool?.end();
   } catch (err) {
     console.error("Erro ao finalizar:", err);

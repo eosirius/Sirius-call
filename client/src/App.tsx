@@ -1,6 +1,8 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
+import ChatProvider from "./components/ChatProvider";
+import { useChat } from "./hooks/useChat";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
 import RoomPage from "./pages/RoomPage";
@@ -34,13 +36,26 @@ export default function App() {
     case "anonymous":
       return <AuthPage />;
     case "authenticated":
-      return <SignedInApp user={state.user} />;
+      return (
+        <ChatProvider user={state.user}>
+          <SignedInApp user={state.user} />
+        </ChatProvider>
+      );
   }
 }
 
 /** O app para quem já está logado. Ao sair da conta ele é desmontado, então a sala atual é descartada junto. */
 function SignedInApp({ user }: { user: AuthUser }) {
   const [session, setSession] = useState<Session | null>(null);
+  const { openChannelId, closeChat } = useChat();
+
+  // Entrou numa chamada: o chat aberto só continua se for o do próprio canal (aí aparece ao lado da sala).
+  const room = session?.room ?? null;
+  useEffect(() => {
+    if (room && openChannelId && room !== `ch:${openChannelId}`) closeChat();
+    // Só reage à troca de sala, não ao abrir um chat de outro canal durante a chamada.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room]);
 
   // Troca de sala ou canal: pede um token novo para o destino (o nome continua o da sessão).
   const handleSwitch = useCallback(

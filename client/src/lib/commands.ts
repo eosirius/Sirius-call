@@ -23,6 +23,8 @@ export interface CommandContext {
   /** Sala (LiveKit) da chamada atual, para marcar o canal em que a pessoa está. */
   currentRoom?: string;
   joinChannel: (channel: Channel) => void;
+  /** Abre o chat de texto de um canal (sem entrar na chamada). */
+  openChat?: (channel: Channel) => void;
   viewGroup: (groupId: string) => void;
   openSettings: (tab?: SettingsTabId) => void;
   openAddGroup: () => void;
@@ -67,7 +69,20 @@ export function buildCommands(ctx: CommandContext): Command[] {
       };
     });
 
-  if (ctx.viewed) commands.push(...channelCommands(ctx.viewed));
+  const chatCommands = (group: Group): Command[] =>
+    ctx.openChat
+      ? group.channels.map((channel) => ({
+          id: `chat:${channel.id}`,
+          kind: "channel" as const,
+          title: `Chat de ${channel.name}`,
+          subtitle: `${group.name} · mensagens de texto`,
+          keywords: "chat mensagem mensagens texto conversa escrever",
+          glyphSeed: group.id,
+          run: () => ctx.openChat?.(channel),
+        }))
+      : [];
+
+  if (ctx.viewed) commands.push(...channelCommands(ctx.viewed), ...chatCommands(ctx.viewed));
   for (const group of ctx.groups) {
     if (group.id !== ctx.viewed?.id) commands.push(...channelCommands(group));
   }

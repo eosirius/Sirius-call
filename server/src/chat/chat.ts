@@ -1,0 +1,123 @@
+import { isGuestId } from "../auth/sessions.js";
+import { findChannelForMember } from "../groups/groups.js";
+import { getAvatar, getBanner } from "../profile/profile.js";
+import type { DbStore } from "../storage/database.js";
+import type { GroupRecord } from "../storage/types.js";
+import type { MessageStore, StoredMessage } from "./store.js";
+
+/** Limites do chat: um servidor de amigos não precisa guardar nem aceitar mais do que isto. */
+export const CHAT_LIMITS = {
+  maxChars: 2000,
+  /** Mensagens guardadas por canal; as mais antigas somem. */
+  keepPerChannel: 500,
+  pageSize: 50,
+  maxPageSize: 100,
+} as const;
+
+/** Uma mensagem como o app recebe: com o avatar e o banner atuais de quem escreveu. */
+export interface ChatMessageView {
+  id: number;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  avatar: string | null;
+  banner: string | null;
+  body: string;
+  createdAt: number;
+}
+
+export type ChatError = "not-found" | "forbidden" | "empty" | "too-long";
+export type ChatResult<T> = { ok: true; value: T } | { ok: false; error: ChatError };
+
+const fail = (error: ChatError): { ok: false; error: ChatError } => ({ ok: false, error });
+const ok = <T>(value: T): { ok: true; value: T } => ({ ok: true, value });
+
+// Caracteres de controle (menos quebra de linha e tab) não têm lugar numa conversa.
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/** Limpa o texto digitado. Vazio ou grande demais vira erro. */
+export function normalizeBody(input: unknown): ChatResult<string> {
+  if (typeof input !== "string") return fail("empty");
+  const text = input.replace(/\r\n?/g, "\n").replace(CONTROL_CHARS, "").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length === 0) return fail("empty");
+  if (text.length > CHAT_LIMITS.maxChars) return fail("too-long");
+  return ok(text);
+}
+
+export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageView {
+  const who = { kind: isGuestId(message.authorId) ? ("guest" as const) : ("user" as const), subjectId: message.authorId };
+  return {
+    ...message,
+    avatar: getAvatar(db, who),
+    banner: getBanner(db, who),
+  };
+}
+
+interface Actor {
+  subjectId: string;
+  displayName: string;
+}
+
+/** Escreve uma mensagem num canal. Só membros do grupo escrevem; para quem não é, o canal "não existe". */
+export async function postMessage(
+  db: DbStore,
+  store: MessageStore,
+  actor: Actor,
+  channelId: string,
+  rawBody: unknown,
+  now: number = Date.now()
+): Promise<ChatResult<{ message: ChatMessageView; group: GroupRecord }>> {
+  const found = findChannelForMember(db, actor.subjectId, channelId);
+  if (!found) return fail("not-found");
+  const body = normalizeBody(rawBody);
+  if (!body.ok) return body;
+
+  const stored = await store.add(
+    { channelId, authorId: actor.subjectId, authorName: actor.displayName, body: body.value, createdAt: now },
+    CHAT_LIMITS.keepPerChannel
+  );
+  return ok({ message: toMessageView(db, stored), group: found.group });
+}
+
+export interface HistoryPage {
+  messages: ChatMessageView[];
+  hasMore: boolean;
+}
+
+/** Lê mensagens de um canal. `before` carrega o histórico; `after` recupera o que passou durante uma queda de conexão. */
+export async function readMessages(
+  db: DbStore,
+  store: MessageStore,
+  subjectId: string,
+  channelId: string,
+  options: { before?: number; after?: number; limit?: number }
+): Promise<ChatResult<HistoryPage>> {
+  if (!findChannelForMember(db, subjectId, channelId)) return fail("not-found");
+  const limit = Math.min(CHAT_LIMITS.maxPageSize, Math.max(1, Math.floor(options.limit ?? CHAT_LIMITS.pageSize)));
+  const page = await store.list(channelId, { before: options.before, after: options.after, limit });
+  return ok({ messages: page.messages.map((m) => toMessageView(db, m)), hasMore: page.hasMore });
+}
+
+/** Apaga uma mensagem: quem escreveu ou o dono do grupo. */
+export async function removeMessage(
+  db: DbStore,
+  store: MessageStore,
+  subjectId: string,
+  channelId: string,
+  messageId: number
+): Promise<ChatResult<{ group: GroupRecord }>> {
+  const found = findChannelForMember(db, subjectId, channelId);
+  if (!found) return fail("not-found");
+  const message = await store.get(channelId, messageId);
+  if (!message) return fail("not-found");
+  if (message.authorId !== subjectId && found.group.ownerId !== subjectId) return fail("forbidden");
+  await store.remove(channelId, messageId);
+  return ok({ group: found.group });
+}
+
+/** Lê um inteiro positivo de um parâmetro de URL (ou undefined se não veio ou é inválido). */
+export function parseId(value: unknown): number | undefined {
+  if (typeof value !== "string" || !/^\d{1,15}$/.test(value)) return undefined;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}

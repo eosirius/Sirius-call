@@ -157,4 +157,15 @@ export async function ensureSchema(pool: SqlPool): Promise<void> {
       data       bytea NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     )`);
+  // Mensagens de texto dos canais (o servidor guarda só as 500 mais recentes de cada um).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS messages (
+      id          bigserial PRIMARY KEY,
+      channel_id  text NOT NULL,
+      author_id   text NOT NULL,
+      author_name text NOT NULL,
+      body        text NOT NULL,
+      created_at  bigint NOT NULL
+    )`);
+  await pool.query("CREATE INDEX IF NOT EXISTS messages_channel_idx ON messages (channel_id, id)");
 }

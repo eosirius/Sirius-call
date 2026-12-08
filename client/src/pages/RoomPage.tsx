@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
-import CallFrame from "../components/call/CallFrame";
+import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
 import CallSounds from "../components/CallSounds";
 import ControlBar from "../components/ControlBar";
 import MicNoiseFilter from "../components/MicNoiseFilter";
 import DeviceSync from "../components/DeviceSync";
 import RoomLayout from "../components/RoomLayout";
+import type { ChatSlot } from "../components/shell/AppFrame";
 import SettingsDialog from "../components/settings/SettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
 import { useSettings } from "../hooks/useSettings";
@@ -90,15 +91,28 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
             onOpenSettings={openSettings}
             onOpenPalette={actions.openPalette}
             onError={setError}
+            chatChannelId={channelIdOfRoom(session.room)}
           />
         )}
       >
-        {error && (
-          <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-400">
-            {error}
-          </p>
-        )}
-        <RoomLayout />
+        {(chat: ChatSlot) =>
+          // Chat de outro canal: ocupa a tela e a chamada segue ativa (o dock continua com microfone e tudo mais).
+          chat.panel && chat.layout === "full" ? (
+            chat.panel
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-3">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {error && (
+                  <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-400">
+                    {error}
+                  </p>
+                )}
+                <RoomLayout />
+              </div>
+              {chat.panel}
+            </div>
+          )
+        }
       </CallFrame>
 
       <SettingsDialog

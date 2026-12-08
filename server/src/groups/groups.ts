@@ -24,6 +24,11 @@ export function channelRoomName(channelId: string): string {
   return `${CHANNEL_ROOM_PREFIX}${channelId}`;
 }
 
+/** O id do canal a partir do nome da sala de chamada dele ("ch:abc" -> "abc"). */
+export function channelIdOfRoom(roomName: string): string {
+  return roomName.startsWith(CHANNEL_ROOM_PREFIX) ? roomName.slice(CHANNEL_ROOM_PREFIX.length) : roomName;
+}
+
 export function isChannelRoom(roomName: string): boolean {
   return roomName.startsWith(CHANNEL_ROOM_PREFIX);
 }

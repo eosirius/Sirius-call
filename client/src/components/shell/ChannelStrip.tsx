@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { useChat, useUnread } from "../../hooks/useChat";
 import { createChannel, type Channel, type Group, type Participant } from "../../lib/api";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, PlusIcon, SpeakerIcon } from "../icons";
+import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon } from "../icons";
 
 interface ChannelStripProps {
   /** Constelação vista agora (null quando a pessoa ainda não tem nenhuma). */
@@ -34,6 +35,35 @@ function Faces({ participants }: { participants: Participant[] }) {
       </span>
       {extra > 0 && <span className="ml-1 text-xs opacity-80">+{extra}</span>}
     </span>
+  );
+}
+
+/** Botão pequeno ao lado do canal: abre o chat de texto dele (com o número de mensagens novas). */
+function ChatButton({ channelId, name }: { channelId: string; name: string }) {
+  const { openChannelId, openChat, closeChat } = useChat();
+  const unread = useUnread(channelId);
+  const open = openChannelId === channelId;
+  return (
+    <button
+      type="button"
+      onClick={() => (open ? closeChat() : openChat(channelId))}
+      aria-pressed={open}
+      aria-label={unread > 0 ? `Chat de ${name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${name}`}
+      title={`Chat de ${name}`}
+      className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white ${
+        open ? "bg-accent text-surface-900" : "bg-surface-700/80 text-gray-300 hover:bg-surface-600 hover:text-white"
+      }`}
+    >
+      <ChatIcon className="h-4 w-4" />
+      {unread > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white"
+        >
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -73,7 +103,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
         {group?.channels.map((channel) => {
           const current = currentRoom !== undefined && channel.room === currentRoom;
           return (
-            <li key={channel.id} className="shrink-0">
+            <li key={channel.id} className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 disabled={disabled || current}
@@ -87,6 +117,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
                 <span className="max-w-[10rem] truncate font-medium">{channel.name}</span>
                 <Faces participants={channel.participants} />
               </button>
+              <ChatButton channelId={channel.id} name={channel.name} />
             </li>
           );
         })}

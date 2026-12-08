@@ -8,8 +8,14 @@ import { avatarFromMetadata } from "../../lib/avatars/descriptor";
 import { bannerFromMetadata } from "../../lib/banners/catalog";
 import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
 import type { SettingsTabId } from "../settings/settingsTabs";
-import AppFrame, { type FrameActions } from "../shell/AppFrame";
+import { useChat } from "../../hooks/useChat";
+import AppFrame, { type ChatSlot, type FrameActions } from "../shell/AppFrame";
 import Toast from "../Toast";
+
+/** O id do canal a partir do nome da sala ("ch:abc" -> "abc"); salas rápidas não têm canal (null). */
+export function channelIdOfRoom(room: string): string | null {
+  return room.startsWith("ch:") ? room.slice(3) : null;
+}
 
 interface CallFrameProps {
   session: Session;
@@ -18,8 +24,8 @@ interface CallFrameProps {
   onOpenSettings: (tab?: SettingsTabId) => void;
   /** O dock com os controles da chamada. */
   dock: (actions: FrameActions) => ReactNode;
-  /** A sala em si (grade de participantes, tela compartilhada...). */
-  children: ReactNode;
+  /** A sala em si (grade de participantes, tela compartilhada...). Recebe o chat aberto, para colocá-lo ao lado ou no lugar da sala. */
+  children: (chat: ChatSlot) => ReactNode;
 }
 
 /**
@@ -34,6 +40,9 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
   const { toast, show } = useToast();
   const { viewed, setViewGroupId, acceptInvite } = useGroupView(groups, refresh, show, session.room);
   const [switching, setSwitching] = useState(false);
+  const { openChannelId } = useChat();
+  // O chat do canal em que estou aparece ao lado da chamada; o de outro canal toma o lugar dela (a chamada continua).
+  const chatIsHere = openChannelId !== null && channelIdOfRoom(session.room) === openChannelId;
 
   // Na sala atual usamos a lista ao vivo do LiveKit, que é mais rápida que a consulta ao servidor.
   const live = liveParticipants.map((p) => ({
@@ -73,10 +82,16 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
         onJoinChannel={(channel) => void goTo({ kind: "channel", channelId: channel.id })}
         onJoinQuickRoom={(room) => void goTo({ kind: "room", room })}
         onOpenSettings={onOpenSettings}
+        chatLayout={chatIsHere ? "side" : "full"}
+        chatCloseLabel={chatIsHere ? "Fechar chat" : "Voltar à chamada"}
         dock={dock}
       >
-        <h1 className="sr-only">{session.title}</h1>
-        {children}
+        {(_actions: FrameActions, chat: ChatSlot) => (
+          <>
+            <h1 className="sr-only">{session.title}</h1>
+            {children(chat)}
+          </>
+        )}
       </AppFrame>
       <Toast toast={toast} />
     </>

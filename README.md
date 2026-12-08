@@ -62,6 +62,15 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 - Banners são só para contas (convidados veem os dos outros, mas não escolhem). O banner aparece no cartão que abre ao clicar numa pessoa em **Tripulação**.
 - Como funciona: o banner é só o id (`sirius`, `y3`...) guardado na conta e enviado no metadata do participante junto com o avatar. O servidor confere a idade da conta ao escolher (`403` se ainda estiver trancado).
 
+### Chat de texto
+
+- Todo canal de uma constelação tem **voz e texto**. O ícone de balão ao lado do nome do canal (no alto) e nos cartões do início abre o chat sem entrar na chamada; dentro da chamada, o botão de balão no dock abre o chat ao lado da sala. Também dá para abrir pela busca (Ctrl+K → "Chat de ...").
+- Dá para ler e escrever em outro canal **sem sair da chamada**: o chat toma o lugar da sala e o botão "Voltar à chamada" traz tudo de volta (microfone, fones e câmera continuam funcionando).
+- Mensagens chegam em tempo real e ficam salvas no Postgres: as **500 mais recentes de cada canal** (as mais antigas são apagadas), com "Mostrar mensagens mais antigas" para o histórico. Cada mensagem tem até **2000 caracteres**; Enter envia, Shift+Enter quebra a linha; links http/https ficam clicáveis. Quem escreveu ou o dono da constelação pode apagar uma mensagem. Há um limite de 8 mensagens a cada 10 segundos por pessoa.
+- Convidados leem e escrevem nos grupos em que entraram por convite. Salas rápidas não têm chat. Apagar um canal ou grupo apaga as mensagens dele.
+- O número vermelho mostra o que chegou nos canais enquanto o app estava aberto (ainda não guardamos "lido até aqui" no servidor, então ao reabrir o app a contagem começa do zero).
+- Como funciona: o app mantém uma conexão HTTP aberta (SSE, `/api/chat/stream`) que recebe as mensagens novas dos seus grupos; se ela cair, reconecta sozinha e busca o que perdeu. Enviar é um `POST`. Sem Socket.io. A tabela `messages` é criada sozinha no próximo deploy; nada a configurar. Sem `DATABASE_URL` (modo local) as mensagens ficam em `server/data/messages.json`.
+
 ## Convites
 
 - O **dono** do grupo abre o seletor de constelações no alto (ou usa Ctrl+K → "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
@@ -146,6 +155,10 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`) e `banner` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
 | DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
+| GET | `/api/chat/stream` | Logado. Conexão SSE: eventos `ready`, `message` (`{ message }`) e `removed` (`{ channelId, id }`) dos canais dos seus grupos |
+| GET | `/api/chat/:canal/messages` | Logado, membro do grupo. `?before=<id>` (histórico), `?after=<id>` (recuperar), `?limit=` (até 100). Devolve `{ messages, hasMore }` |
+| POST | `/api/chat/:canal/messages` | Logado, membro. `{ body }` (até 2000 caracteres). `429` se mandar rápido demais |
+| DELETE | `/api/chat/:canal/messages/:id` | Quem escreveu ou o dono do grupo |
 | GET | `/api/profile/banners` | Só conta. `{ banner, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft }], next }` |
 | PUT | `/api/profile/banner` | Só conta. `{ banner: "d7" \| null }`; `403` se o banner ainda estiver trancado |
 | PUT | `/api/profile/photo` | Só conta. Corpo = imagem JPEG/WebP (até 64 KB) com `Content-Type` correspondente. Devolve `{ avatar }` |

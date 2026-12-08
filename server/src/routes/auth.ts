@@ -18,6 +18,8 @@ interface PublicSession {
   kind: "user" | "guest";
   displayName: string;
   expiresAt: number;
+  /** Id da pessoa: o app usa para reconhecer as próprias mensagens no chat. */
+  id: string;
   avatar: string | null;
   banner: string | null;
 }
@@ -147,6 +149,7 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
   router.get("/me", requireSession, (req, res) => {
     const auth = req.auth!;
     res.json({
+      id: auth.subjectId,
       kind: auth.kind,
       displayName: auth.displayName,
       avatar: getAvatar(getDb(), auth),
@@ -169,9 +172,17 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
 
 function toPublic(
   token: string,
-  session: { kind: "user" | "guest"; displayName: string; expiresAt: number },
+  session: { kind: "user" | "guest"; subjectId: string; displayName: string; expiresAt: number },
   avatar: string | null,
   banner: string | null = null
 ): PublicSession {
-  return { token, kind: session.kind, displayName: session.displayName, expiresAt: session.expiresAt, avatar, banner };
+  return {
+    token,
+    kind: session.kind,
+    displayName: session.displayName,
+    expiresAt: session.expiresAt,
+    id: session.subjectId,
+    avatar,
+    banner,
+  };
 }

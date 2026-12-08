@@ -1,6 +1,7 @@
+import { useChat, useUnread } from "../../hooks/useChat";
 import type { AuthUser, Channel, Group } from "../../lib/api";
 import Avatar from "../Avatar";
-import { SpeakerIcon } from "../icons";
+import { ChatIcon, SpeakerIcon } from "../icons";
 import { StarMark } from "../Logo";
 import ConstellationGlyph from "../shell/ConstellationGlyph";
 
@@ -22,8 +23,10 @@ const MAX_NAMES = 4;
 function ChannelCard({ channel, busy, onJoin }: { channel: Channel; busy: boolean; onJoin: (channel: Channel) => void }) {
   const people = channel.participants;
   const extra = people.length - MAX_NAMES;
+  const { openChat } = useChat();
+  const unread = useUnread(channel.id);
   return (
-    <li>
+    <li className="relative">
       <button
         type="button"
         disabled={busy}
@@ -31,7 +34,7 @@ function ChannelCard({ channel, busy, onJoin }: { channel: Channel; busy: boolea
         aria-label={`Entrar no canal ${channel.name}`}
         className="flex h-full min-h-[7.5rem] w-full flex-col gap-3 rounded-2xl bg-surface-700/70 p-4 text-left outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-60"
       >
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2 pr-10">
           <SpeakerIcon className="h-5 w-5 shrink-0 text-accent-hover" />
           <span className="min-w-0 flex-1 truncate font-semibold">{channel.name}</span>
           {people.length > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-speaking" aria-hidden="true" />}
@@ -48,6 +51,23 @@ function ChannelCard({ channel, busy, onJoin }: { channel: Channel; busy: boolea
               </span>
             ))}
             {extra > 0 && <span className="block text-xs text-gray-400">e mais {extra}</span>}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={() => openChat(channel.id)}
+        aria-label={unread > 0 ? `Abrir chat de ${channel.name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Abrir chat de ${channel.name}`}
+        title={`Chat de ${channel.name}`}
+        className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-surface-800/80 text-gray-300 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-white"
+      >
+        <ChatIcon className="h-4 w-4" />
+        {unread > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white"
+          >
+            {unread > 99 ? "99+" : unread}
           </span>
         )}
       </button>

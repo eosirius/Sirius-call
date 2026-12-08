@@ -88,11 +88,15 @@ export interface AuthSession {
   kind: "user" | "guest";
   displayName: string;
   expiresAt: number;
+  /** Id da pessoa (o mesmo que aparece como autor das mensagens do chat). */
+  id: string;
   avatar: string | null;
   banner?: string | null;
 }
 
 export interface AuthUser {
+  /** Id da pessoa (o mesmo que aparece como autor das mensagens do chat). */
+  id: string;
   kind: "user" | "guest";
   displayName: string;
   avatar: string | null;
@@ -330,4 +334,64 @@ export async function setProfileBanner(banner: string | null): Promise<string | 
     body: JSON.stringify({ banner }),
   });
   return data.banner;
+}
+
+// ---- Chat de texto ------------------------------------------------------------------------------
+
+/** Uma mensagem de um canal, como o servidor entrega (com o avatar e o banner atuais de quem escreveu). */
+export interface ChatMessage {
+  id: number;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  avatar: string | null;
+  banner: string | null;
+  body: string;
+  createdAt: number;
+}
+
+export interface ChatPage {
+  /** Da mais antiga para a mais nova. */
+  messages: ChatMessage[];
+  hasMore: boolean;
+}
+
+/** Sem opções: as mensagens mais recentes. `before`: o histórico anterior a um id. `after`: o que veio depois de um id. */
+export function fetchChatMessages(channelId: string, options: { before?: number; after?: number; limit?: number } = {}): Promise<ChatPage> {
+  const params = new URLSearchParams();
+  if (options.before !== undefined) params.set("before", String(options.before));
+  if (options.after !== undefined) params.set("after", String(options.after));
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  const query = params.toString();
+  return request<ChatPage>(`/api/chat/${encodeURIComponent(channelId)}/messages${query ? `?${query}` : ""}`);
+}
+
+export async function sendChatMessage(channelId: string, body: string): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body });
+  return data.message;
+}
+
+export function deleteChatMessage(channelId: string, id: number): Promise<void> {
+  return request<void>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}`, { method: "DELETE" });
+}
+
+/**
+ * Abre a conexão de tempo real (SSE) do chat. Usamos fetch em vez de EventSource porque o EventSource
+ * não deixa mandar o cabeçalho Authorization. Devolve a resposta já aberta; quem chama lê o corpo.
+ */
+export async function openChatStream(signal: AbortSignal): Promise<Response> {
+  const sentToken = authToken;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/chat/stream`, {
+      headers: { Accept: "text/event-stream", ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}) },
+      signal,
+    });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    throw new ApiError("Não foi possível falar com o servidor.", 0);
+  }
+  if (res.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
+  if (!res.ok || !res.body) throw new ApiError(`Erro ${res.status} ao abrir o chat.`, res.status);
+  return res;
 }

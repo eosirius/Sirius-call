@@ -1,6 +1,8 @@
 import type { Response } from "express";
 import { Router } from "express";
+import { getMessageStore } from "../chat/store.js";
 import {
+  channelIdOfRoom,
   createChannel,
   createGroup,
   deleteChannel,
@@ -96,6 +98,8 @@ groupsRouter.delete("/:groupId", requireAccount, async (req, res, next) => {
 
     // Desconecta quem ainda estava nos canais apagados.
     await Promise.all(result.value.roomNames.map(closeRoom));
+    // As conversas dos canais apagados vão embora junto.
+    await getMessageStore().removeChannels(result.value.roomNames.map(channelIdOfRoom));
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -126,6 +130,7 @@ groupsRouter.delete("/:groupId/channels/:channelId", requireAccount, async (req,
     if (!result.ok) return sendGroupError(res, result.error);
 
     await closeRoom(result.value.roomName);
+    await getMessageStore().removeChannels([channelIdOfRoom(result.value.roomName)]);
     res.json({ ok: true });
   } catch (err) {
     next(err);

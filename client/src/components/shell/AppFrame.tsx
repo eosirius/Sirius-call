@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
 import { buildCommands } from "../../lib/commands";
+import ChatPanel from "../chat/ChatPanel";
 import InviteDialog from "../invites/InviteDialog";
 import AddGroupDialog from "../lobby/AddGroupDialog";
 import QuickRoomDialog from "../lobby/QuickRoomDialog";
@@ -9,6 +11,13 @@ import type { SettingsTabId } from "../settings/settingsTabs";
 import CommandPalette from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import TopBar from "./TopBar";
+
+/** O chat aberto, para a área principal decidir onde colocá-lo. */
+export interface ChatSlot {
+  /** O painel pronto (null = nenhum chat aberto). */
+  panel: ReactNode | null;
+  layout: "side" | "full";
+}
 
 /** O que o dock e a área principal podem pedir ao quadro (abrir a busca, a tripulação, etc.). */
 export interface FrameActions {
@@ -39,8 +48,12 @@ interface AppFrameProps {
   onLogout?: () => void;
   /** O dock flutuante de baixo (do lobby ou da chamada). */
   dock: (actions: FrameActions) => ReactNode;
+  /** Como o chat aberto aparece: ao lado da chamada ou ocupando a área principal. Padrão: ocupando. */
+  chatLayout?: "side" | "full";
+  /** Texto do botão que fecha o chat. */
+  chatCloseLabel?: string;
   /** A área principal (a tela de boas-vindas ou a chamada). */
-  children: ReactNode | ((actions: FrameActions) => ReactNode);
+  children: ReactNode | ((actions: FrameActions, chat: ChatSlot) => ReactNode);
 }
 
 /**
@@ -65,6 +78,40 @@ export default function AppFrame(props: AppFrameProps) {
     openAddGroup: () => setAddingGroup(true),
   };
 
+  const { openChannelId, openChat, closeChat } = useChat();
+  const chatLayout = props.chatLayout ?? "full";
+
+  // O canal do chat aberto, com o grupo dele. Se o canal sumiu (apagado, ou saí do grupo), o chat fecha.
+  const chatChannel = useMemo(() => {
+    if (!openChannelId || !groups) return null;
+    for (const group of groups) {
+      const channel = group.channels.find((c) => c.id === openChannelId);
+      if (channel) return { group, channel };
+    }
+    return null;
+  }, [openChannelId, groups]);
+  const chatGone = openChannelId !== null && groups !== null && chatChannel === null;
+  useEffect(() => {
+    if (chatGone) closeChat();
+  }, [chatGone, closeChat]);
+
+  const chat: ChatSlot = {
+    layout: chatLayout,
+    panel: chatChannel ? (
+      <ChatPanel
+        key={chatChannel.channel.id}
+        channelId={chatChannel.channel.id}
+        channelName={chatChannel.channel.name}
+        groupName={chatChannel.group.name}
+        isOwner={chatChannel.group.isOwner}
+        selfId={user.id}
+        onClose={closeChat}
+        closeLabel={props.chatCloseLabel ?? "Fechar chat"}
+        layout={chatLayout}
+      />
+    ) : null,
+  };
+
   const { onView, onJoinChannel, onLogout, currentRoom } = props;
   const commands = useMemo(
     () =>
@@ -73,6 +120,7 @@ export default function AppFrame(props: AppFrameProps) {
         viewed,
         currentRoom,
         joinChannel: onJoinChannel,
+        openChat: (channel) => openChat(channel.id),
         viewGroup: onView,
         openSettings: onOpenSettings,
         openAddGroup: () => setAddingGroup(true),
@@ -81,7 +129,7 @@ export default function AppFrame(props: AppFrameProps) {
         toggleMembers: () => setMembersOpen((open) => !open),
         logout: onLogout,
       }),
-    [groups, viewed, currentRoom, onJoinChannel, onView, onOpenSettings, onLogout]
+    [groups, viewed, currentRoom, onJoinChannel, openChat, onView, onOpenSettings, onLogout]
   );
 
   return (
@@ -104,7 +152,7 @@ export default function AppFrame(props: AppFrameProps) {
       />
 
       <div className="flex min-h-0 flex-1 flex-col px-2 pt-2 md:px-3 md:pt-3">
-        {typeof props.children === "function" ? props.children(actions) : props.children}
+        {typeof props.children === "function" ? props.children(actions, chat) : props.children}
       </div>
 
       {props.dock(actions)}

@@ -1,0 +1,31 @@
+import { useContext, useSyncExternalStore } from "react";
+import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
+import type { ChannelChat, Connection } from "../lib/chat/store";
+
+export function useChat(): ChatContextValue {
+  const value = useContext(ChatContext);
+  if (!value) throw new Error("useChat precisa estar dentro de <ChatProvider>.");
+  return value;
+}
+
+/** As mensagens de um canal (e se estão carregando). Redesenha quando mudam. */
+export function useChannelChat(channelId: string): ChannelChat {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, () => store.getChannel(channelId));
+}
+
+/** Mensagens não lidas de um canal. */
+export function useUnread(channelId: string): number {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, () => store.getUnread(channelId));
+}
+
+export function useTotalUnread(): number {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, store.getTotalUnread);
+}
+
+export function useChatConnection(): Connection {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, store.getConnection);
+}

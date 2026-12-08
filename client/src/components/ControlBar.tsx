@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { useLocalParticipant } from "@livekit/components-react";
+import { useChat, useTotalUnread } from "../hooks/useChat";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { useSettings } from "../hooks/useSettings";
 import { toAudioProcessing } from "../lib/devices/prefs";
@@ -7,6 +8,7 @@ import { playSound } from "../lib/sounds/engine";
 import { resolvePreset } from "../lib/screenShare/settings";
 import type { AuthUser } from "../lib/api";
 import {
+  ChatIcon,
   GearIcon,
   HeadphonesIcon,
   HeadphonesOffIcon,
@@ -34,10 +36,14 @@ interface ControlBarProps {
   /** Abre a busca (Ctrl+K) para trocar de canal sem sair da chamada. */
   onOpenPalette: () => void;
   onError: (message: string | null) => void;
+  /** Id do canal da chamada (null numa sala rápida, que não tem chat). */
+  chatChannelId: string | null;
 }
 
 /** O dock da chamada: a pílula flutuante de baixo com microfone, fones, câmera, tela, busca, Configurações e sair. */
-export default function ControlBar({ user, deafened, onDeafenChange, onLeave, onOpenSettings, onOpenPalette, onError }: ControlBarProps) {
+export default function ControlBar({ user, deafened, onDeafenChange, onLeave, onOpenSettings, onOpenPalette, onError, chatChannelId }: ControlBarProps) {
+  const { openChannelId, openChat, closeChat } = useChat();
+  const unread = useTotalUnread();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const { screenShare: shareSettings, devices } = useSettings();
   const screen = useScreenShare({ preset: resolvePreset(shareSettings), onError });
@@ -132,6 +138,17 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
           </DockButton>
           {screen.isSharing && <ScreenShareStatsMenu onOpenQualitySettings={() => onOpenSettings("screen")} />}
         </>
+      )}
+
+      {chatChannelId && (
+        <DockButton
+          label={openChannelId === chatChannelId ? "Fechar o chat" : "Abrir o chat"}
+          tone={openChannelId === chatChannelId ? "active" : "normal"}
+          badge={openChannelId === chatChannelId ? 0 : unread}
+          onClick={() => (openChannelId === chatChannelId ? closeChat() : openChat(chatChannelId))}
+        >
+          <ChatIcon />
+        </DockButton>
       )}
 
       <DockDivider />

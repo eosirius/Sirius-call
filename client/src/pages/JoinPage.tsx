@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import LobbyHome from "../components/lobby/LobbyHome";
 import SettingsDialog from "../components/settings/SettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
-import AppFrame, { type FrameActions } from "../components/shell/AppFrame";
+import AppFrame, { type ChatSlot, type FrameActions } from "../components/shell/AppFrame";
 import LobbyDock from "../components/shell/LobbyDock";
 import Toast from "../components/Toast";
 import { useAsyncAction } from "../hooks/useAsyncAction";
@@ -74,7 +74,8 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
         onLogout={() => void logout()}
         dock={(actions: FrameActions) => <LobbyDock user={user} actions={actions} onOpenSettings={openSettings} onLogout={() => void logout()} />}
       >
-        {(actions: FrameActions) => (
+        {(actions: FrameActions, chat: ChatSlot) =>
+          chat.panel ?? (
           <LobbyHome
             user={user}
             groups={groups}
@@ -84,7 +85,8 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
             onAddGroup={actions.openAddGroup}
             onQuickRoom={actions.openQuickRoom}
           />
-        )}
+          )
+        }
       </AppFrame>
 
       <Toast toast={toast} />

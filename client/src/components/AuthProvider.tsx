@@ -67,7 +67,10 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const applySession = useCallback((session: AuthSession) => {
     setAuthToken(session.token);
     saveAuthToken(session.token);
-    setState({ status: "authenticated", user: {
+    setState({
+      status: "authenticated",
+      user: {
+        id: session.id,
         kind: session.kind,
         displayName: session.displayName,
         avatar: session.avatar ?? null,
