@@ -1,8 +1,13 @@
 import "dotenv/config";
 import path from "node:path";
 
+/** Tira espaços e aspas que sobram quando alguém cola o valor num painel (ex.: "abc" em vez de abc). */
+function clean(value: string | undefined): string | undefined {
+  return value?.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+}
+
 function required(name: string): string {
-  const value = process.env[name]?.trim();
+  const value = clean(process.env[name]);
   if (!value) {
     throw new Error(
       `Variável de ambiente ${name} não definida. Copie server/.env.example para server/.env e preencha.`

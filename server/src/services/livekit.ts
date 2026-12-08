@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { env } from "../config/env.js";
 import { createAsyncCache } from "../lib/asyncCache.js";
@@ -111,5 +111,28 @@ export async function closeRoom(name: string): Promise<void> {
     await roomService.deleteRoom(name);
   } catch {
     // Sala já vazia ou inexistente: nada a fazer.
+  }
+}
+
+/**
+ * Confere as credenciais do LiveKit ao iniciar e escreve o resultado no log, sem revelar o segredo:
+ * só o tamanho e uma "impressão digital" curta, que dá para comparar entre o seu PC e o Render
+ * (se forem iguais nos dois, o segredo é o mesmo).
+ */
+export async function logLiveKitDiagnostics(): Promise<void> {
+  const fingerprint = createHash("sha256").update(env.livekitApiSecret).digest("hex").slice(0, 8);
+  console.log(
+    `LiveKit: ${httpUrl} | chave ${env.livekitApiKey} | segredo com ${env.livekitApiSecret.length} caracteres (impressão ${fingerprint})`
+  );
+  try {
+    await roomService.listRooms();
+    console.log("LiveKit: credenciais aceitas.");
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    console.error(
+      `LiveKit: credenciais RECUSADAS${status ? ` (HTTP ${status})` : ""}. ` +
+        "Confira LIVEKIT_URL, LIVEKIT_API_KEY e LIVEKIT_API_SECRET: precisam ser do mesmo projeto.",
+      err instanceof Error ? err.message : err
+    );
   }
 }

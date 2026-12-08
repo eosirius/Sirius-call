@@ -17,6 +17,7 @@ import { tokenRouter } from "./routes/token.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { cleanupPhotos } from "./profile/profile.js";
 import { initPhotoStore } from "./profile/photoStore.js";
+import { logLiveKitDiagnostics } from "./services/livekit.js";
 import { initDatabase } from "./storage/database.js";
 
 // Abre (ou cria) o arquivo de contas antes de aceitar qualquer pedido.
@@ -92,4 +93,5 @@ app.listen(env.port, () => {
   console.log(`Servidor rodando em http://localhost:${env.port}`);
   console.log(`Dados em ${env.dataDir}`);
   if (env.accessCode) console.log("Código de cadastro ativado.");
+  void logLiveKitDiagnostics();
 });
