@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -18,6 +17,7 @@ import { tokenRouter } from "./routes/token.js";
 import { setMessageStore } from "./chat/store.js";
 import { openFileMessageStore } from "./chat/storeFile.js";
 import { openPgMessageStore } from "./chat/storePg.js";
+import { createStaticSite } from "./http/staticSite.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { cleanupPhotos } from "./profile/profile.js";
 import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
@@ -99,12 +99,10 @@ app.use("/api", (_req, res) => {
 // Assim basta publicar um único serviço. Em desenvolvimento a pasta não existe e o Vite cuida do site.
 const clientDist = fileURLToPath(new URL("../../client/dist", import.meta.url));
 if (existsSync(clientDist)) {
-  // Arquivos de /assets têm o hash no nome, então podem ficar em cache por muito tempo.
-  app.use("/assets", express.static(path.join(clientDist, "assets"), { maxAge: "1y", immutable: true }));
-  app.use(express.static(clientDist));
-  app.get("*", (_req, res) => {
-    res.sendFile(path.join(clientDist, "index.html"));
-  });
+  // Site comprimido (Brotli/gzip) uma vez e guardado na memória; /assets com cache de 1 ano, index.html sempre revalidado.
+  const site = createStaticSite(clientDist);
+  app.use(site.handler);
+  void site.warmUp();
   console.log(`Servindo o site de ${clientDist}`);
 }
 

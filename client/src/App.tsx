@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
 import ChatProvider from "./components/ChatProvider";
 import { useChat } from "./hooks/useChat";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
-import RoomPage from "./pages/RoomPage";
+
+// A chamada (LiveKit, grade de vídeo, filtro de ruído) é a parte mais pesada do app. Só baixa depois do login.
+const loadRoomPage = () => import("./pages/RoomPage");
+const RoomPage = lazy(loadRoomPage);
 
 function Message({ children }: { children: ReactNode }) {
   return <main className="flex min-h-full items-center justify-center p-4 text-center text-gray-300">{children}</main>;
@@ -49,6 +52,15 @@ function SignedInApp({ user }: { user: AuthUser }) {
   const [session, setSession] = useState<Session | null>(null);
   const { openChannelId, closeChat } = useChat();
 
+  // Com o app já na tela, baixa o código da chamada nos tempos ociosos: entrar numa sala fica instantâneo.
+  useEffect(() => {
+    const idle = (window as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    const handle = idle ? idle(() => void loadRoomPage()) : window.setTimeout(() => void loadRoomPage(), 2000);
+    return () => {
+      if (!idle) window.clearTimeout(handle);
+    };
+  }, []);
+
   // Entrou numa chamada: o chat aberto só continua se for o do próprio canal (aí aparece ao lado da sala).
   const room = session?.room ?? null;
   useEffect(() => {
@@ -80,14 +92,16 @@ function SignedInApp({ user }: { user: AuthUser }) {
   }
 
   return (
-    <RoomPage
-      // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
-      key={session.room}
-      session={session}
-      user={user}
-      onLeave={() => setSession(null)}
-      onDisconnected={handleDisconnected}
-      onSwitch={handleSwitch}
-    />
+    <Suspense fallback={<Message>Entrando na chamada...</Message>}>
+      <RoomPage
+        // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
+        key={session.room}
+        session={session}
+        user={user}
+        onLeave={() => setSession(null)}
+        onDisconnected={handleDisconnected}
+        onSwitch={handleSwitch}
+      />
+    </Suspense>
   );
 }

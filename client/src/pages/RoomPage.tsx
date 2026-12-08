@@ -7,7 +7,7 @@ import MicNoiseFilter from "../components/MicNoiseFilter";
 import DeviceSync from "../components/DeviceSync";
 import RoomLayout from "../components/RoomLayout";
 import type { ChatSlot } from "../components/shell/AppFrame";
-import SettingsDialog from "../components/settings/SettingsDialog";
+import SettingsDialog from "../components/settings/LazySettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
 import { useSettings } from "../hooks/useSettings";
 import type { AuthUser, JoinTarget, Session } from "../lib/api";

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import LobbyHome from "../components/lobby/LobbyHome";
-import SettingsDialog from "../components/settings/SettingsDialog";
+import SettingsDialog from "../components/settings/LazySettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
 import AppFrame, { type ChatSlot, type FrameActions } from "../components/shell/AppFrame";
 import LobbyDock from "../components/shell/LobbyDock";

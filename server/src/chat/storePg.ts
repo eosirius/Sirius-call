@@ -18,19 +18,21 @@ const COLUMNS = "id, channel_id, author_id, author_name, body, created_at";
 export function openPgMessageStore(pool: SqlPool): MessageStore {
   return {
     async add(message: NewMessage, keep: number) {
-      const inserted = await pool.query(
-        `INSERT INTO messages (channel_id, author_id, author_name, body, created_at)
-         VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}`,
-        [message.channelId, message.authorId, message.authorName, message.body, message.createdAt]
+      // Uma única consulta: grava a mensagem nova e apaga o que passou do limite (cada ida ao banco custa tempo, principalmente no Neon).
+      // O DELETE enxerga o canal sem a mensagem nova, então mantém as `keep - 1` antigas mais a nova = `keep` no total.
+      const result = await pool.query(
+        `WITH inserted AS (
+           INSERT INTO messages (channel_id, author_id, author_name, body, created_at)
+           VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}
+         ), pruned AS (
+           DELETE FROM messages
+            WHERE channel_id = $1
+              AND id <= (SELECT id FROM messages WHERE channel_id = $1 ORDER BY id DESC OFFSET $6 LIMIT 1)
+         )
+         SELECT ${COLUMNS} FROM inserted`,
+        [message.channelId, message.authorId, message.authorName, message.body, message.createdAt, keep - 1]
       );
-      // Mantém só as `keep` mais recentes do canal.
-      await pool.query(
-        `DELETE FROM messages
-          WHERE channel_id = $1
-            AND id <= (SELECT id FROM messages WHERE channel_id = $1 ORDER BY id DESC OFFSET $2 LIMIT 1)`,
-        [message.channelId, keep]
-      );
-      return toStored(inserted.rows[0]);
+      return toStored(result.rows[0]);
     },
 
     async list(channelId: string, { before, after, limit }: ListOptions): Promise<ListResult> {
