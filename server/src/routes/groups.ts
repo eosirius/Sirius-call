@@ -47,7 +47,16 @@ export function sendGroupError(res: Response, error: GroupError): void {
 export async function viewsFor(subjectId: string) {
   const groups = listGroupsFor(getDb(), subjectId);
   // Só consultamos o LiveKit se a pessoa tem algum grupo.
-  const rooms = groups.length > 0 ? await getRoomSnapshot() : [];
+  let rooms: Awaited<ReturnType<typeof getRoomSnapshot>> = [];
+  if (groups.length > 0) {
+    try {
+      rooms = await getRoomSnapshot();
+    } catch (err) {
+      // Quem está em cada canal é só um enfeite da lista: se o LiveKit não responder (chaves ou URL
+      // erradas, instabilidade), os grupos continuam funcionando, só sem a presença. O erro vai para o log.
+      console.error("Não consegui consultar o LiveKit (presença nos canais):", err);
+    }
+  }
   return buildGroupViews(groups, rooms, subjectId);
 }
 
