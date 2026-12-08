@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { env } from "../config/env.js";
 import { createAsyncCache } from "../lib/asyncCache.js";
-import { avatarFromMetadata, avatarToMetadata } from "../profile/avatars.js";
+import { profileFromMetadata, profileToMetadata, type PublicProfile } from "../profile/avatars.js";
 
 // A API administrativa do LiveKit usa https, enquanto o client usa wss.
 const httpUrl = env.livekitUrl.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
@@ -18,19 +18,19 @@ function belongsTo(identity: string, subjectId: string): boolean {
   return identity.startsWith(`${subjectId}.`);
 }
 
-/** Cria um token de acesso para o usuário entrar em uma sala. O avatar vai junto, no metadata (que só o servidor define). */
+/** Cria um token de acesso para o usuário entrar em uma sala. Avatar e banner vão junto, no metadata (que só o servidor define). */
 export async function createRoomToken(input: {
   subjectId: string;
   username: string;
   room: string;
-  avatar: string | null;
+  profile: PublicProfile;
 }): Promise<string> {
-  const { subjectId, username, room, avatar } = input;
+  const { subjectId, username, room, profile } = input;
 
   const token = new AccessToken(env.livekitApiKey, env.livekitApiSecret, {
     identity: participantIdentity(subjectId),
     name: username,
-    metadata: avatarToMetadata(avatar),
+    metadata: profileToMetadata(profile),
     ttl: "6h",
   });
 
@@ -49,6 +49,7 @@ export interface RoomParticipant {
   identity: string;
   name: string;
   avatar: string | null;
+  banner: string | null;
 }
 
 export interface RoomSummary {
@@ -69,7 +70,7 @@ async function loadRoomSnapshot(): Promise<RoomSummary[]> {
         participants: participants.map((p) => ({
           identity: p.identity,
           name: p.name || p.identity,
-          avatar: avatarFromMetadata(p.metadata),
+          ...profileFromMetadata(p.metadata),
         })),
       };
     })
@@ -86,13 +87,13 @@ export function getRoomSnapshot(): Promise<RoomSummary[]> {
 }
 
 /**
- * Quando alguém troca de avatar durante uma chamada, atualiza quem já está conectado (o metadata do participante).
- * É um "melhor esforço": se o LiveKit falhar, o avatar novo vale na próxima vez que a pessoa entrar numa sala.
+ * Quando alguém troca de avatar ou banner durante uma chamada, atualiza quem já está conectado (o metadata do participante).
+ * É um "melhor esforço": se o LiveKit falhar, o valor novo vale na próxima vez que a pessoa entrar numa sala.
  */
-export async function updateLiveAvatar(subjectId: string, avatar: string | null): Promise<void> {
+export async function updateLiveProfile(subjectId: string, profile: PublicProfile): Promise<void> {
   try {
     const rooms = await getRoomSnapshot();
-    const metadata = avatarToMetadata(avatar);
+    const metadata = profileToMetadata(profile);
     await Promise.all(
       rooms.flatMap((room) =>
         room.participants
@@ -101,7 +102,7 @@ export async function updateLiveAvatar(subjectId: string, avatar: string | null)
       )
     );
   } catch {
-    // Sem LiveKit agora: tudo bem, o avatar já está salvo.
+    // Sem LiveKit agora: tudo bem, o perfil já está salvo.
   }
 }
 

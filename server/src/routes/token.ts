@@ -2,7 +2,7 @@ import { Router } from "express";
 import { env } from "../config/env.js";
 import { channelRoomName, findChannelForMember } from "../groups/groups.js";
 import { sanitizeRoomName } from "../lib/validate.js";
-import { getAvatar } from "../profile/profile.js";
+import { getPublicProfile } from "../profile/profile.js";
 import { createRoomToken } from "../services/livekit.js";
 import { getDb } from "../storage/database.js";
 
@@ -46,7 +46,7 @@ tokenRouter.post("/", async (req, res, next) => {
       subjectId: auth.subjectId,
       username,
       room,
-      avatar: getAvatar(getDb(), auth),
+      profile: getPublicProfile(getDb(), auth),
     });
     res.json({ token, url: env.livekitUrl, room, username, title, subtitle });
   } catch (err) {

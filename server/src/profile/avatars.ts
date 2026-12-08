@@ -3,6 +3,8 @@
 //   "u:3fa9...(24)"  -> foto enviada pela pessoa (u de "upload"); o número é o nome do arquivo
 // Sem avatar = null (o app mostra a inicial do nome).
 
+import { isBannerId } from "./banners.js";
+
 /** Os sete bonecos, um para cada estrela principal da constelação de Órion. */
 export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph"] as const;
 export type OrionId = (typeof ORION_IDS)[number];
@@ -38,18 +40,27 @@ export function photoKeyOf(avatar: string | null | undefined): string | null {
   return avatar && avatar.startsWith("u:") && isPhotoKey(avatar.slice(2)) ? avatar.slice(2) : null;
 }
 
-/** O LiveKit guarda o avatar no "metadata" do participante (um texto livre). Montamos e lemos como JSON pequeno. */
-export function avatarToMetadata(avatar: string | null): string {
-  return JSON.stringify({ avatar });
+/** O que o servidor publica no "metadata" de cada participante do LiveKit (um texto livre): avatar e banner. */
+export interface PublicProfile {
+  avatar: string | null;
+  banner: string | null;
 }
 
-export function avatarFromMetadata(metadata: string | undefined | null): string | null {
-  if (!metadata) return null;
+/** Montamos e lemos como JSON pequeno. Só o servidor escreve isto; ao ler, ainda assim validamos tudo. */
+export function profileToMetadata(profile: PublicProfile): string {
+  return JSON.stringify({ avatar: profile.avatar, banner: profile.banner });
+}
+
+export function profileFromMetadata(metadata: string | undefined | null): PublicProfile {
+  const empty: PublicProfile = { avatar: null, banner: null };
+  if (!metadata) return empty;
   try {
-    const parsed: unknown = JSON.parse(metadata);
-    const avatar = (parsed as { avatar?: unknown } | null)?.avatar;
-    return isValidAvatar(avatar) ? avatar : null;
+    const parsed = JSON.parse(metadata) as { avatar?: unknown; banner?: unknown } | null;
+    return {
+      avatar: isValidAvatar(parsed?.avatar) ? parsed.avatar : null,
+      banner: isBannerId(parsed?.banner) ? parsed.banner : null,
+    };
   } catch {
-    return null;
+    return empty;
   }
 }

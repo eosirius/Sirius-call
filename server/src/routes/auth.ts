@@ -5,7 +5,7 @@ import { createRateLimiter } from "../auth/rateLimit.js";
 import { createSession, deleteSession, GUEST_ID_PREFIX, newId, SESSION_TTL_MS } from "../auth/sessions.js";
 import { parseAccountUsername, parsePassword, sanitizeUsername } from "../lib/validate.js";
 import { isOrionId, presetAvatar } from "../profile/avatars.js";
-import { getAvatar } from "../profile/profile.js";
+import { getAvatar, getBanner } from "../profile/profile.js";
 import { requireSession } from "../middleware/requireSession.js";
 import { getDb } from "../storage/database.js";
 
@@ -19,6 +19,7 @@ interface PublicSession {
   displayName: string;
   expiresAt: number;
   avatar: string | null;
+  banner: string | null;
 }
 
 /** Boneco de Órion escolhido já na tela de entrada (opcional). `undefined` = não escolheu; `false` = valor inválido. */
@@ -108,7 +109,7 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
         { kind: "user", subjectId: user.id, displayName: user.username },
         SESSION_TTL_MS.user
       );
-      res.json(toPublic(token, session, user.avatar ?? null));
+      res.json(toPublic(token, session, user.avatar ?? null, getBanner(getDb(), { kind: "user", subjectId: user.id })));
     } catch (err) {
       next(err);
     }
@@ -145,7 +146,12 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
   // GET /api/auth/me  -> a sessão atual (o client usa para saber se continua logado)
   router.get("/me", requireSession, (req, res) => {
     const auth = req.auth!;
-    res.json({ kind: auth.kind, displayName: auth.displayName, avatar: getAvatar(getDb(), auth) });
+    res.json({
+      kind: auth.kind,
+      displayName: auth.displayName,
+      avatar: getAvatar(getDb(), auth),
+      banner: getBanner(getDb(), auth),
+    });
   });
 
   // POST /api/auth/logout
@@ -164,7 +170,8 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
 function toPublic(
   token: string,
   session: { kind: "user" | "guest"; displayName: string; expiresAt: number },
-  avatar: string | null
+  avatar: string | null,
+  banner: string | null = null
 ): PublicSession {
-  return { token, kind: session.kind, displayName: session.displayName, expiresAt: session.expiresAt, avatar };
+  return { token, kind: session.kind, displayName: session.displayName, expiresAt: session.expiresAt, avatar, banner };
 }

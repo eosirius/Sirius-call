@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { Group } from "../../lib/api";
 import Avatar from "../Avatar";
+import ProfileCard from "../profile/ProfileCard";
 import ConstellationGlyph from "./ConstellationGlyph";
 
 interface MembersPanelProps {
@@ -14,6 +15,8 @@ interface MembersPanelProps {
  * Por enquanto mostra quem está em chamada em cada canal; a lista completa de membros e os perfis vêm depois.
  */
 export default function MembersPanel({ group, onClose }: MembersPanelProps) {
+  // Quem está com o cartão de perfil aberto (clique no nome).
+  const [openIdentity, setOpenIdentity] = useState<string | null>(null);
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
@@ -59,9 +62,19 @@ export default function MembersPanel({ group, onClose }: MembersPanelProps) {
                 <p className="mb-1 truncate text-xs text-gray-400"># {channel.name}</p>
                 <ul className="space-y-1">
                   {channel.participants.map((p) => (
-                    <li key={p.identity} className="flex items-center gap-2 text-sm">
-                      <Avatar avatar={p.avatar} name={p.name} className="h-7 w-7 text-xs" />
-                      <span className="truncate">{p.name}</span>
+                    <li key={p.identity}>
+                      <button
+                        type="button"
+                        aria-expanded={openIdentity === p.identity}
+                        onClick={() => setOpenIdentity(openIdentity === p.identity ? null : p.identity)}
+                        className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <Avatar avatar={p.avatar} name={p.name} className="h-7 w-7 text-xs" />
+                        <span className="truncate">{p.name}</span>
+                      </button>
+                      {openIdentity === p.identity && (
+                        <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} subtitle={`em # ${channel.name}`} className="mt-1" />
+                      )}
                     </li>
                   ))}
                 </ul>

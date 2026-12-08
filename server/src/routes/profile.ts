@@ -2,9 +2,10 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { isOrionId, photoAvatar, photoKeyOf, presetAvatar } from "../profile/avatars.js";
 import { getPhotoStore, PHOTO_MAX_BYTES } from "../profile/photoStore.js";
-import { setAvatar } from "../profile/profile.js";
+import { bannerOverview, isBannerId, isBannerUnlocked, ageDays } from "../profile/banners.js";
+import { getBanner, getPublicProfile, setAvatar, setBanner } from "../profile/profile.js";
 import { requireAccount } from "../middleware/requireSession.js";
-import { updateLiveAvatar } from "../services/livekit.js";
+import { updateLiveProfile } from "../services/livekit.js";
 import { getDb } from "../storage/database.js";
 
 export const profileRouter = Router();
@@ -20,7 +21,7 @@ async function applyAvatar(req: Request, res: Response, avatar: string | null): 
   const oldKey = photoKeyOf(previous);
   if (oldKey && oldKey !== photoKeyOf(avatar)) await getPhotoStore().remove(oldKey);
 
-  await updateLiveAvatar(auth.subjectId, avatar);
+  await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
   res.json({ avatar });
 }
 
@@ -79,6 +80,44 @@ profileRouter.put("/photo", requireAccount, imageBody, async (req, res, next) =>
       return;
     }
     await applyAvatar(req, res, photoAvatar(key));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/profile/banners  -> banners (presets e prêmios), o que já abriu e o próximo marco. Só contas.
+profileRouter.get("/banners", requireAccount, (req, res) => {
+  const auth = req.auth!;
+  const user = getDb().get().users.find((u) => u.id === auth.subjectId);
+  if (!user) {
+    res.status(404).json({ error: "Conta não encontrada." });
+    return;
+  }
+  const now = Date.now();
+  res.json(bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now));
+});
+
+// PUT /api/profile/banner  { banner: "d7" | null }  -> escolhe o banner (só se já estiver desbloqueado). Só contas.
+profileRouter.put("/banner", requireAccount, async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const banner: unknown = req.body?.banner;
+    if (banner !== null && !isBannerId(banner)) {
+      res.status(400).json({ error: "Banner inválido." });
+      return;
+    }
+    const user = getDb().get().users.find((u) => u.id === auth.subjectId);
+    if (!user) {
+      res.status(404).json({ error: "Conta não encontrada." });
+      return;
+    }
+    if (banner !== null && !isBannerUnlocked(banner, ageDays(user.createdAt, Date.now()))) {
+      res.status(403).json({ error: "Este banner ainda não foi desbloqueado." });
+      return;
+    }
+    await setBanner(getDb(), auth.subjectId, banner);
+    await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
+    res.json({ banner });
   } catch (err) {
     next(err);
   }

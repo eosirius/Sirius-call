@@ -54,6 +54,14 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 - O avatar aparece no rodapé, na lista de quem está em cada canal, na lista da sala rápida e no quadro da chamada quando a câmera está desligada. Quem troca de avatar durante uma chamada é atualizado ao vivo para todos.
 - Como funciona: o avatar é um texto curto (`p:rigel` ou `u:<chave da foto>`) guardado na conta (ou na sessão do convidado) e enviado aos outros pelo "metadata" do participante no LiveKit, que só o servidor define. As fotos ficam no Postgres (com `DATABASE_URL`) ou em `DATA_DIR/avatars/` e são servidas em `/api/avatars/<chave>` (pública, nome aleatório que muda a cada troca, guardada para sempre pelo navegador). Fotos que nenhuma conta usa mais são apagadas sozinhas.
 
+### Banners e prêmios por tempo de conta
+
+- Em Configurações → **Perfil** há o **banner** do cartão de perfil: 8 cenas do céu livres (Andrômeda, Nebulosa da Carina, Nebulosa de Órion, Sirius, Vega, Plêiades, Via Láctea, Cometa Halley) e **prêmios** que abrem conforme a idade da conta: **3 dias**, **7 dias**, **31 dias** e depois **1 a 7 anos** (um ano = 365 dias). A aba mostra o que já abriu, o que está trancado e o próximo marco com barra de progresso.
+- Os banners de dias são calmos (estáticos). Os de 1 a 7 anos têm movimento leve em SVG/CSS que cresce a cada ano: piscar de estrelas, cometa, aurora, nebulosa, pulsar, buraco negro e, no de 7 anos, uma supernova dourada com vibração mais forte. Cada um traz uma estrelinha por ano completado.
+- **Reduzir animações dos banners** (mesma aba) deixa tudo estático; vale também para os banners dos outros e fica salvo no navegador. Quem pede "menos movimento" no sistema já vê tudo parado.
+- Banners são só para contas (convidados veem os dos outros, mas não escolhem). O banner aparece no cartão que abre ao clicar numa pessoa em **Tripulação**.
+- Como funciona: o banner é só o id (`sirius`, `y3`...) guardado na conta e enviado no metadata do participante junto com o avatar. O servidor confere a idade da conta ao escolher (`403` se ainda estiver trancado).
+
 ## Convites
 
 - O **dono** do grupo abre o seletor de constelações no alto (ou usa Ctrl+K → "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
@@ -135,9 +143,11 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | POST | `/api/groups/:groupId/invites` | Só conta, dono. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
 | DELETE | `/api/groups/:groupId/invites/:code` | Só conta, dono. Revoga o convite |
 | POST | `/api/groups/:groupId/leave` | Membro (não dono). Sai do grupo |
-| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
+| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`) e `banner` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
 | DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
+| GET | `/api/profile/banners` | Só conta. `{ banner, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft }], next }` |
+| PUT | `/api/profile/banner` | Só conta. `{ banner: "d7" \| null }`; `403` se o banner ainda estiver trancado |
 | PUT | `/api/profile/photo` | Só conta. Corpo = imagem JPEG/WebP (até 64 KB) com `Content-Type` correspondente. Devolve `{ avatar }` |
 | GET | `/api/avatars/:chave` | Público (limitado por IP). A foto de perfil |
 | GET | `/api/invites/:code` | Público (limitado por IP). `{ groupName }`: mostra a que grupo o convite leva |

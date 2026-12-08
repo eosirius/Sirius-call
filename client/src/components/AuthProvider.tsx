@@ -67,7 +67,13 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const applySession = useCallback((session: AuthSession) => {
     setAuthToken(session.token);
     saveAuthToken(session.token);
-    setState({ status: "authenticated", user: { kind: session.kind, displayName: session.displayName, avatar: session.avatar ?? null } });
+    setState({ status: "authenticated", user: {
+        kind: session.kind,
+        displayName: session.displayName,
+        avatar: session.avatar ?? null,
+        banner: session.banner ?? null,
+      },
+    });
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -95,6 +101,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       setAvatar(avatar) {
         setState((current) =>
           current.status === "authenticated" ? { status: "authenticated", user: { ...current.user, avatar } } : current
+        );
+      },
+      setBanner(banner) {
+        setState((current) =>
+          current.status === "authenticated" ? { status: "authenticated", user: { ...current.user, banner } } : current
         );
       },
       retry: () => setAttempt((n) => n + 1),

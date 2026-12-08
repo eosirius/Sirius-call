@@ -11,6 +11,8 @@ export interface UserRecord {
   createdAt: number;
   /** Avatar da conta ("p:rigel" ou "u:<chave>"). Contas antigas não têm o campo: vale como sem avatar. */
   avatar?: string | null;
+  /** Banner do perfil (id de profile/banners.ts). Só contas têm; sem o campo = sem banner. */
+  banner?: string | null;
 }
 
 export interface SessionRecord {

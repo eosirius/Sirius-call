@@ -1,21 +1,27 @@
 import { useRef } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
+import { useBannerOverview } from "../../hooks/useBannerOverview";
+import { useSettings } from "../../hooks/useSettings";
 import { removeAvatar, setPresetAvatar, uploadAvatarPhoto } from "../../lib/api";
 import { parseAvatar } from "../../lib/avatars/descriptor";
 import { orionInfo } from "../../lib/avatars/orion";
 import { prepareAvatarPhoto } from "../../lib/avatars/resize";
-import Avatar from "../Avatar";
 import AvatarPicker from "../profile/AvatarPicker";
+import BannerPicker from "../profile/BannerPicker";
+import ProfileCard from "../profile/ProfileCard";
 
 const buttonClass =
   "rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent outline-none disabled:cursor-wait disabled:opacity-60";
 
 /** Aba "Perfil": escolher um boneco de Órion, enviar uma foto (contas) ou remover o avatar. */
 export default function ProfileTab() {
-  const { state, setAvatar } = useAuth();
+  const { state, setAvatar, setBanner } = useAuth();
+  const { reduceBannerMotion, setReduceBannerMotion } = useSettings();
   const { loading, error, run } = useAsyncAction();
   const fileInput = useRef<HTMLInputElement>(null);
+  const isAccount = state.status === "authenticated" && state.user.kind === "user";
+  const banners = useBannerOverview(isAccount);
 
   if (state.status !== "authenticated") return null;
   const { user } = state;
@@ -38,18 +44,23 @@ export default function ProfileTab() {
     void run(async () => setAvatar(await removeAvatar()), "Não foi possível remover o avatar.");
   }
 
+  function chooseBanner(id: string | null) {
+    void run(async () => setBanner(await banners.choose(id)), "Não foi possível trocar o banner.");
+  }
+
   const current = parsed?.kind === "preset" ? orionInfo(parsed.id) : null;
 
   return (
     <div className="space-y-6">
-      <section className="flex items-center gap-4">
-        <Avatar avatar={user.avatar} name={user.displayName} className="h-20 w-20 text-3xl" />
-        <div className="min-w-0">
-          <p className="truncate text-lg font-semibold">{user.displayName}</p>
-          <p className="text-sm text-gray-400">
-            {parsed?.kind === "photo" ? "Foto de perfil" : current ? `${current.name}: ${current.blurb}` : "Sem avatar: mostramos a inicial do seu nome."}
-          </p>
-        </div>
+      <section aria-label="Como seu perfil aparece">
+        <ProfileCard
+          name={user.displayName}
+          avatar={user.avatar}
+          banner={user.banner}
+          subtitle={
+            parsed?.kind === "photo" ? "Foto de perfil" : current ? `${current.name}: ${current.blurb}` : "Sem avatar: mostramos a inicial do seu nome."
+          }
+        />
       </section>
 
       <section aria-labelledby="orion-title" className="space-y-2">
@@ -89,6 +100,45 @@ export default function ProfileTab() {
             </button>
           </>
         )}
+      </section>
+
+      <section aria-labelledby="banner-title" className="space-y-2">
+        <h3 id="banner-title" className="text-xs font-semibold uppercase text-gray-400">
+          Banner do perfil
+        </h3>
+        {isGuest ? (
+          <p className="text-sm text-gray-300">
+            Banners são das contas: eles se desbloqueiam com o tempo (3 dias, 7 dias, 31 dias e de 1 a 7 anos). Crie uma conta para
+            escolher o seu.
+          </p>
+        ) : banners.overview ? (
+          <BannerPicker overview={banners.overview} disabled={loading} onChoose={chooseBanner} />
+        ) : banners.loadError ? (
+          <p role="alert" className="rounded bg-red-500/10 px-3 py-2 text-sm text-red-400">
+            {banners.loadError}{" "}
+            <button type="button" onClick={banners.reload} className="underline">
+              Tentar de novo
+            </button>
+          </p>
+        ) : (
+          <p className="text-sm text-gray-400">Carregando banners...</p>
+        )}
+
+        <label className="flex cursor-pointer items-start gap-3 rounded border border-surface-600 px-2 py-2 hover:bg-surface-600">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={reduceBannerMotion}
+            onChange={(e) => setReduceBannerMotion(e.target.checked)}
+          />
+          <span>
+            Reduzir animações dos banners
+            <span className="block text-xs text-gray-400">
+              Para o movimento dos banners de 1 a 7 anos (o seu e o dos outros) e deixa tudo estático. Fica salvo neste navegador. Se o
+              seu sistema já pede menos movimento, eles ficam parados de qualquer jeito.
+            </span>
+          </span>
+        </label>
       </section>
 
       <section className="space-y-2">

@@ -22,6 +22,8 @@ export interface AuthContextValue {
   enterAsGuest: (displayName: string, code: string, inviteCode?: string, avatar?: string) => Promise<void>;
   /** Atualiza o avatar mostrado no app (depois de o servidor já ter salvo a troca). */
   setAvatar: (avatar: string | null) => void;
+  /** Atualiza o banner mostrado no app (depois de o servidor já ter salvo a troca). */
+  setBanner: (banner: string | null) => void;
   logout: () => Promise<void>;
   /** Tenta falar de novo com o servidor (usado na tela "servidor indisponível"). */
   retry: () => void;

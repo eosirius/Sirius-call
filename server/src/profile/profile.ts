@@ -1,5 +1,6 @@
 import type { DbStore } from "../storage/database.js";
-import { photoKeyOf } from "./avatars.js";
+import { photoKeyOf, type PublicProfile } from "./avatars.js";
+import { ageDays, isBannerId, isBannerUnlocked } from "./banners.js";
 import type { PhotoStore } from "./photoStore.js";
 
 /** Quem é a pessoa: o que as rotas têm em `req.auth`. */
@@ -33,6 +34,28 @@ export async function setAvatar(db: DbStore, who: Subject, avatar: string | null
       session.avatar = avatar;
     }
     return previous;
+  });
+}
+
+/** O banner escolhido (só contas têm). Se deixou de valer por algum motivo, conta como sem banner. */
+export function getBanner(db: DbStore, who: Subject, now = Date.now()): string | null {
+  if (who.kind !== "user") return null;
+  const user = db.get().users.find((u) => u.id === who.subjectId);
+  const banner = user?.banner;
+  if (!user || !banner || !isBannerId(banner)) return null;
+  return isBannerUnlocked(banner, ageDays(user.createdAt, now)) ? banner : null;
+}
+
+/** Avatar e banner juntos: o que vai no token e no metadata da chamada. */
+export function getPublicProfile(db: DbStore, who: Subject): PublicProfile {
+  return { avatar: getAvatar(db, who), banner: getBanner(db, who) };
+}
+
+/** Troca o banner de uma conta. Quem chama já conferiu que o banner existe e está desbloqueado. */
+export async function setBanner(db: DbStore, subjectId: string, banner: string | null): Promise<void> {
+  await db.update((data) => {
+    const user = data.users.find((u) => u.id === subjectId);
+    if (user) user.banner = banner;
   });
 }
 

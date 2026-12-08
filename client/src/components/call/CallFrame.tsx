@@ -5,6 +5,7 @@ import { useGroupView } from "../../hooks/useGroupView";
 import { useMetadataRevision } from "../../hooks/useMetadataRevision";
 import { useToast } from "../../hooks/useToast";
 import { avatarFromMetadata } from "../../lib/avatars/descriptor";
+import { bannerFromMetadata } from "../../lib/banners/catalog";
 import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import AppFrame, { type FrameActions } from "../shell/AppFrame";
@@ -39,6 +40,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
     identity: p.identity,
     name: (p.name || p.identity) + (p.isLocal ? " (você)" : ""),
     avatar: avatarFromMetadata(p.metadata),
+    banner: bannerFromMetadata(p.metadata),
   }));
   const withLive = (group: Group): Group => ({
     ...group,

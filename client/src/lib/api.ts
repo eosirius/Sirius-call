@@ -49,6 +49,8 @@ export interface Participant {
   name: string;
   /** "p:rigel" (boneco de Órion), "u:<chave>" (foto) ou null. Veja lib/avatars/descriptor.ts. */
   avatar?: string | null;
+  /** Id do banner do perfil (veja lib/banners/catalog.ts) ou null. */
+  banner?: string | null;
 }
 
 export interface Channel {
@@ -87,12 +89,15 @@ export interface AuthSession {
   displayName: string;
   expiresAt: number;
   avatar: string | null;
+  banner?: string | null;
 }
 
 export interface AuthUser {
   kind: "user" | "guest";
   displayName: string;
   avatar: string | null;
+  /** Só contas têm banner. */
+  banner?: string | null;
 }
 
 export interface RoomInfo {
@@ -291,4 +296,38 @@ export async function uploadAvatarPhoto(photo: Blob): Promise<string | null> {
     body: photo,
   });
   return data.avatar;
+}
+
+// ---- Banners ------------------------------------------------------------------------------------
+
+export interface BannerState {
+  id: string;
+  kind: "preset" | "reward";
+  requiredDays: number;
+  unlocked: boolean;
+  daysLeft: number;
+}
+
+export interface BannerOverview {
+  banner: string | null;
+  /** Há quantos dias a conta existe. */
+  ageDays: number;
+  items: BannerState[];
+  /** O próximo prêmio a abrir (null depois do de 7 anos). */
+  next: BannerState | null;
+}
+
+/** Os banners, o que já abriu e o próximo marco. Só contas. */
+export function fetchBannerOverview(): Promise<BannerOverview> {
+  return request<BannerOverview>("/api/profile/banners");
+}
+
+/** Escolhe o banner (ou null para tirar). O servidor recusa os que ainda não abriram. */
+export async function setProfileBanner(banner: string | null): Promise<string | null> {
+  const data = await request<{ banner: string | null }>("/api/profile/banner", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ banner }),
+  });
+  return data.banner;
 }

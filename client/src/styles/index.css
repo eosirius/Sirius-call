@@ -121,3 +121,139 @@ body::after {
     animation: none;
   }
 }
+
+/* ---- Banners de perfil (lib/banners/art.tsx) --------------------------------------------------------
+   Os banners de 1 a 7 anos se mexem, só com opacity e transform (leve para a GPU).
+   Vale parar tudo de dois jeitos: a opção "Reduzir animações" do Perfil (html[data-banner-motion="off"]) e o
+   pedido de menos movimento do sistema. Parado, o desenho continua bonito (é o quadro inicial). */
+.bn-anim {
+  /* Os transform-origin dos desenhos são em unidades do próprio banner (viewBox). */
+  transform-box: view-box;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.bn-twinkle {
+  animation-name: bn-twinkle;
+}
+.bn-shake {
+  /* Vibração leve: --amp (tamanho) e a duração vêm do próprio desenho e crescem de 1 para 7 anos. */
+  animation-name: bn-shake;
+  animation-timing-function: linear;
+}
+.bn-orbit {
+  animation-name: bn-orbit;
+  animation-timing-function: linear;
+}
+.bn-breathe {
+  animation-name: bn-breathe;
+}
+.bn-wave {
+  animation-name: bn-wave;
+}
+.bn-ring {
+  animation-name: bn-ring;
+  animation-timing-function: ease-out;
+}
+.bn-comet {
+  animation-name: bn-comet;
+  animation-timing-function: linear;
+}
+.bn-sheen {
+  animation-name: bn-sheen;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes bn-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes bn-shake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(calc(var(--amp) * 1px), calc(var(--amp) * -0.7px));
+  }
+  40% {
+    transform: translate(calc(var(--amp) * -0.8px), calc(var(--amp) * 0.6px));
+  }
+  60% {
+    transform: translate(calc(var(--amp) * 0.6px), calc(var(--amp) * 0.9px));
+  }
+  80% {
+    transform: translate(calc(var(--amp) * -0.5px), calc(var(--amp) * -0.8px));
+  }
+}
+@keyframes bn-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes bn-breathe {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+@keyframes bn-wave {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate(10px, -4px);
+    opacity: 1;
+  }
+}
+@keyframes bn-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(4.2);
+    opacity: 0;
+  }
+}
+@keyframes bn-comet {
+  0% {
+    transform: translateX(-190px);
+  }
+  100% {
+    transform: translateX(440px);
+  }
+}
+@keyframes bn-sheen {
+  0%,
+  55% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(520px);
+  }
+}
+
+/* Banner trancado na lista do Perfil: aparece parado. */
+.bn-paused .bn-anim {
+  animation-play-state: paused;
+}
+html[data-banner-motion="off"] .bn-anim {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bn-anim {
+    animation: none !important;
+  }
+}

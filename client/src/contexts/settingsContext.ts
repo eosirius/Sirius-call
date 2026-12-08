@@ -11,6 +11,9 @@ export interface SettingsContextValue {
   setDevices: (prefs: DevicePrefs) => void;
   sounds: SoundSettings;
   setSounds: (settings: SoundSettings) => void;
+  /** true = os banners de perfil ficam parados (visual estático). */
+  reduceBannerMotion: boolean;
+  setReduceBannerMotion: (reduce: boolean) => void;
 }
 
 export const SettingsContext = createContext<SettingsContextValue | null>(null);
