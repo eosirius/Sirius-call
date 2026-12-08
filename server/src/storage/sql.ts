@@ -71,6 +71,24 @@ export function withRetry(pool: SqlPool, delaysMs: number[] = [500, 2000, 5000])
   };
 }
 
+/** Explica em português, para o log, por que não deu para usar o banco (nunca inclui o endereço, que tem a senha). */
+export function explainDbError(err: unknown): string {
+  const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+  const message = err instanceof Error ? err.message : String(err);
+  const hints: Record<string, string> = {
+    "28P01": "usuário ou senha recusados: copie a connection string de novo no painel do banco",
+    "28000": "usuário ou senha recusados: copie a connection string de novo no painel do banco",
+    "3D000": "o nome do banco no final do endereço não existe",
+    ENOTFOUND: "o servidor do banco não foi encontrado: confira o endereço (a parte depois do @)",
+    EAI_AGAIN: "o servidor do banco não foi encontrado: confira o endereço (a parte depois do @)",
+    ETIMEDOUT: "o banco não respondeu a tempo",
+    ECONNREFUSED: "o banco recusou a conexão: confira o endereço e a porta",
+    SELF_SIGNED_CERT_IN_CHAIN: "problema no certificado de segurança do banco",
+  };
+  const hint = hints[code] ?? (/timeout/i.test(message) ? "o banco não respondeu a tempo" : "");
+  return `${message}${code ? ` [${code}]` : ""}${hint ? `. Dica: ${hint}.` : ""}`;
+}
+
 /** Texto seguro para o log: só o servidor e o nome do banco, nunca usuário ou senha. */
 export function describeDatabase(url: string): string {
   try {

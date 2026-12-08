@@ -20,7 +20,7 @@ import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
 import { openPgPhotoStore } from "./profile/photoStorePg.js";
 import { logLiveKitDiagnostics } from "./services/livekit.js";
 import { type DbStore, initDatabase, initPgDatabase } from "./storage/database.js";
-import { connectPostgres, describeDatabase, ensureSchema } from "./storage/sql.js";
+import { connectPostgres, describeDatabase, ensureSchema, explainDbError } from "./storage/sql.js";
 
 // Onde ficam os dados, antes de aceitar qualquer pedido: no Postgres (com DATABASE_URL) ou em arquivos.
 // Se o banco configurado não responder, paramos com erro em vez de cair para arquivos, o que esconderia a perda de dados.
@@ -31,7 +31,7 @@ if (pool) {
     await ensureSchema(pool);
     db = await initPgDatabase(pool);
   } catch (err) {
-    console.error(`Não consegui usar o banco ${describeDatabase(env.databaseUrl ?? "")}:`, err);
+    console.error(`Não consegui usar o banco ${describeDatabase(env.databaseUrl ?? "")}: ${explainDbError(err)}`);
     process.exit(1);
   }
 } else {
