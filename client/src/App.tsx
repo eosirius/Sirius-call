@@ -1,0 +1,78 @@
+import { useCallback, useState, type ReactNode } from "react";
+import { useAuth } from "./hooks/useAuth";
+import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
+import AuthPage from "./pages/AuthPage";
+import JoinPage from "./pages/JoinPage";
+import RoomPage from "./pages/RoomPage";
+
+function Message({ children }: { children: ReactNode }) {
+  return <main className="flex min-h-full items-center justify-center p-4 text-center text-gray-300">{children}</main>;
+}
+
+/** Porteiro do app: decide entre carregando, tela de entrada ou o app em si, conforme o login. */
+export default function App() {
+  const { state, retry } = useAuth();
+
+  switch (state.status) {
+    case "loading":
+      return <Message>Carregando...</Message>;
+    case "unreachable":
+      return (
+        <Message>
+          <div className="space-y-3">
+            <p>{state.message}</p>
+            <button
+              type="button"
+              onClick={retry}
+              className="rounded bg-accent px-4 py-2 font-semibold text-surface-900 transition hover:bg-accent-hover"
+            >
+              Tentar de novo
+            </button>
+          </div>
+        </Message>
+      );
+    case "anonymous":
+      return <AuthPage />;
+    case "authenticated":
+      return <SignedInApp user={state.user} />;
+  }
+}
+
+/** O app para quem já está logado. Ao sair da conta ele é desmontado, então a sala atual é descartada junto. */
+function SignedInApp({ user }: { user: AuthUser }) {
+  const [session, setSession] = useState<Session | null>(null);
+
+  // Troca de sala ou canal: pede um token novo para o destino (o nome continua o da sessão).
+  const handleSwitch = useCallback(
+    async (target: JoinTarget) => {
+      if (!session) return;
+      const next = await fetchToken(target);
+      // O servidor limpa o nome da sala (ex.: "Geral" vira "geral"). Se for a mesma, não há o que trocar.
+      if (next.room === session.room) return;
+      setSession(next);
+    },
+    [session]
+  );
+
+  // Só volta para o lobby se a sala que caiu ainda é a sala atual.
+  // Ao trocar de sala, a antiga desconecta depois que a nova já virou a atual.
+  const handleDisconnected = useCallback((room: string) => {
+    setSession((current) => (current && current.room === room ? null : current));
+  }, []);
+
+  if (!session) {
+    return <JoinPage user={user} onJoin={setSession} />;
+  }
+
+  return (
+    <RoomPage
+      // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
+      key={session.room}
+      session={session}
+      user={user}
+      onLeave={() => setSession(null)}
+      onDisconnected={handleDisconnected}
+      onSwitch={handleSwitch}
+    />
+  );
+}

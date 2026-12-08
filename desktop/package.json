@@ -1,0 +1,24 @@
+{
+  "name": "sirius-call-desktop",
+  "productName": "Sirius-call",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sirius-call: chamadas de voz e vídeo para o seu grupo de amigos",
+  "author": "Sirius-call",
+  "main": "dist/main.js",
+  "siriusDefaultServer": "",
+  "scripts": {
+    "build": "tsc && node scripts/copy-static.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "npm run build && electron .",
+    "dev": "npm run build && electron . --dev",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^41.0.0",
+    "electron-builder": "^26.0.0",
+    "typescript": "^5.6.3"
+  }
+}

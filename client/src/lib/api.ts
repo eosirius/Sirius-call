@@ -1,0 +1,294 @@
+const API_BASE = import.meta.env.VITE_API_URL ?? "";
+
+/** Erro de uma chamada ao servidor. `status` é o código HTTP (0 quando o servidor nem respondeu). */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+// ---- Sessão de login ----------------------------------------------------------------------------
+
+let authToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Define o token da sessão. Ele passa a ser enviado em todas as chamadas seguintes. */
+export function setAuthToken(token: string | null): void {
+  authToken = token;
+}
+
+/** Chamado quando o servidor recusa a sessão atual (venceu ou foi encerrada): hora de pedir login de novo. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+// ---- Tipos --------------------------------------------------------------------------------------
+
+/** Dados necessários para entrar em uma sala do LiveKit. */
+export interface Session {
+  token: string;
+  url: string;
+  /** Nome da sala no LiveKit (identifica a sala atual). */
+  room: string;
+  username: string;
+  /** Como a sala aparece no topo da tela, ex.: "# geral". */
+  title: string;
+  /** Nome do grupo, quando a sala é um canal de grupo. */
+  subtitle: string | null;
+}
+
+/** Onde entrar: uma sala rápida (pelo nome) ou um canal de grupo (pelo id). */
+export type JoinTarget = { kind: "room"; room: string } | { kind: "channel"; channelId: string };
+
+export interface Participant {
+  identity: string;
+  name: string;
+  /** "p:rigel" (boneco de Órion), "u:<chave>" (foto) ou null. Veja lib/avatars/descriptor.ts. */
+  avatar?: string | null;
+}
+
+export interface Channel {
+  id: string;
+  name: string;
+  /** Nome da sala no LiveKit, para comparar com `Session.room`. */
+  room: string;
+  /** Quem está conectado agora. */
+  participants: Participant[];
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  /** Só o dono cria e apaga canais e convites. */
+  isOwner: boolean;
+  memberCount: number;
+  channels: Channel[];
+}
+
+export interface Invite {
+  /** 8 letras e números, ex.: "K7QM3XPD". */
+  code: string;
+  createdAt: number;
+  /** null = não expira. */
+  expiresAt: number | null;
+  /** null = sem limite de usos. */
+  maxUses: number | null;
+  uses: number;
+}
+
+/** Resposta de login, cadastro e convidado. */
+export interface AuthSession {
+  token: string;
+  kind: "user" | "guest";
+  displayName: string;
+  expiresAt: number;
+  avatar: string | null;
+}
+
+export interface AuthUser {
+  kind: "user" | "guest";
+  displayName: string;
+  avatar: string | null;
+}
+
+export interface RoomInfo {
+  name: string;
+  numParticipants: number;
+  participants: Participant[];
+}
+
+export interface ServerConfig {
+  requiresCode: boolean;
+}
+
+// ---- Chamada base -------------------------------------------------------------------------------
+
+async function request<T>(path: string, init: RequestInit = {}, extraHeaders: Record<string, string> = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  const sentToken = authToken;
+  if (sentToken) headers.set("Authorization", `Bearer ${sentToken}`);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("Não foi possível falar com o servidor. Ele está rodando?", 0);
+  }
+
+  const data: unknown = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    const message =
+      data && typeof data === "object" && "error" in data && typeof data.error === "string"
+        ? data.error
+        : `Erro ${res.status} ao falar com o servidor.`;
+
+    // 401 com uma sessão enviada = a sessão não vale mais. (Sem sessão, 401 é só "senha ou código errado".)
+    if (res.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
+
+    throw new ApiError(message, res.status);
+  }
+
+  return data as T;
+}
+
+function postJson<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+  return request<T>(
+    path,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    extraHeaders
+  );
+}
+
+function codeHeader(code?: string): Record<string, string> {
+  const trimmed = code?.trim();
+  return trimmed ? { "x-access-code": trimmed } : {};
+}
+
+// ---- Endpoints ----------------------------------------------------------------------------------
+
+export function fetchConfig(): Promise<ServerConfig> {
+  return request<ServerConfig>("/api/config");
+}
+
+/** Cabeçalho que mostra ao servidor um convite válido (dispensa o código de acesso do servidor). */
+function inviteHeader(inviteCode?: string): Record<string, string> {
+  return inviteCode ? { "x-invite-code": inviteCode } : {};
+}
+
+export function registerAccount(
+  username: string,
+  password: string,
+  code?: string,
+  inviteCode?: string,
+  avatar?: string
+): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/register", { username, password, avatar }, { ...codeHeader(code), ...inviteHeader(inviteCode) });
+}
+
+export function loginAccount(username: string, password: string): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/login", { username, password });
+}
+
+export function loginGuest(displayName: string, code?: string, inviteCode?: string, avatar?: string): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/guest", { displayName, avatar }, { ...codeHeader(code), ...inviteHeader(inviteCode) });
+}
+
+export function fetchMe(): Promise<AuthUser> {
+  return request<AuthUser>("/api/auth/me");
+}
+
+export function logoutRequest(): Promise<void> {
+  return postJson<void>("/api/auth/logout", {});
+}
+
+/** Pede o token para entrar. O nome de quem entra vem da sessão, não é enviado por aqui. */
+export function fetchToken(target: JoinTarget): Promise<Session> {
+  const body = target.kind === "room" ? { room: target.room } : { channelId: target.channelId };
+  return postJson<Session>("/api/token", body);
+}
+
+export async function fetchRooms(): Promise<RoomInfo[]> {
+  const data = await request<{ rooms: RoomInfo[] }>("/api/rooms");
+  return data.rooms;
+}
+
+// ---- Grupos e canais ----------------------------------------------------------------------------
+
+export async function fetchGroups(): Promise<Group[]> {
+  const data = await request<{ groups: Group[] }>("/api/groups");
+  return data.groups;
+}
+
+export async function createGroup(name: string): Promise<Group> {
+  const data = await postJson<{ group: Group }>("/api/groups", { name });
+  return data.group;
+}
+
+export function deleteGroup(groupId: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+}
+
+export function createChannel(groupId: string, name: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/channels`, { name });
+}
+
+export function deleteChannel(groupId: string, channelId: string): Promise<void> {
+  return request<void>(
+    `/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`,
+    { method: "DELETE" }
+  );
+}
+
+// ---- Convites -----------------------------------------------------------------------------------
+
+/** Sem login: descobre a que grupo um convite dá acesso (a tela de entrada mostra isso). */
+export function previewInvite(code: string): Promise<{ groupName: string }> {
+  return request<{ groupName: string }>(`/api/invites/${encodeURIComponent(code)}`);
+}
+
+/** Entra num grupo com um convite (conta ou convidado). */
+export function joinInvite(code: string): Promise<{ group: Group; alreadyMember: boolean }> {
+  return postJson<{ group: Group; alreadyMember: boolean }>("/api/invites/join", { code });
+}
+
+export async function fetchInvites(groupId: string): Promise<Invite[]> {
+  const data = await request<{ invites: Invite[] }>(`/api/groups/${encodeURIComponent(groupId)}/invites`);
+  return data.invites;
+}
+
+export async function createInvite(
+  groupId: string,
+  options: { expiresIn: "1h" | "1d" | "7d" | "never"; maxUses: number | null }
+): Promise<Invite> {
+  const data = await postJson<{ invite: Invite }>(`/api/groups/${encodeURIComponent(groupId)}/invites`, options);
+  return data.invite;
+}
+
+export function revokeInvite(groupId: string, code: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}/invites/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+  });
+}
+
+export function leaveGroup(groupId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/leave`, {});
+}
+
+// ---- Perfil e avatar ----------------------------------------------------------------------------
+
+/** Endereço da foto de perfil (o nome do arquivo muda a cada troca, então o navegador pode guardá-la para sempre). */
+export function avatarPhotoUrl(key: string): string {
+  return `${API_BASE}/api/avatars/${encodeURIComponent(key)}`;
+}
+
+/** Escolhe um boneco de Órion (conta ou convidado). Devolve o avatar novo, no formato "p:rigel". */
+export async function setPresetAvatar(preset: string): Promise<string | null> {
+  const data = await request<{ avatar: string | null }>("/api/profile/avatar", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preset }),
+  });
+  return data.avatar;
+}
+
+/** Remove o avatar (volta a mostrar a inicial do nome). */
+export async function removeAvatar(): Promise<string | null> {
+  const data = await request<{ avatar: string | null }>("/api/profile/avatar", { method: "DELETE" });
+  return data.avatar;
+}
+
+/** Envia a foto de perfil (já reduzida por prepareAvatarPhoto). Só contas. */
+export async function uploadAvatarPhoto(photo: Blob): Promise<string | null> {
+  const data = await request<{ avatar: string | null }>("/api/profile/photo", {
+    method: "PUT",
+    headers: { "Content-Type": photo.type },
+    body: photo,
+  });
+  return data.avatar;
+}

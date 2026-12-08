@@ -1,0 +1,37 @@
+appId: app.siriuscall.desktop
+productName: Sirius-call
+copyright: Sirius-call
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+  - build/icon.png
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  artifactName: Sirius-call-Setup-${version}.${ext}
+
+mac:
+  target: dmg
+  category: public.app-category.social-networking
+  icon: build/icon.png
+  extendInfo:
+    NSMicrophoneUsageDescription: O Sirius-call usa o microfone para você falar nas chamadas.
+    NSCameraUsageDescription: O Sirius-call usa a câmera para você aparecer nas chamadas.
+    NSAudioCaptureUsageDescription: O Sirius-call captura o áudio do sistema para compartilhar o som da sua tela.
+
+linux:
+  target: AppImage
+  category: Network
+  icon: build/icon.png
+  artifactName: Sirius-call-${version}.${ext}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:"
+    />
+    <title>Sirius-call</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; align-items: center; justify-content: center;
+        padding: 24px; color: #fff; font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+        background:
+          radial-gradient(60% 50% at 80% 0%, rgba(99, 102, 241, 0.22), transparent 70%),
+          radial-gradient(50% 40% at 10% 100%, rgba(56, 189, 248, 0.14), transparent 70%),
+          #060913;
+      }
+      main {
+        width: 100%; max-width: 420px; padding: 28px; border-radius: 20px;
+        background: #111a2e; border: 1px solid #1b2742;
+        box-shadow: 0 0 40px rgba(56, 189, 248, 0.08);
+      }
+      .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+      .brand svg { width: 34px; height: 34px; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55)); }
+      .brand span { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; }
+      p { margin: 0 0 16px; color: #94a3b8; font-size: 14px; line-height: 1.5; }
+      label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: #cbd5e1; }
+      input {
+        width: 100%; padding: 11px 12px; border-radius: 10px; font-size: 15px; color: #fff;
+        background: #0b1221; border: 1px solid #1b2742; outline: none;
+      }
+      input:focus { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
+      button {
+        width: 100%; margin-top: 14px; padding: 11px 14px; border: 0; border-radius: 10px; cursor: pointer;
+        font-size: 15px; font-weight: 700; color: #060913; background: #38bdf8;
+      }
+      button:hover { background: #7dd3fc; }
+      button:disabled { opacity: 0.6; cursor: wait; }
+      .error { margin-top: 14px; margin-bottom: 0; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+        color: #fecaca; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); }
+      .hint { margin: 14px 0 0; font-size: 12px; color: #64748b; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <defs>
+            <linearGradient id="g" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#E0F2FE" />
+              <stop offset="0.5" stop-color="#38BDF8" />
+              <stop offset="1" stop-color="#6366F1" />
+            </linearGradient>
+          </defs>
+          <path d="M12 2.5c.5 5.6 3.9 9 9.5 9.5-5.6.5-9 3.9-9.5 9.5-.5-5.6-3.9-9-9.5-9.5 5.6-.5 9-3.9 9.5-9.5Z" fill="url(#g)" />
+          <circle cx="12" cy="12" r="1.5" fill="#fff" />
+        </svg>
+        <span>Sirius-call</span>
+      </div>
+
+      <p>Digite o endereço do servidor do seu grupo. Quem criou o Sirius-call passa esse endereço (por exemplo, <strong>https://meu-sirius.onrender.com</strong>).</p>
+
+      <form id="form" novalidate>
+        <label for="url">Endereço do servidor</label>
+        <input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://meu-sirius.onrender.com" />
+        <button id="submit" type="submit">Conectar</button>
+        <p id="error" class="error" role="alert" hidden></p>
+      </form>
+
+      <p class="hint">Dá para trocar depois em Sirius-call → Trocar servidor (tecle Alt para ver o menu).</p>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

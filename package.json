@@ -1,0 +1,29 @@
+{
+  "name": "discord-lite",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "npm run start -w server",
+    "dev": "concurrently -n server,client -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "build": "npm run build -w server && npm run build -w client",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
+    "desktop:install": "npm install --prefix desktop",
+    "desktop:dev": "npm run dev --prefix desktop",
+    "desktop:start": "npm run start --prefix desktop",
+    "desktop:pack": "npm run pack --prefix desktop",
+    "desktop:dist": "npm run dist --prefix desktop",
+    "desktop:typecheck": "npm run typecheck --prefix desktop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

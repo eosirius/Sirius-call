@@ -1,0 +1,115 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* No celular, 100% de altura inclui a barra do navegador; dvh acompanha a área realmente visível. */
+@supports (height: 100dvh) {
+  #root {
+    height: 100dvh;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: #060913;
+  color-scheme: dark;
+}
+
+/*
+ * Céu do Sirius-call. Duas camadas fixas, pintadas uma vez e sem animação (não pesam durante a chamada):
+ *   ::before = brilho suave de nebulosa (índigo e ciano);  ::after = estrelas discretas.
+ * O app inteiro fica por cima (#root), com painéis translúcidos.
+ */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+body::before {
+  background:
+    radial-gradient(60rem 38rem at 12% -8%, rgba(99, 102, 241, 0.2), transparent 62%),
+    radial-gradient(52rem 34rem at 96% 108%, rgba(56, 189, 248, 0.13), transparent 62%),
+    radial-gradient(34rem 26rem at 72% 28%, rgba(139, 92, 246, 0.07), transparent 66%),
+    linear-gradient(180deg, #060913 0%, #070b18 100%);
+}
+
+/* Dois ladrilhos de estrelas com tamanhos diferentes: o encaixe nunca repete de forma óbvia. */
+body::after {
+  background-image:
+    radial-gradient(1px 1px at 38px 52px, rgba(226, 240, 255, 0.9), transparent),
+    radial-gradient(1px 1px at 190px 118px, rgba(186, 230, 253, 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 301px 36px, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1px 1px at 96px 244px, rgba(186, 230, 253, 0.65), transparent),
+    radial-gradient(1px 1px at 262px 288px, rgba(226, 240, 255, 0.8), transparent),
+    radial-gradient(1.5px 1.5px at 352px 190px, rgba(125, 211, 252, 0.8), transparent),
+    radial-gradient(1px 1px at 14px 336px, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1px 1px at 160px 372px, rgba(186, 230, 253, 0.7), transparent),
+    radial-gradient(1px 1px at 120px 14px, rgba(255, 255, 255, 0.55), transparent),
+    radial-gradient(1.5px 1.5px at 74px 150px, rgba(199, 210, 254, 0.7), transparent),
+    radial-gradient(1px 1px at 410px 330px, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1px 1px at 480px 90px, rgba(186, 230, 253, 0.65), transparent),
+    radial-gradient(1.5px 1.5px at 560px 260px, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(1px 1px at 620px 40px, rgba(199, 210, 254, 0.6), transparent),
+    radial-gradient(1px 1px at 520px 440px, rgba(226, 240, 255, 0.7), transparent),
+    radial-gradient(2px 2px at 640px 380px, rgba(186, 230, 253, 0.9), transparent);
+  background-size:
+    400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px,
+    400px 400px, 400px 400px, 700px 520px, 700px 520px, 700px 520px, 700px 520px, 700px 520px, 700px 520px;
+  opacity: 1;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* Barras de rolagem discretas, na cor do tema. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #1b2742 transparent;
+}
+
+::selection {
+  background: rgba(56, 189, 248, 0.35);
+}
+
+@layer components {
+  /* Painel flutuante: borda fina com um brilho azulado e sombra funda. (O fundo vem das classes bg-surface-*.) */
+  .panel {
+    border: 1px solid rgba(125, 211, 252, 0.1);
+    box-shadow:
+      0 10px 40px rgba(0, 0, 0, 0.35),
+      inset 0 1px 0 rgba(186, 230, 253, 0.06);
+  }
+
+  /* Brilho em volta de quem está falando: núcleo ciano claro, halo ciano e um véu índigo de nebulosa. */
+  .speaking-glow {
+    box-shadow:
+      0 0 0 2px #7dd3fc,
+      0 0 18px 2px rgba(56, 189, 248, 0.55),
+      0 0 42px 8px rgba(99, 102, 241, 0.3);
+  }
+
+  /* Estrela da logo ganha um halo suave. */
+  .logo-glow {
+    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
+  }
+}
+
+/* Quem pediu menos movimento no sistema não vê a estrela pulsar (o brilho fixo continua). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-star-pulse {
+    animation: none;
+  }
+}

@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AuthContext, type AuthContextValue, type AuthState } from "../contexts/authContext";
+import {
+  ApiError,
+  fetchMe,
+  loginAccount,
+  loginGuest,
+  logoutRequest,
+  registerAccount,
+  setAuthToken,
+  setUnauthorizedHandler,
+  type AuthSession,
+} from "../lib/api";
+import { clearAuthToken, loadAuthToken, saveAccessCode, saveAuthToken } from "../lib/auth/storage";
+
+/** Guarda quem está logado e oferece entrar, sair e criar conta para o resto do app. */
+export default function AuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>({ status: "loading" });
+  // Aumentar este número refaz a checagem inicial (botão "Tentar de novo").
+  const [attempt, setAttempt] = useState(0);
+
+  const forget = useCallback(() => {
+    setAuthToken(null);
+    clearAuthToken();
+    setState({ status: "anonymous" });
+  }, []);
+
+  // Se o servidor recusar a sessão em qualquer chamada, voltamos para a tela de entrada.
+  useEffect(() => {
+    setUnauthorizedHandler(forget);
+    return () => setUnauthorizedHandler(null);
+  }, [forget]);
+
+  // Ao abrir o site: se há uma sessão guardada, confere se ainda vale.
+  useEffect(() => {
+    const stored = loadAuthToken();
+    if (!stored) {
+      setState({ status: "anonymous" });
+      return;
+    }
+
+    let cancelled = false;
+    setState({ status: "loading" });
+    setAuthToken(stored);
+
+    fetchMe()
+      .then((user) => {
+        if (!cancelled) setState({ status: "authenticated", user });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          // O servidor não reconhece mais a sessão (venceu ou foi encerrada).
+          forget();
+        } else {
+          // Servidor fora do ar ou com problema: mantém a sessão guardada para tentar de novo.
+          const message = err instanceof Error ? err.message : "Não foi possível falar com o servidor.";
+          setState({ status: "unreachable", message });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt, forget]);
+
+  const applySession = useCallback((session: AuthSession) => {
+    setAuthToken(session.token);
+    saveAuthToken(session.token);
+    setState({ status: "authenticated", user: { kind: session.kind, displayName: session.displayName, avatar: session.avatar ?? null } });
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      state,
+      async login(username, password) {
+        applySession(await loginAccount(username, password));
+      },
+      async register(username, password, code, inviteCode, avatar) {
+        applySession(await registerAccount(username, password, code, inviteCode, avatar));
+        saveAccessCode(code);
+      },
+      async enterAsGuest(displayName, code, inviteCode, avatar) {
+        applySession(await loginGuest(displayName, code, inviteCode, avatar));
+        saveAccessCode(code);
+      },
+      async logout() {
+        try {
+          await logoutRequest();
+        } catch {
+          // Mesmo se o servidor não responder, sair deste navegador sempre funciona.
+        }
+        forget();
+      },
+      setAvatar(avatar) {
+        setState((current) =>
+          current.status === "authenticated" ? { status: "authenticated", user: { ...current.user, avatar } } : current
+        );
+      },
+      retry: () => setAttempt((n) => n + 1),
+    }),
+    [state, applySession, forget]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}

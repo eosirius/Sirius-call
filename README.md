@@ -1,0 +1,142 @@
+# Sirius-call
+
+Chamadas de voz e vídeo com compartilhamento de tela para um grupo de amigos. Feito com React, Node.js e LiveKit.
+
+## Pré-requisitos
+- Node.js 20 ou mais novo
+- Uma conta gratuita no LiveKit Cloud (https://cloud.livekit.io)
+
+## Configuração
+
+1. Crie um projeto no LiveKit Cloud. Em **Settings > Keys**, crie uma chave de API e anote:
+   - a **URL** do projeto (começa com `wss://`)
+   - a **API Key**
+   - o **API Secret**
+2. Copie o arquivo de exemplo e preencha:
+   ```
+   cp server/.env.example server/.env
+   ```
+3. Instale as dependências na raiz:
+   ```
+   npm install
+   ```
+4. Rode tudo:
+   ```
+   npm run dev
+   ```
+   - Server: http://localhost:3001 (teste em `/api/health`)
+   - Client: http://localhost:5173
+
+## Publicar para os amigos
+
+Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` servem o site e a API juntos na porta 3001.
+
+## Contas e convidados
+
+- **Conta:** usuário e senha (mínimo 8 caracteres). Fica salva no servidor, a sessão dura 30 dias.
+- **Convidado:** só um nome temporário, sessão de 12 horas. Pode entrar em grupos por convite e participar das chamadas, mas não cria grupos nem convites. Ao sair ou expirar a sessão, perde a vaga nos grupos.
+- Se o servidor tiver `ACCESS_CODE`, criar conta e entrar como convidado pedem esse código (quem chega por um **link de convite válido** não precisa dele).
+
+## Grupos e canais de voz
+
+- Uma **conta** cria grupos (até 10) e, dentro deles, canais de voz (até 20 por grupo). Todo grupo nasce com o canal "Geral".
+- Na lista de cada canal aparece **quem está conectado** agora. A lista atualiza a cada 5 segundos, e o servidor consulta o LiveKit no máximo uma vez a cada 3 segundos, não importa quantas pessoas estejam com o app aberto.
+- Só o dono cria e apaga canais e o grupo. Apagar um canal ou grupo desconecta quem estava dentro.
+- Só **membros** veem e entram nos canais de um grupo. Os convites (veja abaixo) são o jeito de virar membro.
+- **Salas rápidas** continuam existindo: qualquer pessoa logada, inclusive convidado, entra digitando o nome da sala.
+- Os canais de grupo usam nomes internos que ninguém consegue digitar numa sala rápida, e não aparecem na lista pública de salas.
+
+## Perfil e avatares
+
+- Todo mundo (conta ou convidado) pode escolher um dos **7 bonecos de Órion**, cada um uma estrela da constelação com cores e personalidade próprias: Betelgeuse (vermelha e flamejante), Rigel (azul-gelo), Bellatrix (a guerreira), Alnilam (pérolas, no centro do Cinturão), Alnitak (a mística de capuz), Mintaka (a exploradora) e Saiph (a travessa ultravioleta).
+- **Contas** também podem enviar uma **foto de perfil**. O app recorta um quadrado do centro, reduz para 160 px e recodifica em WebP (ou JPEG), então a foto fica com poucos KB. O servidor só aceita JPEG/WebP de até 64 KB, confere os bytes do arquivo e limita a 20 trocas por hora. Convidados usam só os bonecos (assim nada fica guardado de quem some em 12 horas).
+- Para trocar: clique no seu nome no rodapé, ou abra Configurações → **Perfil**. Lá também dá para **remover** o avatar (volta a mostrar a inicial) ou voltar a um boneco. Na tela de entrada, criar conta e convidado têm uma escolha opcional de boneco.
+- O avatar aparece no rodapé, na lista de quem está em cada canal, na lista da sala rápida e no quadro da chamada quando a câmera está desligada. Quem troca de avatar durante uma chamada é atualizado ao vivo para todos.
+- Como funciona: o avatar é um texto curto (`p:rigel` ou `u:<chave da foto>`) guardado na conta (ou na sessão do convidado) e enviado aos outros pelo "metadata" do participante no LiveKit, que só o servidor define. As fotos ficam em `DATA_DIR/avatars/` e são servidas em `/api/avatars/<chave>` (pública, nome aleatório que muda a cada troca, guardada para sempre pelo navegador). Fotos que nenhuma conta usa mais são apagadas sozinhas.
+
+## Convites
+
+- O **dono** do grupo abre o menu do nome do grupo (ou o botão "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
+- Cada convite tem um **código de 8 letras e números** (ex.: `K7QM-3XPD`) e um **link** (`https://seu-site/?convite=K7QM3XPD`). O dono pode copiar os dois e **revogar** o convite a qualquer momento.
+- Quem recebe o link e ainda não tem login vê "Você foi convidado para o grupo X" na tela de entrada, cria a conta (ou entra como convidado) e já cai no grupo. Quem já tem login entra direto; quem tem só o código usa **+ → Entrar com um convite**.
+- Convidados (sem conta) entram em grupos por convite, mas não criam grupos nem convites. Quem não é dono pode **Sair do grupo** pelo mesmo menu; o dono só pode apagar o grupo.
+- Segurança: o código tem mais de 800 bilhões de combinações, a consulta é limitada por IP e o servidor responde igual para convite inexistente, expirado, revogado ou esgotado.
+- Dentro da chamada aparece a mesma faixa de grupos e barra de canais do lobby, para trocar de canal, convidar ou entrar em outro grupo sem sair da chamada.
+- Limitação conhecida: quem sai do grupo (ou é removido) continua na chamada atual até desligar; o token vale por 6 horas.
+
+## Qualidade do microfone e ruído
+
+Em **Configurações → Áudio e vídeo → Processamento do microfone**:
+
+- **Cancelamento de eco**, **Supressão de ruído** e **Controle automático de volume**: os filtros do navegador (WebRTC), ligados por padrão. O microfone é pedido em **mono**, que é o que a voz precisa (metade dos dados e o formato que o filtro avançado espera).
+- **Supressão de ruído avançada (RNNoise)**, ligada por padrão: uma rede neural pequena (a mesma ideia do Krisp do Discord, mas de código aberto) que roda **no seu computador** e corta teclado, ventilador, rua e vozes ao fundo. Nada é enviado para fora. Liga e desliga na hora, e a janela mostra se está "Ativo". Se não carregar (navegador sem AudioWorklet/WebAssembly, por exemplo), o microfone segue só com os filtros do navegador. O filtro (algumas centenas de KB) só é baixado quando está ligado.
+- Dica: se a voz ficar "abafada", desligue a supressão de ruído do navegador e deixe só a avançada. Com fone, mantenha o cancelamento de eco ligado.
+
+## Compartilhamento de tela em 60 fps
+
+Além dos presets de 15 e 30 fps, há **Fluida (720p, 60 fps, até 4,5 Mbps)** e **Ultra (1080p, 60 fps, até 8 Mbps)**. Ambos usam o ajuste "movimento" com prioridade para manter os quadros por segundo (se faltar máquina ou rede, a nitidez cai, não a fluidez), uma só camada de vídeo (sem simulcast) e sem codificação de reserva, para não gastar CPU à toa. Ao escolher um preset de 60 fps, o codec passa de VP8 para **H.264**, que costuma usar a placa de vídeo; dá para voltar ao VP8 se quiser. Durante a transmissão, o botão de estatísticas mostra os fps reais, o bitrate e se o codificador está limitado por CPU ou rede.
+
+Atenção no app desktop do Windows: com a opção "Sem borda amarela" ligada, **janelas** são capturadas pelo modo clássico, que pode não passar de ~30 fps em algumas máquinas. Para 60 fps de verdade, compartilhe a **tela inteira** (ou desmarque a opção no menu e aceite a borda amarela).
+
+## Efeitos sonoros
+
+Sons curtos de "cristal", gerados na hora pelo navegador (Web Audio; nenhum arquivo de áudio): entrar na chamada, sair, alguém entrar ou sair, mutar/desmutar o microfone, ensurdecer/voltar a ouvir e iniciar/encerrar o compartilhamento de tela. Em **Configurações → Áudio e vídeo → Efeitos sonoros** dá para silenciar tudo, ajustar o volume e ouvir um exemplo. Saem pelo mesmo fone/caixa escolhido para a chamada. Quem já estava na sala quando você entra não dispara o som de "alguém entrou".
+
+## App desktop (Electron)
+
+O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** numa janela própria: login, grupos, convites e avatares são exatamente os mesmos da versão web (e atualizam junto com o servidor, sem reinstalar). O que o desktop acrescenta:
+
+- **Compartilhar tela com áudio do sistema**: o botão "Compartilhar tela" abre o seletor do Sirius-call (telas e janelas com prévia) com a opção **Compartilhar o áudio do sistema**.
+- Janela que lembra tamanho e posição, instância única e menu (tecle Alt): **Trocar servidor…**, zoom, tela cheia.
+- Segurança: a página roda isolada (sem Node, em sandbox), só o seu servidor recebe permissão de microfone, câmera e tela, e links externos abrem no navegador do sistema.
+
+**Como testar (desenvolvimento)**
+
+1. Na raiz: `npm install` e `npm run dev` (sobe servidor e site como sempre).
+2. Em outro terminal: `npm run desktop:install` (uma vez) e depois `npm run desktop:dev`. O app abre `http://localhost:5173`.
+
+**Como abrir seu servidor publicado (sem o modo dev)**: `npm run desktop:start`. Na primeira vez aparece a tela "Conectar": digite o endereço do servidor (ex.: `https://meu-sirius.onrender.com`). O app testa `/api/health`, guarda o endereço e abre. Só `https://` é aceito (e `http://localhost`), porque microfone e câmera exigem conexão segura.
+
+**Como gerar o instalador**: `npm run desktop:dist` (Windows gera `desktop/release/Sirius-call-Setup-0.1.0.exe`; no Mac, `.dmg`; no Linux, `.AppImage`; cada sistema gera o seu). Para os amigos não digitarem o endereço, preencha `siriusDefaultServer` em `desktop/package.json` **antes** de gerar. O instalador não é assinado digitalmente, então o Windows pode mostrar o aviso do SmartScreen ("Mais informações → Executar assim mesmo").
+
+**Borda amarela no Windows**: ao compartilhar uma *janela*, o Windows desenha uma borda amarela nela (é o Windows Graphics Capture). O app desliga esse capturador para janelas (`disable-features=AllowWgcWindowCapturer`, definido em `desktop/src/main.ts`), usando o modo clássico, sem borda. Contrapartida: algumas janelas aceleradas por GPU (certos jogos e apps) podem aparecer pretas, e a janela não pode estar minimizada. Se acontecer, desmarque **Sem borda amarela ao compartilhar janela** no menu (Alt → Sirius-call); o app reinicia e volta ao modo com borda. Compartilhar a *tela inteira* não muda.
+
+**Áudio do sistema: o que esperar**
+
+| Sistema | Situação |
+|---|---|
+| Windows 10/11 | Funciona. Captura **tudo** o que toca no PC (não dá para pegar só um aplicativo) |
+| macOS 14.2 ou mais novo | Funciona, mas o sistema pede a permissão "Gravação de áudio do sistema" na primeira vez; se negar, o vídeo segue sem som |
+| macOS mais antigo, Linux | Sem áudio do sistema (a caixa aparece desativada); a tela é compartilhada normalmente. No macOS é preciso liberar "Gravação de Tela" em Ajustes do Sistema |
+
+**Eco (importante)**: como o áudio do sistema inclui o som da própria chamada, quem compartilha **sem fones de ouvido** pode mandar de volta a voz dos amigos na transmissão. O app já pede ao Chromium para excluir o próprio áudio (`restrictOwnAudio`), mas isso ainda não é garantido no Electron. **Use fones de ouvido ao compartilhar com áudio**, ou desmarque a caixa de áudio.
+
+## Rotas do backend
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/health` | Confere se o servidor está de pé |
+| GET | `/api/config` | Informa se o servidor exige código de cadastro |
+| POST | `/api/auth/register` | `{ username, password }` (+ cabeçalho `x-access-code`): cria a conta e devolve a sessão |
+| POST | `/api/auth/login` | `{ username, password }`: devolve a sessão |
+| POST | `/api/auth/guest` | `{ displayName }` (+ `x-access-code`): sessão de convidado |
+| GET | `/api/auth/me` | Quem está logado (precisa de `Authorization: Bearer <token>`) |
+| POST | `/api/auth/logout` | Encerra a sessão atual |
+| POST | `/api/token` | Logado. `{ "room": "..." }` (sala rápida) ou `{ "channelId": "..." }` (canal de grupo, só membros). Devolve `{ token, url, room, title, subtitle }` |
+| GET | `/api/rooms` | Logado. Lista as salas rápidas ativas e quem está em cada uma (canais de grupo ficam de fora) |
+| GET | `/api/groups` | Logado. Seus grupos, com os canais e quem está conectado em cada um |
+| POST | `/api/groups` | Só conta. `{ name }`: cria um grupo (com o canal "Geral") |
+| DELETE | `/api/groups/:groupId` | Só o dono. Apaga o grupo |
+| POST | `/api/groups/:groupId/channels` | Só o dono. `{ name }`: cria um canal |
+| DELETE | `/api/groups/:groupId/channels/:channelId` | Só o dono. Apaga um canal (o último não pode) |
+| GET | `/api/groups/:groupId/invites` | Só conta, dono. Lista os convites ativos do grupo |
+| POST | `/api/groups/:groupId/invites` | Só conta, dono. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
+| DELETE | `/api/groups/:groupId/invites/:code` | Só conta, dono. Revoga o convite |
+| POST | `/api/groups/:groupId/leave` | Membro (não dono). Sai do grupo |
+| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
+| PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
+| DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
+| PUT | `/api/profile/photo` | Só conta. Corpo = imagem JPEG/WebP (até 64 KB) com `Content-Type` correspondente. Devolve `{ avatar }` |
+| GET | `/api/avatars/:chave` | Público (limitado por IP). A foto de perfil |
+| GET | `/api/invites/:code` | Público (limitado por IP). `{ groupName }`: mostra a que grupo o convite leva |
+| POST | `/api/invites/join` | Logado. `{ code }`: entra no grupo. Devolve `{ group, alreadyMember }` |

@@ -1,0 +1,170 @@
+import type { Request, RequestHandler, Response } from "express";
+import { Router } from "express";
+import { registerUser, verifyLogin } from "../auth/accounts.js";
+import { createRateLimiter } from "../auth/rateLimit.js";
+import { createSession, deleteSession, GUEST_ID_PREFIX, newId, SESSION_TTL_MS } from "../auth/sessions.js";
+import { parseAccountUsername, parsePassword, sanitizeUsername } from "../lib/validate.js";
+import { isOrionId, presetAvatar } from "../profile/avatars.js";
+import { getAvatar } from "../profile/profile.js";
+import { requireSession } from "../middleware/requireSession.js";
+import { getDb } from "../storage/database.js";
+
+// Cadastro e convidado: por IP. Login: pelo nome de usuário (protege cada conta contra adivinhação).
+const signupLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
+const loginLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+
+interface PublicSession {
+  token: string;
+  kind: "user" | "guest";
+  displayName: string;
+  expiresAt: number;
+  avatar: string | null;
+}
+
+/** Boneco de Órion escolhido já na tela de entrada (opcional). `undefined` = não escolheu; `false` = valor inválido. */
+function parseSignupAvatar(input: unknown): string | null | false {
+  if (input === undefined || input === null || input === "") return null;
+  return isOrionId(input) ? presetAvatar(input) : false;
+}
+
+/**
+ * `accessCodeGuard` é o porteiro do código de cadastro (ACCESS_CODE). Ele protege só as rotas que
+ * criam identidade nova (cadastro e convidado); entrar numa conta existente depende da senha.
+ */
+export function createAuthRouter(accessCodeGuard: RequestHandler) {
+  const router = Router();
+
+  function limitedByIp(req: Request, res: Response): boolean {
+    if (signupLimiter.consume(req.ip ?? "desconhecido")) return false;
+    res.status(429).json({ error: "Muitas tentativas. Tente de novo mais tarde." });
+    return true;
+  }
+
+  // POST /api/auth/register  { username, password }
+  router.post("/register", accessCodeGuard, async (req, res, next) => {
+    try {
+      if (limitedByIp(req, res)) return;
+
+      const username = parseAccountUsername(req.body?.username);
+      const password = parsePassword(req.body?.password);
+      if (!username) {
+        res.status(400).json({ error: "Nome de usuário inválido (3 a 24 caracteres: letras, números, ponto, hífen ou sublinhado)." });
+        return;
+      }
+      if (!password) {
+        res.status(400).json({ error: "Senha inválida (use de 8 a 128 caracteres)." });
+        return;
+      }
+
+      const avatar = parseSignupAvatar(req.body?.avatar);
+      if (avatar === false) {
+        res.status(400).json({ error: "Avatar inválido." });
+        return;
+      }
+
+      const user = await registerUser(getDb(), username, password, Date.now(), avatar);
+      if (!user) {
+        res.status(409).json({ error: "Esse nome de usuário já está em uso." });
+        return;
+      }
+
+      const { token, session } = await createSession(
+        getDb(),
+        { kind: "user", subjectId: user.id, displayName: user.username },
+        SESSION_TTL_MS.user
+      );
+      res.status(201).json(toPublic(token, session, avatar));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/auth/login  { username, password }
+  router.post("/login", async (req, res, next) => {
+    try {
+      const username = parseAccountUsername(req.body?.username);
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const invalid = () => res.status(401).json({ error: "Usuário ou senha incorretos." });
+      if (!username || password.length === 0 || password.length > 128) {
+        invalid();
+        return;
+      }
+
+      const key = username.toLowerCase();
+      if (!loginLimiter.consume(key)) {
+        res.status(429).json({ error: "Muitas tentativas para esta conta. Aguarde alguns minutos." });
+        return;
+      }
+
+      const user = await verifyLogin(getDb(), username, password);
+      if (!user) {
+        invalid();
+        return;
+      }
+      loginLimiter.reset(key);
+
+      const { token, session } = await createSession(
+        getDb(),
+        { kind: "user", subjectId: user.id, displayName: user.username },
+        SESSION_TTL_MS.user
+      );
+      res.json(toPublic(token, session, user.avatar ?? null));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/auth/guest  { displayName }
+  router.post("/guest", accessCodeGuard, async (req, res, next) => {
+    try {
+      if (limitedByIp(req, res)) return;
+
+      const displayName = sanitizeUsername(req.body?.displayName);
+      if (!displayName) {
+        res.status(400).json({ error: "Nome inválido (use de 1 a 24 caracteres)." });
+        return;
+      }
+
+      const avatar = parseSignupAvatar(req.body?.avatar);
+      if (avatar === false) {
+        res.status(400).json({ error: "Avatar inválido." });
+        return;
+      }
+
+      const { token, session } = await createSession(
+        getDb(),
+        { kind: "guest", subjectId: newId(GUEST_ID_PREFIX), displayName, avatar },
+        SESSION_TTL_MS.guest
+      );
+      res.status(201).json(toPublic(token, session, avatar));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/auth/me  -> a sessão atual (o client usa para saber se continua logado)
+  router.get("/me", requireSession, (req, res) => {
+    const auth = req.auth!;
+    res.json({ kind: auth.kind, displayName: auth.displayName, avatar: getAvatar(getDb(), auth) });
+  });
+
+  // POST /api/auth/logout
+  router.post("/logout", requireSession, async (req, res, next) => {
+    try {
+      await deleteSession(getDb(), req.auth!.token);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}
+
+function toPublic(
+  token: string,
+  session: { kind: "user" | "guest"; displayName: string; expiresAt: number },
+  avatar: string | null
+): PublicSession {
+  return { token, kind: session.kind, displayName: session.displayName, expiresAt: session.expiresAt, avatar };
+}
