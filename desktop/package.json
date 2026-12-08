@@ -6,7 +6,7 @@
   "description": "Sirius-call: chamadas de voz e vídeo para o seu grupo de amigos",
   "author": "Sirius-call",
   "main": "dist/main.js",
-  "siriusDefaultServer": "",
+  "siriusDefaultServer": "https://sirius-call.onrender.com",
   "scripts": {
     "build": "tsc && node scripts/copy-static.mjs",
     "typecheck": "tsc --noEmit",

@@ -86,6 +86,12 @@ export async function initPhotoStore(dataDir: string): Promise<PhotoStore> {
   return instance;
 }
 
+/** Usa um armazenamento já pronto (o do Postgres, quando há `DATABASE_URL`). */
+export function setPhotoStore(store: PhotoStore): PhotoStore {
+  instance = store;
+  return store;
+}
+
 export function getPhotoStore(): PhotoStore {
   if (!instance) throw new Error("O armazenamento de fotos ainda não foi iniciado.");
   return instance;

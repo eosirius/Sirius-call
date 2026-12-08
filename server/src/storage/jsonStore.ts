@@ -15,6 +15,8 @@ export interface JsonStore<T> {
    * alterações se misturarem) e o resultado dela é devolvido depois que a gravação termina.
    */
   update<R>(mutator: (data: T) => R): Promise<R>;
+  /** Espera as gravações pendentes terminarem (usado ao desligar o servidor). */
+  flush(): Promise<void>;
 }
 
 function isNotFound(err: unknown): boolean {
@@ -63,5 +65,6 @@ export async function openJsonStore<T extends object>(
       writeChain = done.catch(() => undefined); // uma falha não trava as próximas gravações
       return done.then(() => result);
     },
+    flush: () => writeChain,
   };
 }

@@ -16,15 +16,30 @@ import { roomsRouter } from "./routes/rooms.js";
 import { tokenRouter } from "./routes/token.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { cleanupPhotos } from "./profile/profile.js";
-import { initPhotoStore } from "./profile/photoStore.js";
+import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
+import { openPgPhotoStore } from "./profile/photoStorePg.js";
 import { logLiveKitDiagnostics } from "./services/livekit.js";
-import { initDatabase } from "./storage/database.js";
+import { type DbStore, initDatabase, initPgDatabase } from "./storage/database.js";
+import { connectPostgres, describeDatabase, ensureSchema } from "./storage/sql.js";
 
-// Abre (ou cria) o arquivo de contas antes de aceitar qualquer pedido.
-const db = await initDatabase(env.dataDir);
+// Onde ficam os dados, antes de aceitar qualquer pedido: no Postgres (com DATABASE_URL) ou em arquivos.
+// Se o banco configurado não responder, paramos com erro em vez de cair para arquivos, o que esconderia a perda de dados.
+const pool = env.databaseUrl ? await connectPostgres(env.databaseUrl) : null;
+let db: DbStore;
+if (pool) {
+  try {
+    await ensureSchema(pool);
+    db = await initPgDatabase(pool);
+  } catch (err) {
+    console.error(`Não consegui usar o banco ${describeDatabase(env.databaseUrl ?? "")}:`, err);
+    process.exit(1);
+  }
+} else {
+  db = await initDatabase(env.dataDir);
+}
 
-// Fotos de perfil (arquivos em DATA_DIR/avatars). Faxina das que nenhuma conta usa mais, ao iniciar e a cada hora.
-const photos = await initPhotoStore(env.dataDir);
+// Fotos de perfil (tabela no Postgres, ou arquivos em DATA_DIR/avatars). Faxina das que nenhuma conta usa mais, ao iniciar e a cada hora.
+const photos = pool ? setPhotoStore(openPgPhotoStore(pool)) : await initPhotoStore(env.dataDir);
 await cleanupPhotos(db, photos).catch(() => 0);
 setInterval(() => void cleanupPhotos(db, photos).catch(() => 0), 60 * 60 * 1000).unref();
 
@@ -89,9 +104,31 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Erro interno do servidor." });
 });
 
-app.listen(env.port, () => {
+const server = app.listen(env.port, () => {
   console.log(`Servidor rodando em http://localhost:${env.port}`);
-  console.log(`Dados em ${env.dataDir}`);
+  console.log(
+    pool ? `Dados no Postgres: ${describeDatabase(env.databaseUrl ?? "")}` : `Dados em ${env.dataDir} (arquivos locais)`
+  );
   if (env.accessCode) console.log("Código de cadastro ativado.");
   void logLiveKitDiagnostics();
 });
+
+// O Render avisa (SIGTERM) antes de reiniciar ou trocar de versão: termina as gravações pendentes antes de sair.
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} recebido: finalizando gravações...`);
+  server.close();
+  const timeout = setTimeout(() => process.exit(1), 10_000);
+  try {
+    await db.flush();
+    await pool?.end();
+  } catch (err) {
+    console.error("Erro ao finalizar:", err);
+  }
+  clearTimeout(timeout);
+  process.exit(0);
+}
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
