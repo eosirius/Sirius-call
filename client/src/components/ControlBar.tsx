@@ -1,10 +1,11 @@
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 import { useLocalParticipant } from "@livekit/components-react";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { useSettings } from "../hooks/useSettings";
 import { toAudioProcessing } from "../lib/devices/prefs";
 import { playSound } from "../lib/sounds/engine";
 import { resolvePreset } from "../lib/screenShare/settings";
+import type { AuthUser } from "../lib/api";
 import {
   GearIcon,
   HeadphonesIcon,
@@ -14,52 +15,29 @@ import {
   MicOffIcon,
   ScreenShareIcon,
   ScreenShareOffIcon,
+  SearchIcon,
   VideoIcon,
   VideoOffIcon,
 } from "./icons";
 import ScreenShareStatsMenu from "./ScreenShareStatsMenu";
 import ScreenSourcePicker from "./ScreenSourcePicker";
 import type { SettingsTabId } from "./settings/settingsTabs";
+import { DockButton, DockDivider, DockIdentity, DockShell } from "./shell/Dock";
 
 interface ControlBarProps {
+  user: AuthUser;
   deafened: boolean;
   onDeafenChange: (deafened: boolean) => void;
   onLeave: () => void;
   /** Abre as Configurações, opcionalmente já numa aba específica. */
   onOpenSettings: (tab?: SettingsTabId) => void;
+  /** Abre a busca (Ctrl+K) para trocar de canal sem sair da chamada. */
+  onOpenPalette: () => void;
   onError: (message: string | null) => void;
 }
 
-type Tone = "normal" | "active" | "danger";
-
-const toneClasses: Record<Tone, string> = {
-  normal: "bg-surface-600 text-white hover:bg-surface-700",
-  active: "bg-accent text-surface-900 hover:bg-accent-hover",
-  danger: "bg-red-600 text-white hover:bg-red-700",
-};
-
-function ControlButton(props: {
-  label: string;
-  tone: Tone;
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      disabled={props.disabled}
-      aria-label={props.label}
-      title={props.label}
-      className={`flex h-11 w-11 items-center justify-center rounded-full transition disabled:cursor-wait disabled:opacity-60 sm:h-12 sm:w-12 ${toneClasses[props.tone]}`}
-    >
-      {props.children}
-    </button>
-  );
-}
-
-export default function ControlBar({ deafened, onDeafenChange, onLeave, onOpenSettings, onError }: ControlBarProps) {
+/** O dock da chamada: a pílula flutuante de baixo com microfone, fones, câmera, tela, busca, Configurações e sair. */
+export default function ControlBar({ user, deafened, onDeafenChange, onLeave, onOpenSettings, onOpenPalette, onError }: ControlBarProps) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const { screenShare: shareSettings, devices } = useSettings();
   const screen = useScreenShare({ preset: resolvePreset(shareSettings), onError });
@@ -114,52 +92,61 @@ export default function ControlBar({ deafened, onDeafenChange, onLeave, onOpenSe
   }
 
   return (
-    <footer className="flex flex-wrap items-center justify-center gap-2 bg-surface-800 px-4 py-3 sm:gap-3 md:rounded-2xl md:bg-surface-800/75 md:panel">
-      <ControlButton
+    <DockShell label="Controles da chamada">
+      <DockIdentity user={user} onClick={() => onOpenSettings("profile")} />
+      <DockDivider />
+
+      <DockButton
         label={isMicrophoneEnabled ? "Mutar microfone" : "Desmutar microfone"}
         tone={isMicrophoneEnabled ? "normal" : "danger"}
         onClick={() => void toggleMic()}
       >
         {isMicrophoneEnabled ? <MicIcon /> : <MicOffIcon />}
-      </ControlButton>
+      </DockButton>
 
-      <ControlButton
+      <DockButton
         label={deafened ? "Voltar a ouvir" : "Ensurdecer"}
         tone={deafened ? "danger" : "normal"}
         onClick={() => void toggleDeafen()}
       >
         {deafened ? <HeadphonesOffIcon /> : <HeadphonesIcon />}
-      </ControlButton>
+      </DockButton>
 
-      <ControlButton
+      <DockButton
         label={isCameraEnabled ? "Desligar câmera" : "Ligar câmera"}
         tone={isCameraEnabled ? "active" : "normal"}
         onClick={() => void toggleCamera()}
       >
         {isCameraEnabled ? <VideoIcon /> : <VideoOffIcon />}
-      </ControlButton>
+      </DockButton>
 
       {screen.isSupported && (
         <>
-          <ControlButton
+          <DockButton
             label={screen.isSharing ? "Parar compartilhamento" : "Compartilhar tela"}
             tone={screen.isSharing ? "active" : "normal"}
             onClick={() => void screen.toggle()}
             disabled={screen.isPending}
           >
             {screen.isSharing ? <ScreenShareOffIcon /> : <ScreenShareIcon />}
-          </ControlButton>
+          </DockButton>
           {screen.isSharing && <ScreenShareStatsMenu onOpenQualitySettings={() => onOpenSettings("screen")} />}
         </>
       )}
 
-      <ControlButton label="Configurações" tone="normal" onClick={() => onOpenSettings()}>
+      <DockDivider />
+
+      <DockButton label="Buscar e comandos" shortcut="Ctrl K" tone="ghost" hideOnPhone onClick={onOpenPalette}>
+        <SearchIcon />
+      </DockButton>
+
+      <DockButton label="Configurações" tone="ghost" onClick={() => onOpenSettings()}>
         <GearIcon />
-      </ControlButton>
+      </DockButton>
 
       {screen.pickerOpen && <ScreenSourcePicker onPick={(s) => void screen.confirmSource(s)} onClose={screen.closePicker} />}
 
-      <ControlButton
+      <DockButton
         label="Sair da sala"
         tone="danger"
         onClick={() => {
@@ -168,7 +155,7 @@ export default function ControlBar({ deafened, onDeafenChange, onLeave, onOpenSe
         }}
       >
         <LeaveIcon />
-      </ControlButton>
-    </footer>
+      </DockButton>
+    </DockShell>
   );
 }

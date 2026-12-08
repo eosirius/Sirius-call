@@ -71,6 +71,15 @@ export function withRetry(pool: SqlPool, delaysMs: number[] = [500, 2000, 5000])
   };
 }
 
+/** Dá um prazo para uma etapa: se passar dele, falha com a mensagem em vez de ficar parada sem dizer nada. */
+export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
 /** Explica em português, para o log, por que não deu para usar o banco (nunca inclui o endereço, que tem a senha). */
 export function explainDbError(err: unknown): string {
   const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";

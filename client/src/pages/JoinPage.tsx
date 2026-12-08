@@ -1,18 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import InviteDialog from "../components/invites/InviteDialog";
-import AddGroupDialog from "../components/lobby/AddGroupDialog";
-import ChannelSidebar from "../components/lobby/ChannelSidebar";
-import GroupRail from "../components/lobby/GroupRail";
+import { useEffect, useState } from "react";
 import LobbyHome from "../components/lobby/LobbyHome";
-import QuickRoomDialog from "../components/lobby/QuickRoomDialog";
 import SettingsDialog from "../components/settings/SettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
+import AppFrame, { type FrameActions } from "../components/shell/AppFrame";
+import LobbyDock from "../components/shell/LobbyDock";
 import Toast from "../components/Toast";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useAuth } from "../hooks/useAuth";
 import { useGroups } from "../hooks/useGroups";
+import { useGroupView } from "../hooks/useGroupView";
 import { useToast } from "../hooks/useToast";
-import { fetchToken, joinInvite, type AuthUser, type Group, type JoinTarget, type Session } from "../lib/api";
+import { fetchToken, type AuthUser, type JoinTarget, type Session } from "../lib/api";
 import { clearPendingInvite, getPendingInvite } from "../lib/invites/pending";
 
 interface JoinPageProps {
@@ -21,18 +19,15 @@ interface JoinPageProps {
 }
 
 /**
- * Lobby em tela cheia, no estilo do Discord:
- * faixa de grupos | barra de canais (com o seu usuário no rodapé) | área principal.
+ * Lobby em tela cheia: o horizonte no alto (constelações e canais), a tela de boas-vindas no meio
+ * (com os canais da constelação em cartões) e o dock flutuante embaixo.
  */
 export default function JoinPage({ user, onJoin }: JoinPageProps) {
   const { logout } = useAuth();
   const { groups, refresh } = useGroups();
   const { loading, error, run } = useAsyncAction();
   const { toast, show } = useToast();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [addingGroup, setAddingGroup] = useState(false);
-  const [invitingTo, setInvitingTo] = useState<Group | null>(null);
-  const [quickRoomOpen, setQuickRoomOpen] = useState(false);
+  const { viewed, setViewGroupId, acceptInvite } = useGroupView(groups, refresh, show);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("audio-video");
 
@@ -41,11 +36,9 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
     if (error) show(error, "error");
   }, [error, show]);
 
-  // Se nada foi escolhido (ou o grupo escolhido sumiu), mostra o primeiro.
-  const selected = groups?.find((g) => g.id === selectedId) ?? groups?.[0] ?? null;
-
   function openSettings(tab?: SettingsTabId) {
-    if (tab) setSettingsTab(tab);
+    // Sem aba definida (engrenagem), abre em Áudio e vídeo; o avatar pede a aba Perfil.
+    setSettingsTab(tab ?? "audio-video");
     setSettingsOpen(true);
   }
 
@@ -53,17 +46,6 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
     if (loading) return;
     void run(async () => onJoin(await fetchToken(target)), "Não foi possível entrar na sala.");
   }
-
-  /** Entra num grupo com um convite, seleciona o grupo e avisa. Lança erro se o convite não valer. */
-  const acceptInvite = useCallback(
-    async (code: string) => {
-      const { group, alreadyMember } = await joinInvite(code);
-      setSelectedId(group.id);
-      await refresh();
-      show(alreadyMember ? `Você já está em ${group.name}.` : `Você entrou em ${group.name}!`);
-    },
-    [refresh, show]
-  );
 
   // Quem chegou por um link de convite já cai no grupo ao entrar. O código é apagado na hora de ler:
   // assim ele só é usado uma vez, mesmo que o React rode este efeito duas vezes em desenvolvimento.
@@ -77,51 +59,35 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
   }, [acceptInvite, show]);
 
   return (
-    <div className="flex h-full overflow-hidden md:gap-2 md:p-2">
-      <GroupRail
-        groups={groups}
-        selectedId={selected?.id ?? null}
-        onSelect={setSelectedId}
-        onAddGroup={() => setAddingGroup(true)}
-        onOpenQuickRoom={() => setQuickRoomOpen(true)}
-      />
-
-      <ChannelSidebar
-        group={selected}
+    <>
+      <AppFrame
         user={user}
-        disabled={loading}
+        groups={groups}
+        viewed={viewed}
+        busy={loading}
+        onView={setViewGroupId}
+        refresh={refresh}
+        acceptInvite={acceptInvite}
         onJoinChannel={(channel) => join({ kind: "channel", channelId: channel.id })}
-        onChanged={refresh}
-        onInvite={setInvitingTo}
+        onJoinQuickRoom={(room) => join({ kind: "room", room })}
         onOpenSettings={openSettings}
         onLogout={() => void logout()}
-      />
-
-      <LobbyHome user={user} groups={groups} selected={selected} onOpenQuickRoom={() => setQuickRoomOpen(true)} />
+        dock={(actions: FrameActions) => <LobbyDock user={user} actions={actions} onOpenSettings={openSettings} onLogout={() => void logout()} />}
+      >
+        {(actions: FrameActions) => (
+          <LobbyHome
+            user={user}
+            groups={groups}
+            viewed={viewed}
+            busy={loading}
+            onJoinChannel={(channel) => join({ kind: "channel", channelId: channel.id })}
+            onAddGroup={actions.openAddGroup}
+            onQuickRoom={actions.openQuickRoom}
+          />
+        )}
+      </AppFrame>
 
       <Toast toast={toast} />
-
-      {addingGroup && (
-        <AddGroupDialog
-          canCreate={user.kind === "user"}
-          onClose={() => setAddingGroup(false)}
-          onCreated={async (groupId) => {
-            setSelectedId(groupId);
-            await refresh();
-          }}
-          onJoinCode={acceptInvite}
-        />
-      )}
-
-      {invitingTo && <InviteDialog group={invitingTo} onClose={() => setInvitingTo(null)} />}
-
-      {quickRoomOpen && (
-        <QuickRoomDialog
-          disabled={loading}
-          onClose={() => setQuickRoomOpen(false)}
-          onJoin={(room) => join({ kind: "room", room })}
-        />
-      )}
 
       <SettingsDialog
         open={settingsOpen}
@@ -129,6 +95,6 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
         onTabChange={setSettingsTab}
         onClose={() => setSettingsOpen(false)}
       />
-    </div>
+    </>
   );
 }

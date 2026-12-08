@@ -1,0 +1,176 @@
+import type { Channel, Group } from "./api";
+import type { SettingsTabId } from "../components/settings/settingsTabs";
+
+/** Um item da paleta de comandos (Ctrl+K). */
+export interface Command {
+  id: string;
+  kind: "channel" | "constellation" | "action";
+  title: string;
+  subtitle?: string;
+  /** Palavras extras que também encontram o comando (ex.: "microfone" encontra "Configurações"). */
+  keywords?: string;
+  /** Aparece, mas não dá para executar (ex.: o canal em que a pessoa já está). */
+  disabled?: boolean;
+  /** Id do grupo do item: dá a figura da constelação desenhada ao lado dele. */
+  glyphSeed?: string;
+  run: () => void;
+}
+
+export interface CommandContext {
+  groups: Group[];
+  /** Constelação que está sendo vista agora. */
+  viewed: Group | null;
+  /** Sala (LiveKit) da chamada atual, para marcar o canal em que a pessoa está. */
+  currentRoom?: string;
+  joinChannel: (channel: Channel) => void;
+  viewGroup: (groupId: string) => void;
+  openSettings: (tab?: SettingsTabId) => void;
+  openAddGroup: () => void;
+  openQuickRoom: () => void;
+  inviteTo: (group: Group) => void;
+  toggleMembers: () => void;
+  /** Sem isso o comando "Sair da conta" não aparece (dentro da chamada, quem sai é o botão de desligar). */
+  logout?: () => void;
+}
+
+/** Tira acentos e maiúsculas: "Constelação" e "constelacao" se encontram. */
+export function normalizeText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+}
+
+function peopleText(count: number): string {
+  return count === 1 ? "1 pessoa em chamada" : `${count} pessoas em chamada`;
+}
+
+/** Monta a lista de comandos: canais da constelação atual, canais das outras, constelações e ações. */
+export function buildCommands(ctx: CommandContext): Command[] {
+  const commands: Command[] = [];
+
+  const channelCommands = (group: Group): Command[] =>
+    group.channels.map((channel) => {
+      const here = ctx.currentRoom !== undefined && channel.room === ctx.currentRoom;
+      const online = channel.participants.length;
+      return {
+        id: `channel:${channel.id}`,
+        kind: "channel",
+        title: channel.name,
+        subtitle: here
+          ? `${group.name} · você está aqui`
+          : `${group.name} · canal de voz${online > 0 ? ` · ${peopleText(online)}` : ""}`,
+        keywords: "entrar canal voz chamada",
+        disabled: here,
+        glyphSeed: group.id,
+        run: () => ctx.joinChannel(channel),
+      };
+    });
+
+  if (ctx.viewed) commands.push(...channelCommands(ctx.viewed));
+  for (const group of ctx.groups) {
+    if (group.id !== ctx.viewed?.id) commands.push(...channelCommands(group));
+  }
+
+  for (const group of ctx.groups) {
+    if (group.id === ctx.viewed?.id) continue;
+    commands.push({
+      id: `constellation:${group.id}`,
+      kind: "constellation",
+      title: `Ir para ${group.name}`,
+      subtitle: `Constelação · ${group.channels.length === 1 ? "1 canal" : `${group.channels.length} canais`}`,
+      keywords: "constelacao grupo trocar",
+      glyphSeed: group.id,
+      run: () => ctx.viewGroup(group.id),
+    });
+  }
+
+  commands.push(
+    {
+      id: "action:settings",
+      kind: "action",
+      title: "Configurações",
+      subtitle: "Áudio, vídeo e compartilhamento de tela",
+      keywords: "microfone camera som ruido tela qualidade",
+      run: () => ctx.openSettings(),
+    },
+    {
+      id: "action:profile",
+      kind: "action",
+      title: "Editar perfil",
+      subtitle: "Avatar e foto",
+      keywords: "avatar foto orion nome",
+      run: () => ctx.openSettings("profile"),
+    },
+    {
+      id: "action:add-group",
+      kind: "action",
+      title: "Nova constelação ou convite",
+      subtitle: "Criar uma constelação ou entrar com um convite",
+      keywords: "grupo criar entrar codigo link adicionar",
+      run: ctx.openAddGroup,
+    },
+    {
+      id: "action:quick-room",
+      kind: "action",
+      title: "Sala rápida",
+      subtitle: "Conversa avulsa, fora das constelações",
+      keywords: "temporaria avulsa sala",
+      run: ctx.openQuickRoom,
+    },
+    {
+      id: "action:members",
+      kind: "action",
+      title: "Ver tripulação",
+      subtitle: ctx.viewed ? `Quem está em ${ctx.viewed.name}` : undefined,
+      keywords: "membros pessoas amigos online",
+      run: ctx.toggleMembers,
+    }
+  );
+
+  const invitable = ctx.viewed;
+  if (invitable?.isOwner) {
+    commands.push({
+      id: "action:invite",
+      kind: "action",
+      title: "Convidar amigos",
+      subtitle: `Para ${invitable.name}`,
+      keywords: "convite link codigo",
+      run: () => ctx.inviteTo(invitable),
+    });
+  }
+
+  const logout = ctx.logout;
+  if (logout) {
+    commands.push({
+      id: "action:logout",
+      kind: "action",
+      title: "Sair da conta",
+      keywords: "logout deslogar",
+      run: logout,
+    });
+  }
+
+  return commands;
+}
+
+/**
+ * Filtra pelo que foi digitado. Cada palavra digitada precisa aparecer no comando.
+ * Quem começa com a palavra vem primeiro; empates mantêm a ordem original.
+ */
+export function filterCommands(commands: Command[], query: string): Command[] {
+  const tokens = normalizeText(query).split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return commands;
+
+  const ranked: { command: Command; rank: number; index: number }[] = [];
+  commands.forEach((command, index) => {
+    const title = normalizeText(command.title);
+    const haystack = `${title} ${normalizeText(command.subtitle ?? "")} ${normalizeText(command.keywords ?? "")}`;
+    if (!tokens.every((token) => haystack.includes(token))) return;
+    const rank = title.startsWith(tokens[0]) ? 0 : title.includes(tokens[0]) ? 1 : 2;
+    ranked.push({ command, rank, index });
+  });
+
+  ranked.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return ranked.map((item) => item.command);
+}

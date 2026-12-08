@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
-import CallNav from "../components/call/CallNav";
+import CallFrame from "../components/call/CallFrame";
 import CallSounds from "../components/CallSounds";
 import ControlBar from "../components/ControlBar";
 import MicNoiseFilter from "../components/MicNoiseFilter";
 import DeviceSync from "../components/DeviceSync";
-import { MenuIcon } from "../components/icons";
 import RoomLayout from "../components/RoomLayout";
 import SettingsDialog from "../components/settings/SettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
@@ -27,12 +26,17 @@ interface RoomPageProps {
 export default function RoomPage({ session, user, onLeave, onDisconnected, onSwitch }: RoomPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [deafened, setDeafened] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("audio-video");
   const { devices } = useSettings();
   // Calculado uma única vez por conexão: um objeto novo a cada render recriaria a conexão com a sala.
   const [roomOptions] = useState(() => buildRoomOptions(devices));
+
+  function openSettings(tab?: SettingsTabId) {
+    // Sem aba definida (engrenagem), abre em Áudio e vídeo; o avatar pede a aba Perfil.
+    setSettingsTab(tab ?? "audio-video");
+    setSettingsOpen(true);
+  }
 
   async function switchTo(target: JoinTarget) {
     try {
@@ -59,7 +63,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
         if (!kind) return;
         setError("Não foi possível acessar o microfone ou a câmera. Libere a permissão no navegador.");
       }}
-      className="flex h-full overflow-hidden md:gap-2 md:p-2"
+      className="h-full"
     >
       {/* Toca o áudio dos outros participantes, inclusive o áudio de telas compartilhadas.
           Ensurdecer silencia tudo. */}
@@ -71,52 +75,31 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       {/* Sons de entrada e saída da chamada. */}
       <CallSounds />
 
-      {/* A mesma faixa de grupos e barra de canais do lobby. */}
-      <CallNav
+      {/* O mesmo quadro do lobby (constelações e canais no alto, dock embaixo) em volta da sala. */}
+      <CallFrame
         session={session}
         user={user}
-        open={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
         onSwitch={switchTo}
-        onOpenSettings={(tab) => {
-          // Sem aba definida (engrenagem), abre em Áudio e vídeo; o rodapé pede a aba Perfil.
-          setSettingsTab(tab ?? "audio-video");
-          setSettingsOpen(true);
-        }}
-      />
-
-      <div className="flex min-w-0 flex-1 flex-col md:gap-2">
-        <header className="flex items-center gap-3 bg-surface-800 px-4 py-3 md:rounded-2xl md:bg-surface-800/75 md:panel">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Abrir grupos e canais"
-            className="rounded p-1 text-gray-300 hover:text-white md:hidden"
-          >
-            <MenuIcon />
-          </button>
-          <h1 className="truncate font-semibold">{session.title}</h1>
-          {session.subtitle && <span className="truncate text-sm text-gray-400">{session.subtitle}</span>}
-        </header>
-
+        onOpenSettings={openSettings}
+        dock={(actions) => (
+          <ControlBar
+            user={user}
+            deafened={deafened}
+            onDeafenChange={setDeafened}
+            onLeave={onLeave}
+            onOpenSettings={openSettings}
+            onOpenPalette={actions.openPalette}
+            onError={setError}
+          />
+        )}
+      >
         {error && (
-          <p role="alert" className="bg-red-500/10 px-4 py-2 text-sm text-red-400">
+          <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-400">
             {error}
           </p>
         )}
-
         <RoomLayout />
-        <ControlBar
-          deafened={deafened}
-          onDeafenChange={setDeafened}
-          onLeave={onLeave}
-          onOpenSettings={(tab) => {
-            if (tab) setSettingsTab(tab);
-            setSettingsOpen(true);
-          }}
-          onError={setError}
-        />
-      </div>
+      </CallFrame>
 
       <SettingsDialog
         open={settingsOpen}

@@ -20,16 +20,22 @@ import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
 import { openPgPhotoStore } from "./profile/photoStorePg.js";
 import { logLiveKitDiagnostics } from "./services/livekit.js";
 import { type DbStore, initDatabase, initPgDatabase } from "./storage/database.js";
-import { connectPostgres, describeDatabase, ensureSchema, explainDbError } from "./storage/sql.js";
+import { connectPostgres, describeDatabase, ensureSchema, explainDbError, withTimeout } from "./storage/sql.js";
 
 // Onde ficam os dados, antes de aceitar qualquer pedido: no Postgres (com DATABASE_URL) ou em arquivos.
 // Se o banco configurado não responder, paramos com erro em vez de cair para arquivos, o que esconderia a perda de dados.
 const pool = env.databaseUrl ? await connectPostgres(env.databaseUrl) : null;
 let db: DbStore;
 if (pool) {
+  console.log(`Conectando ao Postgres em ${describeDatabase(env.databaseUrl ?? "")}...`);
   try {
-    await ensureSchema(pool);
-    db = await initPgDatabase(pool);
+    // Prazo de 90 s (cobre o Neon acordando). Passou disso, o log diz o que houve em vez de ficar mudo.
+    db = await withTimeout(
+      ensureSchema(pool).then(() => initPgDatabase(pool)),
+      90_000,
+      "o banco não respondeu em 90 segundos"
+    );
+    console.log("Postgres conectado.");
   } catch (err) {
     console.error(`Não consegui usar o banco ${describeDatabase(env.databaseUrl ?? "")}: ${explainDbError(err)}`);
     process.exit(1);

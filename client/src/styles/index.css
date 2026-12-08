@@ -101,6 +101,14 @@ body::after {
       0 0 42px 8px rgba(99, 102, 241, 0.3);
   }
 
+  /* Dock flutuante de baixo: um halo ciano bem suave por baixo, como a luz de um horizonte. */
+  .dock-glow {
+    box-shadow:
+      0 10px 40px rgba(0, 0, 0, 0.45),
+      0 0 28px rgba(56, 189, 248, 0.1),
+      inset 0 1px 0 rgba(186, 230, 253, 0.08);
+  }
+
   /* Estrela da logo ganha um halo suave. */
   .logo-glow {
     filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));

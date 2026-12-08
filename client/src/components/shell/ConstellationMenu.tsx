@@ -1,0 +1,221 @@
+import { useEffect, useState } from "react";
+import { deleteChannel, deleteGroup, leaveGroup, type AuthUser, type Group } from "../../lib/api";
+import ConfirmButton from "../groups/ConfirmButton";
+import { BoltIcon, CheckIcon, ChevronDownIcon, PlusIcon, UsersIcon } from "../icons";
+import ConstellationGlyph from "./ConstellationGlyph";
+
+interface ConstellationMenuProps {
+  /** null enquanto carrega. */
+  groups: Group[] | null;
+  /** Constelação vista agora. */
+  viewed: Group | null;
+  user: AuthUser;
+  onView: (groupId: string) => void;
+  onAddGroup: () => void;
+  onQuickRoom: () => void;
+  onInvite: (group: Group) => void;
+  /** Consulta a lista de grupos de novo (depois de apagar canal ou grupo, ou de sair). */
+  onChanged: () => Promise<void>;
+}
+
+const item =
+  "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white";
+
+function peopleInCall(group: Group): number {
+  return group.channels.reduce((sum, c) => sum + c.participants.length, 0);
+}
+
+/**
+ * O seletor de constelações (os grupos): mostra a atual e, ao abrir, lista todas, deixa criar ou entrar
+ * por convite e reúne a gestão da constelação vista (convidar, apagar canais, apagar ou sair).
+ */
+export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onChanged }: ConstellationMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    setError(null);
+  }
+
+  /** Executa uma ação de gestão. Com `closeAfter`, fecha o menu só se deu certo (o erro precisa ficar visível). */
+  async function attempt(action: () => Promise<void>, closeAfter = false) {
+    setError(null);
+    try {
+      await action();
+      await onChanged();
+      if (closeAfter) close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível concluir.");
+    }
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Trocar de constelação"
+        className="flex min-w-0 max-w-[14rem] items-center gap-2 rounded-full bg-surface-700/80 py-1.5 pl-2.5 pr-3 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white sm:max-w-[18rem]"
+      >
+        {viewed ? (
+          <ConstellationGlyph seed={viewed.id} className="h-6 w-6 shrink-0 text-accent-hover" />
+        ) : (
+          <ConstellationGlyph seed="sirius" className="h-6 w-6 shrink-0 text-gray-400" />
+        )}
+        <span className="truncate">{groups === null ? "Carregando..." : (viewed?.name ?? "Sem constelação")}</span>
+        <ChevronDownIcon className="h-4 w-4 shrink-0 text-gray-400" />
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={close} aria-hidden="true" />
+          <div role="menu" className="absolute left-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-1rem))] rounded-2xl bg-surface-700 p-2 panel">
+            <h2 className="px-2.5 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Constelações</h2>
+
+            {groups !== null && groups.length === 0 && (
+              <p className="px-2.5 pb-2 text-sm text-gray-400">
+                {user.kind === "guest"
+                  ? "Convidados não criam constelações, mas podem entrar numa com um convite."
+                  : "Você ainda não tem nenhuma. Crie a sua ou entre na de um amigo."}
+              </p>
+            )}
+
+            <ul className="max-h-56 space-y-0.5 overflow-y-auto">
+              {(groups ?? []).map((group) => {
+                const selected = group.id === viewed?.id;
+                const online = peopleInCall(group);
+                return (
+                  <li key={group.id}>
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        onView(group.id);
+                        close();
+                      }}
+                      className={`${item} ${selected ? "bg-surface-600" : ""}`}
+                    >
+                      <ConstellationGlyph seed={group.id} className={`h-7 w-7 shrink-0 ${selected ? "text-accent-hover" : "text-gray-300"}`} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{group.name}</span>
+                        <span className="block truncate text-xs text-gray-400">
+                          {online > 0 ? `${online} em chamada` : group.memberCount === 1 ? "1 tripulante" : `${group.memberCount} tripulantes`}
+                        </span>
+                      </span>
+                      {online > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-speaking" aria-label="Há gente em chamada" />}
+                      {selected && <CheckIcon className="h-4 w-4 shrink-0 text-accent-hover" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="my-2 h-px bg-surface-600" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                onAddGroup();
+              }}
+              className={item}
+            >
+              <PlusIcon className="h-5 w-5 shrink-0 text-speaking" />
+              <span>Nova constelação ou convite</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                onQuickRoom();
+              }}
+              className={item}
+            >
+              <BoltIcon className="h-5 w-5 shrink-0 text-gray-300" />
+              <span>Sala rápida</span>
+            </button>
+
+            {viewed && (
+              <>
+                <div className="my-2 h-px bg-surface-600" />
+                <h2 className="truncate px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">{viewed.name}</h2>
+
+                {viewed.isOwner ? (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        close();
+                        onInvite(viewed);
+                      }}
+                      className={item}
+                    >
+                      <UsersIcon className="h-5 w-5 shrink-0 text-gray-300" />
+                      <span>Convidar amigos</span>
+                    </button>
+
+                    {viewed.channels.length > 1 && (
+                      <>
+                        <p className="px-2.5 pt-2 text-xs text-gray-400">Apagar canais</p>
+                        <ul className="px-2.5 py-1" aria-label="Canais da constelação">
+                          {viewed.channels.map((channel) => (
+                            <li key={channel.id} className="flex items-center justify-between gap-2 py-0.5 text-sm text-gray-300">
+                              <span className="truncate">{channel.name}</span>
+                              <ConfirmButton
+                                label="Apagar"
+                                confirmLabel="Apagar?"
+                                onConfirm={() => void attempt(() => deleteChannel(viewed.id, channel.id))}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+
+                    <div className="px-2.5 py-1">
+                      <ConfirmButton
+                        label="Apagar constelação"
+                        confirmLabel="Clique de novo para apagar"
+                        onConfirm={() => void attempt(() => deleteGroup(viewed.id), true)}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="px-2.5 py-1">
+                    <ConfirmButton
+                      label="Sair da constelação"
+                      confirmLabel="Clique de novo para sair"
+                      onConfirm={() => void attempt(() => leaveGroup(viewed.id), true)}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            {error && (
+              <p role="alert" className="mt-1 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">
+                {error}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

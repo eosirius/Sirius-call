@@ -56,12 +56,14 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 
 ## Convites
 
-- O **dono** do grupo abre o menu do nome do grupo (ou o botão "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
+- O **dono** do grupo abre o seletor de constelações no alto (ou usa Ctrl+K → "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
 - Cada convite tem um **código de 8 letras e números** (ex.: `K7QM-3XPD`) e um **link** (`https://seu-site/?convite=K7QM3XPD`). O dono pode copiar os dois e **revogar** o convite a qualquer momento.
-- Quem recebe o link e ainda não tem login vê "Você foi convidado para o grupo X" na tela de entrada, cria a conta (ou entra como convidado) e já cai no grupo. Quem já tem login entra direto; quem tem só o código usa **+ → Entrar com um convite**.
-- Convidados (sem conta) entram em grupos por convite, mas não criam grupos nem convites. Quem não é dono pode **Sair do grupo** pelo mesmo menu; o dono só pode apagar o grupo.
+- Quem recebe o link e ainda não tem login vê "Você foi convidado para o grupo X" na tela de entrada, cria a conta (ou entra como convidado) e já cai no grupo. Quem já tem login entra direto; quem tem só o código usa o seletor de constelações → **Nova constelação ou convite**.
+- Convidados (sem conta) entram em grupos por convite, mas não criam grupos nem convites. Quem não é dono pode **Sair da constelação** pelo mesmo seletor; o dono só pode apagar o grupo.
 - Segurança: o código tem mais de 800 bilhões de combinações, a consulta é limitada por IP e o servidor responde igual para convite inexistente, expirado, revogado ou esgotado.
-- Dentro da chamada aparece a mesma faixa de grupos e barra de canais do lobby, para trocar de canal, convidar ou entrar em outro grupo sem sair da chamada.
+- O app não tem barra lateral fixa. No alto fica o "horizonte": o seletor de **constelações** (seus grupos, cada um com uma figura de estrelas própria), a **faixa de canais de voz** (com quem está em cada um) e os botões de tripulação e busca. Embaixo fica o **dock flutuante** (perfil, atalhos e, na chamada, microfone, fones, câmera, tela, configurações e sair).
+- **Ctrl+K** (Cmd+K no Mac) abre a busca: digite parte do nome de um canal, constelação ou ação (ex.: "jogos", "perfil", "convidar") e aperte Enter. Dá para trocar de canal sem tirar as mãos do teclado, inclusive dentro da chamada.
+- O mesmo quadro aparece no lobby e dentro da chamada, então dá para trocar de canal, convidar ou entrar em outra constelação sem sair da chamada.
 - Limitação conhecida: quem sai do grupo (ou é removido) continua na chamada atual até desligar; o token vale por 6 horas.
 
 ## Qualidade do microfone e ruído

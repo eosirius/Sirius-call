@@ -13,24 +13,24 @@ interface AddGroupDialogProps {
   onJoinCode: (code: string) => Promise<void>;
 }
 
-/** O "+" da faixa de grupos: criar um grupo seu ou entrar no de um amigo com um convite. */
+/** Criar uma constelação (grupo) sua ou entrar na de um amigo com um convite. */
 export default function AddGroupDialog({ canCreate, onClose, onCreated, onJoinCode }: AddGroupDialogProps) {
   return (
-    <Modal title="Adicionar grupo" onClose={onClose}>
+    <Modal title="Nova constelação" onClose={onClose}>
       <div className="space-y-5">
         <section aria-labelledby="create-group-title" className="space-y-2">
           <h3 id="create-group-title" className="text-xs font-semibold uppercase text-gray-400">
-            Criar um grupo
+            Criar uma constelação
           </h3>
           {canCreate ? (
             <>
               <p className="text-sm text-gray-300">
-                Um grupo reúne seus amigos e tem canais de voz próprios. Ele já nasce com o canal "Geral".
+                Uma constelação reúne seus amigos e tem canais de voz próprios. Ela já nasce com o canal "Geral".
               </p>
               <InlineCreateForm
                 autoFocus
-                label="Nome do novo grupo"
-                placeholder="Nome do grupo"
+                label="Nome da nova constelação"
+                placeholder="Nome da constelação"
                 buttonLabel="Criar"
                 onCreate={async (name) => {
                   const group = await createGroup(name);
@@ -40,7 +40,7 @@ export default function AddGroupDialog({ canCreate, onClose, onCreated, onJoinCo
               />
             </>
           ) : (
-            <p className="text-sm text-gray-300">Convidados não criam grupos. Crie uma conta para ter os seus.</p>
+            <p className="text-sm text-gray-300">Convidados não criam constelações. Crie uma conta para ter as suas.</p>
           )}
         </section>
 

@@ -1,0 +1,82 @@
+import { useState, type ReactNode } from "react";
+import { useParticipants } from "@livekit/components-react";
+import { useGroups } from "../../hooks/useGroups";
+import { useGroupView } from "../../hooks/useGroupView";
+import { useMetadataRevision } from "../../hooks/useMetadataRevision";
+import { useToast } from "../../hooks/useToast";
+import { avatarFromMetadata } from "../../lib/avatars/descriptor";
+import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
+import type { SettingsTabId } from "../settings/settingsTabs";
+import AppFrame, { type FrameActions } from "../shell/AppFrame";
+import Toast from "../Toast";
+
+interface CallFrameProps {
+  session: Session;
+  user: AuthUser;
+  onSwitch: (target: JoinTarget) => Promise<void>;
+  onOpenSettings: (tab?: SettingsTabId) => void;
+  /** O dock com os controles da chamada. */
+  dock: (actions: FrameActions) => ReactNode;
+  /** A sala em si (grade de participantes, tela compartilhada...). */
+  children: ReactNode;
+}
+
+/**
+ * O mesmo quadro do lobby (constelações e canais no alto, dock embaixo) em volta da chamada.
+ * Precisa ficar dentro do <LiveKitRoom>: quem está no canal atual vem ao vivo da sala.
+ */
+export default function CallFrame({ session, user, onSwitch, onOpenSettings, dock, children }: CallFrameProps) {
+  const { groups, refresh } = useGroups();
+  const liveParticipants = useParticipants();
+  // Redesenha quando alguém troca de avatar durante a chamada.
+  useMetadataRevision();
+  const { toast, show } = useToast();
+  const { viewed, setViewGroupId, acceptInvite } = useGroupView(groups, refresh, show, session.room);
+  const [switching, setSwitching] = useState(false);
+
+  // Na sala atual usamos a lista ao vivo do LiveKit, que é mais rápida que a consulta ao servidor.
+  const live = liveParticipants.map((p) => ({
+    identity: p.identity,
+    name: (p.name || p.identity) + (p.isLocal ? " (você)" : ""),
+    avatar: avatarFromMetadata(p.metadata),
+  }));
+  const withLive = (group: Group): Group => ({
+    ...group,
+    channels: group.channels.map((c) => (c.room === session.room ? { ...c, participants: live } : c)),
+  });
+  const inQuickRoom = session.subtitle === null;
+
+  async function goTo(target: JoinTarget) {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      await onSwitch(target);
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  return (
+    <>
+      <AppFrame
+        user={user}
+        groups={groups ? groups.map(withLive) : null}
+        viewed={viewed ? withLive(viewed) : null}
+        currentRoom={session.room}
+        quickRoom={inQuickRoom ? { name: session.title.replace(/^#\s*/, ""), participants: live } : undefined}
+        busy={switching}
+        onView={setViewGroupId}
+        refresh={refresh}
+        acceptInvite={acceptInvite}
+        onJoinChannel={(channel) => void goTo({ kind: "channel", channelId: channel.id })}
+        onJoinQuickRoom={(room) => void goTo({ kind: "room", room })}
+        onOpenSettings={onOpenSettings}
+        dock={dock}
+      >
+        <h1 className="sr-only">{session.title}</h1>
+        {children}
+      </AppFrame>
+      <Toast toast={toast} />
+    </>
+  );
+}
