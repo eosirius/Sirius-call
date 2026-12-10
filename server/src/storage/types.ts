@@ -108,8 +108,47 @@ export interface GroupRecord {
    * Quem manda é groups/roles.ts: dono, convidado e quem saiu do grupo nunca contam como Oficial, mesmo que o id esteja aqui.
    */
   moderatorIds?: string[];
+  /** Contas banidas desta constelação: não entram por convite enquanto estiverem aqui. Sem o campo = ninguém banido. */
+  bans?: BanRecord[];
+  /** Registro de moderação (groups/audit.ts), só as últimas entradas. Sem o campo = vazio. */
+  audit?: AuditEntry[];
   channels: ChannelRecord[];
   createdAt: number;
+}
+
+/** Alguém banido de uma constelação (só contas: o id de convidado é temporário). */
+export interface BanRecord {
+  userId: string;
+  /** Quem baniu (para a regra de nível ao desbanir). */
+  bannedBy: string;
+  bannedAt: number;
+}
+
+/** O que foi feito, no registro de moderação. */
+export type AuditAction =
+  | "role.set"
+  | "call.disconnect"
+  | "member.kick"
+  | "member.ban"
+  | "member.unban"
+  | "owner.transfer"
+  | "channel.create"
+  | "channel.delete"
+  | "invite.revoke"
+  | "message.remove";
+
+/** Uma linha do registro de moderação. Os nomes são os de quando aconteceu (ficam mesmo que a pessoa saia ou troque de nome). */
+export interface AuditEntry {
+  /** Cresce de 1 em 1 dentro do grupo (serve para paginar). */
+  id: number;
+  at: number;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  targetId: string | null;
+  targetName: string | null;
+  /** Complemento curto: o cargo novo, o nome do canal... (conforme a ação). */
+  detail: string | null;
 }
 
 /** Um convite para entrar num grupo. O código é o segredo: quem o tem, entra (enquanto valer). */

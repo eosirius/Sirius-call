@@ -1,0 +1,41 @@
+// O registro de moderação em frases. O servidor manda os dados (quem, o quê, em quem); o texto é montado aqui.
+import type { AuditEntry } from "./api";
+
+/** "20/12 15:31" (horário do aparelho). */
+export function formatAuditTime(at: number): string {
+  return new Date(at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Uma entrada do registro em uma frase curta. Nomes ausentes viram "alguém". */
+export function describeAudit(entry: AuditEntry): string {
+  const actor = entry.actorName || "Alguém";
+  const target = entry.targetName || "alguém";
+  const channel = entry.detail ? `# ${entry.detail}` : "um canal";
+
+  switch (entry.action) {
+    case "role.set":
+      return entry.detail === "moderator" ? `${actor} promoveu ${target} a Oficial` : `${actor} tirou o cargo de Oficial de ${target}`;
+    case "call.disconnect":
+      return `${actor} tirou ${target} da chamada`;
+    case "member.kick":
+      return `${actor} expulsou ${target} da constelação`;
+    case "member.ban":
+      return `${actor} baniu ${target} da constelação`;
+    case "member.unban":
+      return `${actor} desbaniu ${target}`;
+    case "owner.transfer": {
+      const now = entry.detail === "moderator" ? " (agora Oficial)" : entry.detail === "member" ? " (agora Tripulante)" : "";
+      return `${actor} passou o comando para ${target}${now}`;
+    }
+    case "channel.create":
+      return `${actor} criou o canal ${channel}`;
+    case "channel.delete":
+      return `${actor} apagou o canal ${channel}`;
+    case "invite.revoke":
+      return `${actor} revogou um convite criado por ${target}`;
+    case "message.remove":
+      return `${actor} apagou uma mensagem de ${target} em ${channel}`;
+    default:
+      return `${actor} fez uma ação de moderação`;
+  }
+}

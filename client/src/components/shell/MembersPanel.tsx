@@ -8,6 +8,8 @@ import ConfirmButton from "../groups/ConfirmButton";
 import ProfileCard from "../profile/ProfileCard";
 import RoleTag from "../RoleTag";
 import ConstellationGlyph from "./ConstellationGlyph";
+import AuditLog from "./AuditLog";
+import BansList from "./BansList";
 import MembersList from "./MembersList";
 
 interface MembersPanelProps {
@@ -23,7 +25,7 @@ interface MembersPanelProps {
  * Duas abas: quem está em chamada agora (por canal) e a lista completa, com cargos e, para quem pode, gestão.
  */
 export default function MembersPanel({ group, onClose, onChanged }: MembersPanelProps) {
-  const [tab, setTab] = useState<"call" | "all">("call");
+  const [requestedTab, setTab] = useState<"call" | "all" | "bans" | "audit">("call");
   const disconnect = useAsyncAction();
   // Quem está com o cartão de perfil aberto (clique no nome).
   const [openIdentity, setOpenIdentity] = useState<string | null>(null);
@@ -34,6 +36,15 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  // As abas "Banidos" e "Registro" só existem para quem tem a permissão (se ela some, volta para "Em chamada").
+  const tabs = [
+    ["call", "Em chamada"],
+    ["all", "Todos"],
+    ...(group && can(group, "members.ban") ? ([["bans", "Banidos"]] as const) : []),
+    ...(group && can(group, "audit.view") ? ([["audit", "Registro"]] as const) : []),
+  ] as const;
+  const tab = tabs.some(([id]) => id === requestedTab) ? requestedTab : "call";
 
   const withPeople = group?.channels.filter((c) => c.participants.length > 0) ?? [];
   const total = withPeople.reduce((sum, c) => sum + c.participants.length, 0);
@@ -60,13 +71,8 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
       </header>
 
       {group && (
-        <div role="tablist" aria-label="Seções da tripulação" className="mb-3 flex gap-1 text-sm">
-          {(
-            [
-              ["call", "Em chamada"],
-              ["all", "Todos"],
-            ] as const
-          ).map(([id, label]) => (
+        <div role="tablist" aria-label="Seções da tripulação" className="mb-3 flex flex-wrap gap-1 text-sm">
+          {tabs.map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -87,6 +93,10 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
         <p className="text-sm text-gray-400">Escolha uma constelação para ver a tripulação.</p>
       ) : tab === "all" ? (
         <MembersList key={group.id} group={group} onChanged={onChanged} />
+      ) : tab === "bans" ? (
+        <BansList key={group.id} group={group} />
+      ) : tab === "audit" ? (
+        <AuditLog key={group.id} group={group} />
       ) : total === 0 ? (
         <p className="text-sm text-gray-400">Ninguém em chamada agora. Entre num canal para chamar o pessoal.</p>
       ) : (

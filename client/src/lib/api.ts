@@ -71,7 +71,10 @@ export type Permission =
   | "invites.manage"
   | "members.kick"
   | "calls.disconnect"
-  | "messages.moderate";
+  | "messages.moderate"
+  | "members.ban"
+  | "audit.view"
+  | "owner.transfer";
 
 export interface Channel {
   id: string;
@@ -124,6 +127,10 @@ export interface GroupMember {
   canKick: boolean;
   /** Você pode tirar esta pessoa DA CHAMADA (ela continua na constelação e pode entrar de novo). */
   canDisconnect: boolean;
+  /** Você pode BANIR esta pessoa (só contas; sai da constelação e não volta por convite enquanto banida). */
+  canBan: boolean;
+  /** Você (o Comandante) pode passar o comando a esta pessoa (só contas). */
+  canTransfer: boolean;
   /** Você pode dar ou tirar o cargo de Oficial desta pessoa. */
   canSetRole: boolean;
 }
@@ -331,6 +338,66 @@ export async function setMemberRole(groupId: string, userId: string, role: "mode
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role }),
   });
+}
+
+/** Um banimento em vigor. */
+export interface GroupBan {
+  userId: string;
+  name: string;
+  bannedAt: number;
+  bannedByName: string;
+  /** Você pode desbanir (o Oficial só desfaz o que ele baniu ou o de quem está abaixo dele). */
+  canUnban: boolean;
+}
+
+export type AuditAction =
+  | "role.set"
+  | "call.disconnect"
+  | "member.kick"
+  | "member.ban"
+  | "member.unban"
+  | "owner.transfer"
+  | "channel.create"
+  | "channel.delete"
+  | "invite.revoke"
+  | "message.remove";
+
+/** Uma linha do registro de moderação (os nomes são os de quando aconteceu). */
+export interface AuditEntry {
+  id: number;
+  at: number;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  targetId: string | null;
+  targetName: string | null;
+  detail: string | null;
+}
+
+/** Bane da constelação: sai (e é desconectado da chamada) e não volta por convite enquanto banido. */
+export function banMember(groupId: string, userId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/ban`, {});
+}
+
+export async function fetchBans(groupId: string): Promise<GroupBan[]> {
+  const data = await request<{ bans: GroupBan[] }>(`/api/groups/${encodeURIComponent(groupId)}/bans`);
+  return data.bans;
+}
+
+export function unbanMember(groupId: string, userId: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}/bans/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+/** Só o Comandante. `confirmName` precisa ser o nome da constelação, exatamente (o servidor confere). Devolve o cargo que você passa a ter. */
+export async function transferOwnership(groupId: string, userId: string, confirmName: string): Promise<"moderator" | "member"> {
+  const data = await postJson<{ formerOwnerRole: "moderator" | "member" }>(`/api/groups/${encodeURIComponent(groupId)}/transfer`, { userId, confirmName });
+  return data.formerOwnerRole;
+}
+
+/** O registro de moderação, do mais novo para o mais antigo. `before`: só entradas com id menor que este. */
+export function fetchAudit(groupId: string, before?: number): Promise<{ entries: AuditEntry[]; hasMore: boolean }> {
+  const query = before === undefined ? "" : `?before=${before}`;
+  return request<{ entries: AuditEntry[]; hasMore: boolean }>(`/api/groups/${encodeURIComponent(groupId)}/audit${query}`);
 }
 
 /** Tira a pessoa da chamada em que estiver (ela continua na constelação). Comandante e Oficiais, só em quem tem nível menor. */

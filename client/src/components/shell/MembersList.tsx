@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
-import { disconnectMember, fetchMembers, kickMember, setMemberRole, type Group, type GroupMember } from "../../lib/api";
+import { banMember, disconnectMember, fetchMembers, kickMember, setMemberRole, type Group, type GroupMember } from "../../lib/api";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import FriendAction from "../friends/FriendAction";
 import ConfirmButton from "../groups/ConfirmButton";
 import ProfileCard from "../profile/ProfileCard";
 import RoleTag from "../RoleTag";
+import TransferDialog from "./TransferDialog";
 
 interface MembersListProps {
   group: Group;
@@ -32,6 +33,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
   const selfId = state.status === "authenticated" ? state.user.id : null;
   const [members, setMembers] = useState<GroupMember[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [transferTo, setTransferTo] = useState<GroupMember | null>(null);
   const load = useAsyncAction();
   const act = useAsyncAction();
   const { run: runLoad } = load;
@@ -111,7 +113,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                     subtitle={m.guest ? "Convidado" : undefined}
                   />
                   {!m.guest && !isMe && <FriendAction userId={m.id} />}
-                  {(m.canSetRole || (m.canDisconnect && inCall(group, m.id)) || m.canKick) && (
+                  {(m.canSetRole || (m.canDisconnect && inCall(group, m.id)) || m.canKick || m.canBan || m.canTransfer) && (
                     <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
                       {m.canSetRole && (
                         <button
@@ -137,6 +139,18 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                           onConfirm={() => change(() => kickMember(group.id, m.id), "Não foi possível expulsar.")}
                         />
                       )}
+                      {m.canBan && (
+                        <ConfirmButton
+                          label="Banir"
+                          confirmLabel="Banir da constelação?"
+                          onConfirm={() => change(() => banMember(group.id, m.id), "Não foi possível banir.")}
+                        />
+                      )}
+                      {m.canTransfer && (
+                        <button type="button" disabled={act.loading} className={actionButton} onClick={() => setTransferTo(m)}>
+                          Transferir comando…
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -145,6 +159,16 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
           );
         })}
       </ul>
+      {transferTo && (
+        <TransferDialog
+          group={group}
+          target={transferTo}
+          onClose={() => setTransferTo(null)}
+          onDone={async () => {
+            await Promise.all([reload(), onChanged()]);
+          }}
+        />
+      )}
     </>
   );
 }

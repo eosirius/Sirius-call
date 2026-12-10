@@ -9,8 +9,14 @@ import {
   deleteGroup,
   disconnectFromCall,
   GROUP_LIMITS,
+  listBans,
+  recordCallDisconnect,
+  transferOwnership,
+  unbanMember,
+  banMember,
   kickMember,
   leaveGroup,
+  authorizedGroup,
   listGroupsFor,
   setMemberRole,
   type GroupError,
@@ -23,6 +29,7 @@ import {
   revokeInvite,
   normalizeInviteCode,
 } from "../groups/invites.js";
+import { AUDIT_PAGE, readAudit } from "../groups/audit.js";
 import { listMembers } from "../groups/members.js";
 import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
@@ -42,10 +49,13 @@ const ERRORS: Record<GroupError, { status: number; message: string }> = {
   },
   "last-channel": { status: 409, message: "Um grupo precisa ter pelo menos um canal." },
   full: { status: 409, message: `Este grupo está cheio (até ${GROUP_LIMITS.membersPerGroup} pessoas).` },
-  "owner-leave": { status: 409, message: "O Comandante não pode sair da constelação. Apague-a, se quiser encerrá-la." },
+  "owner-leave": { status: 409, message: "O Comandante não pode sair da constelação. Transfira o comando ou apague-a, se quiser encerrá-la." },
   hierarchy: { status: 403, message: "Você não pode fazer isso com alguém de cargo igual ou superior ao seu." },
   self: { status: 409, message: "Isso não vale para você mesmo (para sair da constelação, use \"Sair\")." },
-  guest: { status: 409, message: "Convidados não podem ter cargo. Peça para a pessoa criar uma conta." },
+  guest: { status: 409, message: "Convidados não podem ter cargo, ser banidos nem assumir o comando (para tirar um convidado, use Expulsar da constelação)." },
+  banned: { status: 403, message: "Você foi banido desta constelação e não pode entrar por convite." },
+  "bad-confirm": { status: 400, message: "Confirmação inválida: digite o nome da constelação exatamente como está." },
+  "target-limit": { status: 409, message: `Essa pessoa já comanda o máximo de constelações (${GROUP_LIMITS.groupsPerOwner}) e não pode assumir outra.` },
 };
 
 export function sendGroupError(res: Response, error: GroupError): void {
@@ -197,7 +207,7 @@ groupsRouter.delete("/:groupId/invites/:code", requireAccount, async (req, res, 
 
 // ---- Tripulação e cargos ------------------------------------------------------------------------
 
-// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canDisconnect, canSetRole }] }
+// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canDisconnect, canBan, canTransfer, canSetRole }] }
 // Qualquer membro do grupo (inclusive convidado) vê a lista; os campos canKick/canSetRole dizem o que ELE pode fazer com cada pessoa.
 groupsRouter.get("/:groupId/members", (req, res, next) => {
   try {
@@ -238,6 +248,7 @@ groupsRouter.post("/:groupId/members/:userId/disconnect", requireAccount, async 
       else res.status(409).json({ error: "Essa pessoa não está em nenhuma chamada desta constelação." });
       return;
     }
+    await recordCallDisconnect(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId); // só se mesmo desconectou
     res.json({ ok: true, disconnected: removed });
   } catch (err) {
     next(err);
@@ -255,6 +266,72 @@ groupsRouter.delete("/:groupId/members/:userId", requireAccount, async (req, res
     // já não consegue pegar token novo para este grupo).
     await removeSubjectFromRooms(result.value.roomNames, req.params.userId);
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/members/:userId/ban   (Comandante e Oficiais, só em contas de nível menor)
+// BANIR: expulsa da constelação (e da chamada) e bloqueia a volta por convite enquanto estiver banido.
+groupsRouter.post("/:groupId/members/:userId/ban", requireAccount, async (req, res, next) => {
+  try {
+    const result = await banMember(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    await removeSubjectFromRooms(result.value.roomNames, req.params.userId);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/groups/:groupId/bans  -> { bans: [{ userId, name, bannedAt, bannedByName, canUnban }] }   (quem pode banir)
+groupsRouter.get("/:groupId/bans", requireAccount, (req, res, next) => {
+  try {
+    const result = listBans(getDb(), req.auth!.subjectId, req.params.groupId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ bans: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/groups/:groupId/bans/:userId   (desbanir; o Oficial só desfaz o que ele mesmo baniu ou o de quem está abaixo)
+groupsRouter.delete("/:groupId/bans/:userId", requireAccount, async (req, res, next) => {
+  try {
+    const result = await unbanMember(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/transfer  { userId, confirmName }   (só o Comandante)
+// Passa o comando para outra conta que já é membro. `confirmName` precisa ser o nome da constelação, exatamente.
+groupsRouter.post("/:groupId/transfer", requireAccount, async (req, res, next) => {
+  try {
+    const userId = req.body?.userId;
+    if (typeof userId !== "string" || userId.length === 0 || userId.length > 64) {
+      res.status(400).json({ error: "Escolha quem vai assumir o comando." });
+      return;
+    }
+    const result = await transferOwnership(getDb(), req.auth!.subjectId, req.params.groupId, userId, req.body?.confirmName);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ ok: true, formerOwnerRole: result.value.formerOwnerRole });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/groups/:groupId/audit?before=<id>&limit=<n>  -> { entries, hasMore }   (Comandante e Oficiais)
+// Registro de moderação: do mais novo para o mais antigo. Guardamos só as últimas 300 entradas (AUDIT_LIMIT).
+groupsRouter.get("/:groupId/audit", requireAccount, (req, res, next) => {
+  try {
+    const found = authorizedGroup(getDb().get().groups, req.auth!.subjectId, req.params.groupId, "audit.view");
+    if (!found.ok) return sendGroupError(res, found.error);
+    const num = (v: unknown): number | undefined => (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : undefined);
+    const page = readAudit(found.value.group, { before: num(req.query.before), limit: num(req.query.limit) ?? AUDIT_PAGE.default });
+    res.json(page);
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,7 @@
 import type { DbStore } from "../storage/database.js";
-import type { ChannelRecord, GroupRecord } from "../storage/types.js";
+import type { BanRecord, ChannelRecord, GroupRecord } from "../storage/types.js";
 import { isGuestId, newId } from "../auth/sessions.js";
+import { displayNameOf, pushAudit } from "./audit.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { can, isAssignableRole, MAX_MODERATORS, outranks, roleOf, type AssignableRole, type Permission, type Role } from "./roles.js";
 
@@ -11,6 +12,7 @@ export const GROUP_LIMITS = {
   groupsPerOwner: 10,
   channelsPerGroup: 20,
   membersPerGroup: 25,
+  bansPerGroup: 100,
 } as const;
 
 export const DEFAULT_CHANNEL_NAME = "Geral";
@@ -121,6 +123,7 @@ export async function createChannel(
 
     const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now };
     found.value.group.channels.push(channel);
+    pushAudit(data, found.value.group, { at: now, action: "channel.create", actorId, detail: name });
     return ok(channel);
   });
 }
@@ -130,17 +133,20 @@ export async function deleteChannel(
   db: DbStore,
   actorId: string,
   groupId: string,
-  channelId: string
+  channelId: string,
+  now: number = Date.now()
 ): Promise<GroupResult<{ roomName: string }>> {
   return db.update((data) => {
     const found = authorizedGroup(data.groups, actorId, groupId, "channels.delete");
     if (!found.ok) return found;
 
     const group = found.value.group;
-    if (!group.channels.some((c) => c.id === channelId)) return fail("not-found");
+    const channel = group.channels.find((c) => c.id === channelId);
+    if (!channel) return fail("not-found");
     if (group.channels.length <= 1) return fail("last-channel");
 
     group.channels = group.channels.filter((c) => c.id !== channelId);
+    pushAudit(data, group, { at: now, action: "channel.delete", actorId, detail: channel.name });
     return ok({ roomName: channelRoomName(channelId) });
   });
 }
@@ -205,12 +211,14 @@ export async function kickMember(
   db: DbStore,
   actorId: string,
   groupId: string,
-  targetId: string
+  targetId: string,
+  now: number = Date.now()
 ): Promise<GroupResult<{ roomNames: string[] }>> {
   return db.update((data) => {
     const found = moderationTarget(data.groups, actorId, groupId, targetId, "members.kick");
     if (!found.ok) return found;
 
+    pushAudit(data, found.value, { at: now, action: "member.kick", actorId, targetId });
     removeMember(found.value, targetId);
     return ok({ roomNames: found.value.channels.map((c) => channelRoomName(c.id)) });
   });
@@ -241,7 +249,8 @@ export async function setMemberRole(
   actorId: string,
   groupId: string,
   targetId: string,
-  newRole: AssignableRole
+  newRole: AssignableRole,
+  now: number = Date.now()
 ): Promise<GroupResult<{ role: AssignableRole }>> {
   if (!isAssignableRole(newRole)) return fail("forbidden");
   return db.update((data) => {
@@ -255,6 +264,7 @@ export async function setMemberRole(
     if (!outranks(role, targetRole)) return fail("hierarchy");
     if (newRole === "moderator" && isGuestId(targetId)) return fail("guest");
 
+    const wasModerator = targetRole === "moderator";
     const moderators = [...new Set(group.moderatorIds ?? [])].filter((id) => roleOf(group, id) === "moderator"); // sem repetidos nem ids que já não valem
     if (newRole === "moderator") {
       if (!moderators.includes(targetId)) {
@@ -265,7 +275,141 @@ export async function setMemberRole(
       moderators.splice(0, moderators.length, ...moderators.filter((id) => id !== targetId));
     }
     group.moderatorIds = moderators; // também faxina ids que já não valiam (saíram, etc.)
+    if (wasModerator !== (newRole === "moderator")) pushAudit(data, group, { at: now, action: "role.set", actorId, targetId, detail: newRole });
     return ok({ role: newRole });
+  });
+}
+
+/** Registra, depois de dar certo, que alguém foi tirado de uma chamada (a ação em si não muda dado nenhum). */
+export async function recordCallDisconnect(db: DbStore, actorId: string, groupId: string, targetId: string, now: number = Date.now()): Promise<void> {
+  await db.update((data) => {
+    const group = data.groups.find((g) => g.id === groupId);
+    if (group) pushAudit(data, group, { at: now, action: "call.disconnect", actorId, targetId });
+  });
+}
+
+/** Registra que um Comandante/Oficial apagou a mensagem de outra pessoa num canal do grupo. */
+export async function recordMessageRemoval(db: DbStore, actorId: string, channelId: string, authorId: string, now: number = Date.now()): Promise<void> {
+  const found = findChannelForMember(db, actorId, channelId);
+  if (!found) return;
+  await db.update((data) => {
+    const group = data.groups.find((g) => g.id === found.group.id);
+    if (group) pushAudit(data, group, { at: now, action: "message.remove", actorId, targetId: authorId, detail: found.channel.name });
+  });
+}
+
+/**
+ * BANIR DA CONSTELAÇÃO: o mesmo que expulsar (perde acesso e cargo) e, além disso, não entra por convite enquanto
+ * estiver banido. Só contas (o id de convidado é temporário e mudaria na próxima entrada). Mesma regra de nível da expulsão.
+ */
+export async function banMember(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  targetId: string,
+  now: number = Date.now()
+): Promise<GroupResult<{ roomNames: string[] }>> {
+  return db.update((data) => {
+    const found = moderationTarget(data.groups, actorId, groupId, targetId, "members.ban");
+    if (!found.ok) return found;
+    const group = found.value;
+    if (isGuestId(targetId)) return fail("guest");
+    if ((group.bans ?? []).length >= GROUP_LIMITS.bansPerGroup) return fail("limit");
+
+    pushAudit(data, group, { at: now, action: "member.ban", actorId, targetId });
+    removeMember(group, targetId);
+    group.bans = [...(group.bans ?? []).filter((b) => b.userId !== targetId), { userId: targetId, bannedBy: actorId, bannedAt: now }];
+    return ok({ roomNames: group.channels.map((c) => channelRoomName(c.id)) });
+  });
+}
+
+/**
+ * Quem pode desfazer um banimento: o Comandante (qualquer um), quem baniu, ou quem tem nível maior que o de quem baniu
+ * (se esse já saiu do grupo ou foi rebaixado, conta como nível menor). Um Oficial não desbane o que outro Oficial baniu.
+ */
+export function canUnban(group: GroupRecord, actorId: string, ban: BanRecord): boolean {
+  const actorRole = roleOf(group, actorId);
+  if (actorRole === "owner") return true;
+  if (ban.bannedBy === actorId) return actorRole !== null;
+  return outranks(actorRole, roleOf(group, ban.bannedBy));
+}
+
+export interface BanView {
+  userId: string;
+  name: string;
+  bannedAt: number;
+  bannedByName: string;
+  /** Quem pediu pode desbanir (regra de nível). */
+  canUnban: boolean;
+}
+
+/** Os banidos da constelação (do mais recente), para quem tem a permissão de banir. */
+export function listBans(db: DbStore, actorId: string, groupId: string): GroupResult<BanView[]> {
+  const found = authorizedGroup(db.get().groups, actorId, groupId, "members.ban");
+  if (!found.ok) return found;
+  const { group } = found.value;
+  const data = db.get();
+  return ok(
+    [...(group.bans ?? [])]
+      .sort((a, b) => b.bannedAt - a.bannedAt)
+      .map((b) => ({
+        userId: b.userId,
+        name: displayNameOf(data, b.userId),
+        bannedAt: b.bannedAt,
+        bannedByName: displayNameOf(data, b.bannedBy),
+        canUnban: canUnban(group, actorId, b),
+      }))
+  );
+}
+
+/** Desfaz um banimento (a pessoa não volta sozinha: precisa de um convite válido). */
+export async function unbanMember(db: DbStore, actorId: string, groupId: string, targetId: string, now: number = Date.now()): Promise<GroupResult<true>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "members.ban");
+    if (!found.ok) return found;
+    const { group } = found.value;
+    const ban = (group.bans ?? []).find((b) => b.userId === targetId);
+    if (!ban) return fail("not-found");
+    if (!canUnban(group, actorId, ban)) return fail("hierarchy");
+
+    group.bans = (group.bans ?? []).filter((b) => b.userId !== targetId);
+    pushAudit(data, group, { at: now, action: "member.unban", actorId, targetId });
+    return ok(true as const);
+  });
+}
+
+/**
+ * TRANSFERIR O COMANDO: só o Comandante, para uma conta que já é membro (nunca convidado, nunca si mesmo, nunca quem
+ * já comanda o máximo de constelações), e só com o nome do grupo digitado exatamente como está. Tudo numa gravação: o novo
+ * Comandante deixa a lista de Oficiais e o antigo passa a Oficial (ou a Tripulante, se o teto de Oficiais já estiver cheio).
+ */
+export async function transferOwnership(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  targetId: string,
+  confirmName: unknown,
+  now: number = Date.now()
+): Promise<GroupResult<{ formerOwnerRole: "moderator" | "member" }>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "owner.transfer");
+    if (!found.ok) return found;
+    const { group } = found.value;
+
+    if (!roleOf(group, targetId)) return fail("not-found");
+    if (targetId === actorId) return fail("self");
+    if (isGuestId(targetId)) return fail("guest");
+    if (typeof confirmName !== "string" || confirmName.trim() !== group.name) return fail("bad-confirm");
+    if (data.groups.filter((g) => g.ownerId === targetId).length >= GROUP_LIMITS.groupsPerOwner) return fail("target-limit");
+
+    const moderators = [...new Set(group.moderatorIds ?? [])].filter((id) => id !== targetId && id !== actorId && roleOf(group, id) === "moderator");
+    const formerOwnerRole = moderators.length < MAX_MODERATORS ? ("moderator" as const) : ("member" as const);
+    if (formerOwnerRole === "moderator") moderators.push(actorId);
+
+    pushAudit(data, group, { at: now, action: "owner.transfer", actorId, targetId, detail: formerOwnerRole });
+    group.ownerId = targetId;
+    group.moderatorIds = moderators;
+    return ok({ formerOwnerRole });
   });
 }
 

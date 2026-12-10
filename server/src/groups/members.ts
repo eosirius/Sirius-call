@@ -19,6 +19,10 @@ export interface MemberView {
   canKick: boolean;
   /** Quem pediu pode tirar esta pessoa DA CHAMADA (ela continua na constelação). */
   canDisconnect: boolean;
+  /** Quem pediu pode BANIR esta pessoa (só contas, e com nível maior). */
+  canBan: boolean;
+  /** Quem pediu (o Comandante) pode passar o comando a esta pessoa (só contas). */
+  canTransfer: boolean;
   /** Quem pediu pode mudar o cargo desta pessoa (só o Comandante, e só de contas). */
   canSetRole: boolean;
 }
@@ -49,6 +53,8 @@ export function listMembers(db: DbStore, actorId: string, groupId: string): Grou
       ...profile,
       canKick: below && can(actorRole, "members.kick"),
       canDisconnect: below && can(actorRole, "calls.disconnect"),
+      canBan: below && !guest && can(actorRole, "members.ban"),
+      canTransfer: id !== actorId && !guest && can(actorRole, "owner.transfer"),
       canSetRole: below && actorRole === "owner" && !guest,
     });
   }

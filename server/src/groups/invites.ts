@@ -3,6 +3,7 @@ import type { DbStore } from "../storage/database.js";
 import type { GroupRecord, InviteRecord } from "../storage/types.js";
 import { authorizedGroup, GROUP_LIMITS } from "./groups.js";
 import { fail, ok, type GroupResult } from "./result.js";
+import { pushAudit } from "./audit.js";
 import { outranks, roleOf } from "./roles.js";
 
 export const INVITE_LIMITS = {
@@ -137,7 +138,7 @@ export function listInvites(
   );
 }
 
-export async function revokeInvite(db: DbStore, actorId: string, groupId: string, code: string): Promise<GroupResult<true>> {
+export async function revokeInvite(db: DbStore, actorId: string, groupId: string, code: string, now: number = Date.now()): Promise<GroupResult<true>> {
   return db.update((data) => {
     const found = authorizedGroup(data.groups, actorId, groupId, "invites.manage");
     if (!found.ok) return found;
@@ -145,6 +146,8 @@ export async function revokeInvite(db: DbStore, actorId: string, groupId: string
     if (!invite) return fail("not-found");
     if (!canRevokeInvite(found.value.group, actorId, invite)) return fail("hierarchy");
 
+    // Só vale registrar quando alguém revoga o convite de OUTRA pessoa (revogar o próprio é rotina).
+    if (invite.createdBy !== actorId) pushAudit(data, found.value.group, { at: now, action: "invite.revoke", actorId, targetId: invite.createdBy });
     data.invites = data.invites.filter((i) => !(i.groupId === groupId && i.code === code));
     return ok(true as const);
   });
@@ -178,6 +181,8 @@ export async function joinWithInvite(
     const group = invite && data.groups.find((g) => g.id === invite.groupId);
     if (!invite || !group) return fail("not-found");
 
+    // Banido não entra, nem com convite válido (e o convite não gasta um uso).
+    if (group.bans?.some((b) => b.userId === subjectId)) return fail("banned");
     if (group.memberIds.includes(subjectId)) return ok({ group, alreadyMember: true });
     if (group.memberIds.length >= GROUP_LIMITS.membersPerGroup) return fail("full");
 

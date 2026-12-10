@@ -9,7 +9,10 @@ export type GroupError =
   | "owner-leave"
   | "hierarchy"
   | "self"
-  | "guest";
+  | "guest"
+  | "banned"
+  | "bad-confirm"
+  | "target-limit";
 
 export type GroupResult<T> = { ok: true; value: T } | { ok: false; error: GroupError };
 

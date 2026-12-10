@@ -1,6 +1,6 @@
 import { isGuestId } from "../auth/sessions.js";
 import { dmPeer, recordDmMessage, recordDmRemoval } from "../friends/dm.js";
-import { findChannelForMember } from "../groups/groups.js";
+import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js";
 import { can, outranks, roleOf } from "../groups/roles.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
@@ -154,6 +154,8 @@ export async function removeMessage(
   if (!message) return fail("not-found");
   if (message.authorId !== subjectId && !access.canModerate(message.authorId)) return fail("forbidden");
   await store.remove(channelId, messageId);
+  // Moderação (apagar a mensagem de outra pessoa) entra no registro do grupo; uma falha aqui não desfaz nem atrapalha a remoção.
+  if (!access.peerId && message.authorId !== subjectId) await recordMessageRemoval(db, subjectId, channelId, message.authorId).catch(() => undefined);
   if (access.peerId) {
     const [latest] = (await store.list(channelId, { limit: 1 })).messages.slice(-1);
     await recordDmRemoval(
