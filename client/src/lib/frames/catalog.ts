@@ -2,7 +2,9 @@
 // (server/src/profile/frames.ts); aqui ficam os nomes e a descrição. A arte está em art.tsx.
 
 export const FRAME_IDS = ["fw1", "fm1", "fm2", "fm3", "fm4", "fm5", "fm6", "fm7", "fm8", "fm9", "fm10", "fm11", "fm12"] as const;
-export type FrameId = (typeof FRAME_IDS)[number];
+/** Molduras que só se ganham por conquista (veja server/src/profile/achievements.ts). */
+export const ACHIEVEMENT_FRAME_IDS = ["af_voz", "af_live", "af_chat", "af_reveillon"] as const;
+export type FrameId = (typeof FRAME_IDS)[number] | (typeof ACHIEVEMENT_FRAME_IDS)[number];
 
 export interface FrameInfo {
   id: FrameId;
@@ -47,7 +49,15 @@ export const FRAMES: readonly FrameInfo[] = [
   month(12, "Sirius", "A última: duas estrelas gêmeas orbitando um aro dourado e ciano."),
 ];
 
-const BY_ID = new Map<string, FrameInfo>(FRAMES.map((f) => [f.id, f]));
+/** As molduras de conquista (não entram em FRAMES, que é só a linha do tempo de tempo de conta). */
+export const ACHIEVEMENT_FRAMES: readonly FrameInfo[] = [
+  { id: "af_voz", name: "Rádio Sirius", blurb: "Ondas de voz que saem do avatar. Conquista: Rádio Sirius.", requiredDays: 0, animated: true, milestone: "Conquista" },
+  { id: "af_live", name: "Sinal Forte", blurb: "Um aro de transmissão com a luz de \"no ar\" piscando. Conquista: Sinal Forte.", requiredDays: 0, animated: true, milestone: "Conquista" },
+  { id: "af_chat", name: "Cronista Estelar", blurb: "Letras de estrela que flutuam em volta. Conquista: Cronista Estelar.", requiredDays: 0, animated: true, milestone: "Conquista" },
+  { id: "af_reveillon", name: "Réveillon", blurb: "Fagulhas de fogos de artifício. Conquista de temporada.", requiredDays: 0, animated: true, milestone: "Conquista" },
+];
+
+const BY_ID = new Map<string, FrameInfo>([...FRAMES, ...ACHIEVEMENT_FRAMES].map((f) => [f.id, f]));
 
 export function parseFrame(value: unknown): FrameId | null {
   return typeof value === "string" && BY_ID.has(value) ? (value as FrameId) : null;

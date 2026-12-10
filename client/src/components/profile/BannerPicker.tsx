@@ -2,7 +2,7 @@ import { useRef } from "react";
 import type { BannerOverview, BannerState } from "../../lib/api";
 import { bannerInfo, bannerMilestone, daysLeftText, milestoneProgress, parseBanner } from "../../lib/banners/catalog";
 import Banner from "../Banner";
-import { CheckIcon, LockIcon } from "../icons";
+import { CheckIcon, ExpandIcon, LockIcon } from "../icons";
 
 interface BannerPickerProps {
   overview: BannerOverview;
@@ -11,6 +11,10 @@ interface BannerPickerProps {
   /** Foto própria do banner: o app recorta e reduz, depois envia. */
   onUpload: (file: File) => void;
   onRemovePhoto: () => void;
+  /** Abre a prévia ampliada de um banner (bloqueado ou não). */
+  onPreview: (id: string) => void;
+  /** Texto de "como desbloquear" de um banner de conquista (o requisito da conquista). */
+  hintFor: (id: string) => string;
 }
 
 function ageText(days: number): string {
@@ -22,32 +26,48 @@ function ageText(days: number): string {
   return `Sua conta tem ${years} ${years === 1 ? "ano" : "anos"}${rest > 0 ? ` e ${rest} ${rest === 1 ? "dia" : "dias"}` : ""}.`;
 }
 
-function BannerOption({ item, selected, disabled, onChoose }: { item: BannerState; selected: boolean; disabled: boolean; onChoose: (id: string) => void }) {
+function BannerOption({
+  item,
+  selected,
+  disabled,
+  hint,
+  onChoose,
+  onPreview,
+}: {
+  item: BannerState;
+  selected: boolean;
+  disabled: boolean;
+  hint: string;
+  onChoose: (id: string) => void;
+  onPreview: (id: string) => void;
+}) {
   const id = parseBanner(item.id);
   if (!id) return null;
   const info = bannerInfo(id);
   const locked = !item.unlocked;
+  const lockText = item.daysLeft > 0 ? daysLeftText(item.daysLeft) : "conquista";
 
   return (
-    <li>
+    <li className={`relative overflow-hidden rounded-lg bg-surface-800 ${selected ? "ring-2 ring-accent" : ""}`}>
       <button
         type="button"
-        disabled={disabled || locked}
+        disabled={disabled}
         aria-pressed={selected}
-        onClick={() => onChoose(item.id)}
-        className={`group block w-full overflow-hidden rounded-lg bg-surface-800 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
-          selected ? "ring-2 ring-accent" : locked ? "" : "hover:ring-2 hover:ring-surface-600"
-        } ${locked ? "cursor-not-allowed" : ""}`}
+        aria-label={`Banner ${info.name}${locked ? ` (bloqueado, ${lockText}). Abrir prévia` : selected ? " (em uso)" : ""}`}
+        onClick={() => (locked ? onPreview(item.id) : onChoose(item.id))}
+        className="group block w-full text-left outline-none transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
       >
+        {/* Trancado também aparece nítido (e parado, para não pesar): a prévia em movimento fica no botão de ampliar. */}
         <span className={`relative block ${locked ? "bn-paused" : ""}`}>
-          <Banner banner={id} className={`h-16 w-full ${locked ? "opacity-35 grayscale" : ""}`} />
+          <Banner banner={id} className="h-16 w-full" />
           {locked && (
-            <span className="absolute inset-0 flex items-center justify-center text-gray-200">
-              <LockIcon className="h-5 w-5 drop-shadow" />
+            <span className="absolute bottom-1 left-1 inline-flex max-w-[80%] items-center gap-1 rounded-full bg-surface-900/80 px-1.5 py-0.5 text-[10px] font-medium text-gray-200">
+              <LockIcon className="h-2.5 w-2.5 shrink-0" />
+              <span className="truncate">{lockText}</span>
             </span>
           )}
           {selected && (
-            <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-surface-900">
+            <span className="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-surface-900">
               <CheckIcon className="h-3.5 w-3.5" />
             </span>
           )}
@@ -56,27 +76,39 @@ function BannerOption({ item, selected, disabled, onChoose }: { item: BannerStat
           <span className="block truncate text-sm font-medium">{info.name}</span>
           <span className="block truncate text-xs text-gray-400">
             {locked
-              ? `${bannerMilestone(info)} · ${daysLeftText(item.daysLeft)}`
+              ? hint || `${bannerMilestone(info)} · ${daysLeftText(item.daysLeft)}`
               : selected
                 ? "Em uso"
                 : info.kind === "preset"
                   ? "Livre"
-                  : info.month > 0
-                    ? `${bannerMilestone(info)} · com movimento`
-                    : bannerMilestone(info)}
+                  : info.kind === "achievement"
+                    ? "Conquista · com movimento"
+                    : info.month > 0
+                      ? `${bannerMilestone(info)} · com movimento`
+                      : bannerMilestone(info)}
           </span>
         </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onPreview(item.id)}
+        aria-label={`Ver prévia do banner ${info.name}`}
+        title="Ver prévia"
+        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-surface-900/80 text-gray-200 outline-none transition hover:bg-surface-900 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <ExpandIcon className="h-3.5 w-3.5" />
       </button>
     </li>
   );
 }
 
 /** Escolha do banner do perfil: cenas livres, prêmios por tempo de conta e o próximo marco a desbloquear. */
-export default function BannerPicker({ overview, disabled, onChoose, onUpload, onRemovePhoto }: BannerPickerProps) {
+export default function BannerPicker({ overview, disabled, onChoose, onUpload, onRemovePhoto, onPreview, hintFor }: BannerPickerProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const photoId = overview.photoKey ? `u:${overview.photoKey}` : null;
   const presets = overview.items.filter((i) => i.kind === "preset");
   const rewards = overview.items.filter((i) => i.kind === "reward");
+  const achievements = overview.items.filter((i) => i.kind === "achievement");
   const unlockedCount = rewards.filter((r) => r.unlocked).length;
 
   const next = overview.next;
@@ -181,7 +213,7 @@ export default function BannerPicker({ overview, disabled, onChoose, onUpload, o
         </h4>
         <ul className="grid grid-cols-2 gap-2">
           {presets.map((item) => (
-            <BannerOption key={item.id} item={item} selected={overview.banner === item.id} disabled={disabled} onChoose={onChoose} />
+            <BannerOption key={item.id} item={item} selected={overview.banner === item.id} disabled={disabled} hint="" onChoose={onChoose} onPreview={onPreview} />
           ))}
         </ul>
       </section>
@@ -195,10 +227,34 @@ export default function BannerPicker({ overview, disabled, onChoose, onUpload, o
         </p>
         <ul className="grid grid-cols-2 gap-2">
           {rewards.map((item) => (
-            <BannerOption key={item.id} item={item} selected={overview.banner === item.id} disabled={disabled} onChoose={onChoose} />
+            <BannerOption key={item.id} item={item} selected={overview.banner === item.id} disabled={disabled} hint="" onChoose={onChoose} onPreview={onPreview} />
           ))}
         </ul>
       </section>
+
+      {achievements.length > 0 && (
+        <section aria-labelledby="banner-ach-title" className="space-y-2">
+          <h4 id="banner-ach-title" className="text-xs font-semibold uppercase text-gray-400">
+            Conquistas
+          </h4>
+          <p className="text-xs text-gray-400">
+            Banners que vêm de metas de uso e de eventos de temporada. O botão de ampliar mostra a prévia, mesmo antes de conquistar; a aba Coleção tem os requisitos e o progresso.
+          </p>
+          <ul className="grid grid-cols-2 gap-2">
+            {achievements.map((item) => (
+              <BannerOption
+                key={item.id}
+                item={item}
+                selected={overview.banner === item.id}
+                disabled={disabled}
+                hint={hintFor(item.id)}
+                onChoose={onChoose}
+                onPreview={onPreview}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
 
       <button
         type="button"

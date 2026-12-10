@@ -53,6 +53,8 @@ export interface Participant {
   banner?: string | null;
   /** Id da moldura do avatar (veja lib/frames/catalog.ts) ou null. */
   frame?: string | null;
+  /** Id do selo (veja lib/badges/catalog.ts) ou null. */
+  badge?: string | null;
 }
 
 export interface Channel {
@@ -95,6 +97,7 @@ export interface AuthSession {
   avatar: string | null;
   banner?: string | null;
   frame?: string | null;
+  badge?: string | null;
 }
 
 export interface AuthUser {
@@ -107,6 +110,8 @@ export interface AuthUser {
   banner?: string | null;
   /** Só contas têm moldura. */
   frame?: string | null;
+  /** Só contas têm selo. */
+  badge?: string | null;
 }
 
 export interface RoomInfo {
@@ -311,7 +316,7 @@ export async function uploadAvatarPhoto(photo: Blob): Promise<string | null> {
 
 export interface BannerState {
   id: string;
-  kind: "preset" | "reward";
+  kind: "preset" | "reward" | "achievement";
   requiredDays: number;
   unlocked: boolean;
   daysLeft: number;
@@ -331,6 +336,8 @@ export interface BannerOverview {
 
 export interface FrameState {
   id: string;
+  /** "time" abre pelo tempo de conta; "achievement" por conquista. */
+  kind: "time" | "achievement";
   requiredDays: number;
   animated: boolean;
   unlocked: boolean;
@@ -345,12 +352,56 @@ export interface FrameOverview {
   next: FrameState | null;
 }
 
+export interface BadgeOverview {
+  badge: string | null;
+  items: { id: string; unlocked: boolean }[];
+}
+
+export type Metric = "callSeconds" | "streamSeconds" | "watchSeconds" | "messages" | "activeDays" | "event";
+
+export interface Reward {
+  type: "banner" | "frame" | "badge";
+  id: string;
+}
+
+/** Uma conquista como o servidor entrega (textos, meta, progresso, prazo e o que ela dá). */
+export interface Achievement {
+  id: string;
+  name: string;
+  description: string;
+  group: "uso" | "temporada";
+  metric: Metric;
+  /** Segundos, mensagens ou dias (1 nos eventos). */
+  target: number;
+  progress: number;
+  unlocked: boolean;
+  unlockedAt: number | null;
+  status: "done" | "active" | "upcoming" | "expired";
+  /** Prazo (milissegundos), quando houver. */
+  from: number | null;
+  until: number | null;
+  rewards: Reward[];
+}
+
+export interface ActivityStats {
+  callSeconds: number;
+  streamSeconds: number;
+  watchSeconds: number;
+  messages: number;
+  activeDays: number;
+}
+
 /** Tudo da aba Coleção. */
 export interface Collection {
+  /** O relógio do servidor (milissegundos): os prazos são contados a partir dele. */
+  now: number;
   createdAt: number;
   ageDays: number;
   banners: BannerOverview;
   frames: FrameOverview;
+  badges: BadgeOverview;
+  achievements: Achievement[];
+  stats: ActivityStats;
 }
 
 /** Banners, molduras e idade da conta de uma vez. Só contas. */
@@ -393,6 +444,21 @@ export async function setProfileFrame(frame: string | null): Promise<string | nu
   return data.frame;
 }
 
+/** Escolhe o selo (ou null para tirar). O servidor recusa os que ainda não foram conquistados. */
+export async function setProfileBadge(badge: string | null): Promise<string | null> {
+  const data = await request<{ badge: string | null }>("/api/profile/badge", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ badge }),
+  });
+  return data.badge;
+}
+
+/** Avisa o servidor que a pessoa está assistindo a uma transmissão (a cada minuto). O servidor confere e credita o tempo. */
+export function reportWatching(): Promise<{ credited: boolean }> {
+  return request<{ credited: boolean }>("/api/activity/watching", { method: "POST" });
+}
+
 // ---- Chat de texto ------------------------------------------------------------------------------
 
 /** Uma mensagem de um canal, como o servidor entrega (com o avatar, o banner e a moldura atuais de quem escreveu). */
@@ -404,6 +470,7 @@ export interface ChatMessage {
   avatar: string | null;
   banner: string | null;
   frame: string | null;
+  badge: string | null;
   body: string;
   createdAt: number;
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   fetchCollection,
   removeBannerPhoto,
+  setProfileBadge,
   setProfileBanner,
   setProfileFrame,
   uploadBannerPhoto,
@@ -51,5 +52,11 @@ export function useCollection(enabled: boolean) {
     return saved;
   }, []);
 
-  return { collection, loadError, reload: load, chooseBanner, uploadBanner, deleteBannerPhoto, chooseFrame };
+  const chooseBadge = useCallback(async (badge: string | null): Promise<string | null> => {
+    const saved = await setProfileBadge(badge);
+    setCollection((c) => (c ? { ...c, badges: { ...c.badges, badge: saved } } : c));
+    return saved;
+  }, []);
+
+  return { collection, loadError, reload: load, chooseBanner, uploadBanner, deleteBannerPhoto, chooseFrame, chooseBadge };
 }

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
 import { useCollection } from "../../hooks/useCollection";
@@ -7,9 +7,11 @@ import { removeAvatar, setPresetAvatar, uploadAvatarPhoto } from "../../lib/api"
 import { parseAvatar } from "../../lib/avatars/descriptor";
 import { orionInfo } from "../../lib/avatars/orion";
 import { prepareAvatarPhoto, prepareBannerPhoto } from "../../lib/avatars/resize";
+import { unlockHint } from "../../lib/collection";
 import AvatarPicker from "../profile/AvatarPicker";
 import BannerPicker from "../profile/BannerPicker";
 import ProfileCard from "../profile/ProfileCard";
+import PreviewDialog from "./PreviewDialog";
 
 const buttonClass =
   "rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent outline-none disabled:cursor-wait disabled:opacity-60";
@@ -22,6 +24,7 @@ export default function ProfileTab() {
   const fileInput = useRef<HTMLInputElement>(null);
   const isAccount = state.status === "authenticated" && state.user.kind === "user";
   const collection = useCollection(isAccount);
+  const [previewBanner, setPreviewBanner] = useState<string | null>(null);
 
   if (state.status !== "authenticated") return null;
   const { user } = state;
@@ -69,6 +72,7 @@ export default function ProfileTab() {
           avatar={user.avatar}
           banner={user.banner}
           frame={user.frame}
+          badge={user.badge}
           animateFrame
           subtitle={
             parsed?.kind === "photo" ? "Foto de perfil" : current ? `${current.name}: ${current.blurb}` : "Sem avatar: mostramos a inicial do seu nome."
@@ -131,6 +135,8 @@ export default function ProfileTab() {
             onChoose={chooseBanner}
             onUpload={uploadBanner}
             onRemovePhoto={removeBannerPhoto}
+            onPreview={setPreviewBanner}
+            hintFor={(id) => unlockHint(collection.collection!, { type: "banner", id }, collection.collection!.now)}
           />
         ) : collection.loadError ? (
           <p role="alert" className="rounded bg-red-500/10 px-3 py-2 text-sm text-red-400">
@@ -170,6 +176,17 @@ export default function ProfileTab() {
           </p>
         )}
       </section>
+
+      {previewBanner && collection.collection && (
+        <PreviewDialog
+          target={{ type: "banner", id: previewBanner }}
+          collection={collection.collection}
+          me={{ name: user.displayName, avatar: user.avatar, banner: user.banner, frame: user.frame, badge: user.badge }}
+          busy={loading}
+          onUse={(target, equipped) => chooseBanner(equipped ? null : target.id)}
+          onClose={() => setPreviewBanner(null)}
+        />
+      )}
     </div>
   );
 }

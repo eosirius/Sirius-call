@@ -73,7 +73,7 @@ export default function MembersPanel({ group, onClose }: MembersPanelProps) {
                         <span className="truncate">{p.name}</span>
                       </button>
                       {openIdentity === p.identity && (
-                        <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} subtitle={`em # ${channel.name}`} className="mt-1" />
+                        <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} badge={p.badge} subtitle={`em # ${channel.name}`} className="mt-1" />
                       )}
                     </li>
                   ))}

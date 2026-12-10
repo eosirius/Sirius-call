@@ -5,7 +5,7 @@ import { createRateLimiter } from "../auth/rateLimit.js";
 import { createSession, deleteSession, GUEST_ID_PREFIX, newId, SESSION_TTL_MS } from "../auth/sessions.js";
 import { parseAccountUsername, parsePassword, sanitizeUsername } from "../lib/validate.js";
 import { isOrionId, presetAvatar } from "../profile/avatars.js";
-import { getAvatar, getBanner, getFrame } from "../profile/profile.js";
+import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import { requireSession } from "../middleware/requireSession.js";
 import { getDb } from "../storage/database.js";
 
@@ -23,6 +23,7 @@ interface PublicSession {
   avatar: string | null;
   banner: string | null;
   frame: string | null;
+  badge: string | null;
 }
 
 /** Boneco de Órion escolhido já na tela de entrada (opcional). `undefined` = não escolheu; `false` = valor inválido. */
@@ -117,7 +118,8 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
           session,
           user.avatar ?? null,
           getBanner(getDb(), { kind: "user", subjectId: user.id }),
-          getFrame(getDb(), { kind: "user", subjectId: user.id })
+          getFrame(getDb(), { kind: "user", subjectId: user.id }),
+          getBadge(getDb(), { kind: "user", subjectId: user.id })
         ));
     } catch (err) {
       next(err);
@@ -162,6 +164,7 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
       avatar: getAvatar(getDb(), auth),
       banner: getBanner(getDb(), auth),
       frame: getFrame(getDb(), auth),
+      badge: getBadge(getDb(), auth),
     });
   });
 
@@ -183,7 +186,8 @@ function toPublic(
   session: { kind: "user" | "guest"; subjectId: string; displayName: string; expiresAt: number },
   avatar: string | null,
   banner: string | null = null,
-  frame: string | null = null
+  frame: string | null = null,
+  badge: string | null = null
 ): PublicSession {
   return {
     token,
@@ -194,5 +198,6 @@ function toPublic(
     avatar,
     banner,
     frame,
+    badge,
   };
 }

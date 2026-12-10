@@ -3,6 +3,7 @@ import { useChannelChat, useChat, useChatConnection } from "../../hooks/useChat"
 import type { ChatMessage } from "../../lib/api";
 import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
 import Avatar from "../Avatar";
+import Badge from "../Badge";
 import ConfirmButton from "../groups/ConfirmButton";
 import { SendIcon } from "../icons";
 import MessageText from "./MessageText";
@@ -49,6 +50,7 @@ function Row({
         {!grouped && (
           <p className="flex items-baseline gap-2">
             <span className={`truncate text-sm font-semibold ${mine ? "text-accent-hover" : ""}`}>{message.authorName}</span>
+            <Badge badge={message.badge} compact />
             <time dateTime={new Date(message.createdAt).toISOString()} className="shrink-0 text-xs text-gray-400">
               {formatMessageTime(message.createdAt)}
             </time>

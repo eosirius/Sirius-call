@@ -60,7 +60,10 @@ const LEGACY_BANNER_IDS: Record<string, string> = {
   y7: "m12",
 };
 
-export type BannerKind = "preset" | "reward";
+/** Banners que só se ganham por conquista (profile/achievements.ts), não pelo tempo de conta. Todos animados. */
+export const ACHIEVEMENT_BANNER_IDS = ["ab_voz", "ab_live", "ab_dias", "ab_reveillon"] as const;
+
+export type BannerKind = "preset" | "reward" | "achievement";
 
 export interface BannerState {
   id: string;
@@ -94,6 +97,10 @@ export function isRewardBanner(value: unknown): boolean {
   return typeof value === "string" && REWARD_BY_ID.has(value);
 }
 
+export function isAchievementBanner(value: unknown): boolean {
+  return typeof value === "string" && (ACHIEVEMENT_BANNER_IDS as readonly string[]).includes(value);
+}
+
 /** "u:<chave>": a foto própria. */
 export function isPhotoBanner(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("u:") && isPhotoKey(value.slice(2));
@@ -104,7 +111,7 @@ export function bannerPhotoId(key: string): string {
 }
 
 export function isBannerId(value: unknown): value is string {
-  return isPresetBanner(value) || isRewardBanner(value) || isPhotoBanner(value);
+  return isPresetBanner(value) || isRewardBanner(value) || isAchievementBanner(value) || isPhotoBanner(value);
 }
 
 /** Converte ids de versões antigas para o equivalente atual. Qualquer outra coisa inválida vira null. */
@@ -119,9 +126,15 @@ export function ageDays(createdAt: number, now: number): number {
   return Math.max(0, Math.floor((now - createdAt) / DAY_MS));
 }
 
-/** Presets e foto não dependem de tempo (a foto exige ainda que seja da própria pessoa: quem chama confere). */
-export function isBannerUnlocked(id: string, age: number): boolean {
+const NO_REWARDS: ReadonlySet<string> = new Set();
+
+/**
+ * Presets e foto não dependem de tempo (a foto exige ainda que seja da própria pessoa: quem chama confere).
+ * Prêmios de tempo dependem da idade da conta; banners de conquista, de `earned` (itens ganhos, como "banner:ab_voz").
+ */
+export function isBannerUnlocked(id: string, age: number, earned: ReadonlySet<string> = NO_REWARDS): boolean {
   if (isPresetBanner(id) || isPhotoBanner(id)) return true;
+  if (isAchievementBanner(id)) return earned.has(`banner:${id}`);
   const reward = REWARD_BY_ID.get(id);
   return !!reward && age >= reward.requiredDays;
 }
@@ -131,11 +144,25 @@ function stateOf(id: string, kind: BannerKind, requiredDays: number, animated: b
 }
 
 /** Tudo o que a tela de perfil precisa: o que está escolhido, o que abriu e qual é o próximo marco. */
-export function bannerOverview(banner: string | null, createdAt: number, now: number, photoKey: string | null = null): BannerOverview {
+export function bannerOverview(
+  banner: string | null,
+  createdAt: number,
+  now: number,
+  photoKey: string | null = null,
+  earned: ReadonlySet<string> = NO_REWARDS
+): BannerOverview {
   const age = ageDays(createdAt, now);
   const items: BannerState[] = [
     ...PRESET_BANNER_IDS.map((id) => stateOf(id, "preset", 0, false, age)),
     ...REWARD_BANNERS.map((r) => stateOf(r.id, "reward", r.requiredDays, r.animated, age)),
+    ...ACHIEVEMENT_BANNER_IDS.map((id) => ({
+      id,
+      kind: "achievement" as const,
+      requiredDays: 0,
+      animated: true,
+      unlocked: earned.has(`banner:${id}`),
+      daysLeft: 0,
+    })),
   ];
   const next = items.find((i) => i.kind === "reward" && !i.unlocked) ?? null;
   return { banner, photoKey, ageDays: age, items, next };

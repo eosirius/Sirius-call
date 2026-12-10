@@ -349,6 +349,109 @@ function SiriusTwins({ u, animated }: FrameProps) {
   );
 }
 
+/** Conquista "Rádio Sirius": ondas de voz saindo do avatar e barrinhas de áudio em volta. */
+function VoiceWaves({ animated }: FrameProps) {
+  return (
+    <>
+      <Ring r={43.4} color="#22d3ee" w={2.2} />
+      <Ripple on={animated} seconds={2.8} delay={0} r={42} color="#67e8f9" />
+      <Ripple on={animated} seconds={2.8} delay={0.9} r={42} color="#67e8f9" />
+      <Ripple on={animated} seconds={2.8} delay={1.8} r={42} color="#67e8f9" />
+      {Array.from({ length: 24 }, (_, i) => {
+        const h = 2.2 + ((i * 7) % 5) * 0.8;
+        const [x1, y1] = polar(45.6, i * 15);
+        const [x2, y2] = polar(45.6 + h, i * 15);
+        return (
+          <g key={i} {...fx(animated, "twinkle", 1.4 + (i % 4) * 0.3, { animationDelay: `-${(i * 0.17).toFixed(2)}s` })}>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#a5f3fc" strokeWidth="1.4" strokeLinecap="round" />
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** Conquista "Sinal Forte": luz de "no ar" e arcos de sinal. */
+function OnAir({ animated }: FrameProps) {
+  return (
+    <>
+      <Ring r={43.6} color="#f472b6" w={2.4} />
+      <Spin on={animated} seconds={18}>
+        <Ring r={46.4} color="#fbcfe8" w={1.1} dash="4 8" cap="round" o={0.9} />
+      </Spin>
+      {[-1, 1].map((side) => (
+        <g key={side}>
+          <Breathe on={animated} seconds={1.8} delay={side > 0 ? 0 : 0.9}>
+            <path d={`M${C + side * 47} ${C - 9} A12 12 0 0 ${side > 0 ? 1 : 0} ${C + side * 47} ${C + 9}`} fill="none" stroke="#fda4af" strokeWidth="1.6" strokeLinecap="round" />
+          </Breathe>
+        </g>
+      ))}
+      <circle cx={C} cy="6" r="3.4" fill="#ef4444" {...fx(animated, "twinkle", 1.2)} />
+      <circle cx={C} cy="6" r="5.6" fill="none" stroke="#fecaca" strokeWidth="0.8" strokeOpacity="0.8" />
+    </>
+  );
+}
+
+/** Conquista "Cronista Estelar": estrelinhas e balões flutuando em volta. */
+function Chronicler({ animated }: FrameProps) {
+  return (
+    <>
+      <Ring r={43.4} color="#5eead4" w={1.6} o={0.9} />
+      <Spin on={animated} seconds={26}>
+        {Array.from({ length: 6 }, (_, i) => {
+          const [x, y] = polar(45.4, i * 60);
+          return i % 2 === 0 ? (
+            <Spark key={i} on={animated} x={x} y={y} r={4.6} color="#ccfbf1" delay={i * 0.4} seconds={2.4} />
+          ) : (
+            <g key={i}>
+              <circle cx={x} cy={y} r="2.6" fill="#99f6e4" />
+              <circle cx={x} cy={y} r="1.1" fill="#042f2e" />
+            </g>
+          );
+        })}
+      </Spin>
+      <Spin on={animated} seconds={17} reverse>
+        <Ring r={47.9} color="#2dd4bf" w={0.9} dash="1 6" cap="round" o={0.9} />
+      </Spin>
+    </>
+  );
+}
+
+/** Conquista de temporada "Réveillon": mini fogos de artifício em volta do aro dourado. */
+function NewYear({ u, animated }: FrameProps) {
+  const bursts = [
+    { deg: 25, c: "#fde047", d: 0 },
+    { deg: 145, c: "#f472b6", d: 1.1 },
+    { deg: 265, c: "#67e8f9", d: 2.2 },
+  ];
+  return (
+    <>
+      <defs>
+        <linearGradient id={`${u}-r`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fde68a" />
+          <stop offset="1" stopColor="#d97706" />
+        </linearGradient>
+      </defs>
+      <Ring r={43.4} color={`url(#${u}-r)`} w={2.6} />
+      {bursts.map((b) => {
+        const [cx, cy] = polar(45.4, b.deg);
+        return (
+          <Breathe key={b.deg} on={animated} seconds={3.3} delay={b.d}>
+            {Array.from({ length: 10 }, (_, i) => {
+              const a = (i * Math.PI * 2) / 10;
+              return <line key={i} x1={cx + Math.cos(a) * 1.4} y1={cy + Math.sin(a) * 1.4} x2={cx + Math.cos(a) * (i % 2 === 0 ? 6.4 : 4.4)} y2={cy + Math.sin(a) * (i % 2 === 0 ? 6.4 : 4.4)} stroke={b.c} strokeWidth="1.2" strokeLinecap="round" />;
+            })}
+            <circle cx={cx} cy={cy} r="1.2" fill="#fff" />
+          </Breathe>
+        );
+      })}
+      <Spark on={animated} x={C} y={4} r={3.4} color="#fffbe6" seconds={1.6} />
+      <Spark on={animated} x={92} y={60} r={2.6} color="#fde68a" delay={0.6} seconds={1.9} />
+      <Spark on={animated} x={8} y={38} r={2.6} color="#fbcfe8" delay={1.2} seconds={2.1} />
+    </>
+  );
+}
+
 export const FRAME_ART: Record<FrameId, ComponentType<FrameProps>> = {
   fw1: Silver,
   fm1: Moonlight,
@@ -363,4 +466,8 @@ export const FRAME_ART: Record<FrameId, ComponentType<FrameProps>> = {
   fm10: NebulaHalo,
   fm11: SupernovaRing,
   fm12: SiriusTwins,
+  af_voz: VoiceWaves,
+  af_live: OnAir,
+  af_chat: Chronicler,
+  af_reveillon: NewYear,
 };

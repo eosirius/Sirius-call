@@ -3,14 +3,18 @@ import { createRateLimiter } from "../auth/rateLimit.js";
 import { isOrionId, photoAvatar, photoKeyOf, presetAvatar } from "../profile/avatars.js";
 import { BANNER_PHOTO_MAX_BYTES, getPhotoStore, PHOTO_MAX_BYTES } from "../profile/photoStore.js";
 import { ageDays, bannerOverview, isBannerId, isBannerUnlocked, isPhotoBanner, bannerPhotoId } from "../profile/banners.js";
+import { achievementOverview, earnedBadges, earnedRewards } from "../profile/achievements.js";
+import { BADGE_IDS, isBadgeId } from "../profile/badges.js";
 import { frameOverview, isFrameId, isFrameUnlocked } from "../profile/frames.js";
 import {
   getBanner,
+  getBadge,
   getBannerPhotoKey,
   getFrame,
   getPublicProfile,
   setAvatar,
   setBanner,
+  setBadge,
   setBannerPhoto,
   setFrame,
 } from "../profile/profile.js";
@@ -113,7 +117,7 @@ profileRouter.get("/banners", requireAccount, (req, res) => {
   const user = accountOf(req, res);
   if (!user) return;
   const now = Date.now();
-  res.json(bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now, getBannerPhotoKey(getDb(), auth.subjectId)));
+  res.json(bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now, getBannerPhotoKey(getDb(), auth.subjectId), earnedRewards(user)));
 });
 
 // GET /api/profile/frames  -> molduras, o que já abriu e a próxima. Só contas.
@@ -122,7 +126,7 @@ profileRouter.get("/frames", requireAccount, (req, res) => {
   const user = accountOf(req, res);
   if (!user) return;
   const now = Date.now();
-  res.json(frameOverview(getFrame(getDb(), auth, now), user.createdAt, now));
+  res.json(frameOverview(getFrame(getDb(), auth, now), user.createdAt, now, earnedRewards(user)));
 });
 
 // GET /api/profile/collection  -> tudo da aba Coleção de uma vez: banners e molduras. Só contas.
@@ -131,11 +135,23 @@ profileRouter.get("/collection", requireAccount, (req, res) => {
   const user = accountOf(req, res);
   if (!user) return;
   const now = Date.now();
+  const earned = earnedRewards(user);
+  const ownedBadges = earnedBadges(user);
   res.json({
+    now,
     createdAt: user.createdAt,
     ageDays: ageDays(user.createdAt, now),
-    banners: bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now, getBannerPhotoKey(getDb(), auth.subjectId)),
-    frames: frameOverview(getFrame(getDb(), auth, now), user.createdAt, now),
+    banners: bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now, getBannerPhotoKey(getDb(), auth.subjectId), earned),
+    frames: frameOverview(getFrame(getDb(), auth, now), user.createdAt, now, earned),
+    badges: { badge: getBadge(getDb(), auth), items: BADGE_IDS.map((id) => ({ id, unlocked: ownedBadges.has(id) })) },
+    achievements: achievementOverview(user, now),
+    stats: {
+      callSeconds: user.stats?.callSeconds ?? 0,
+      streamSeconds: user.stats?.streamSeconds ?? 0,
+      watchSeconds: user.stats?.watchSeconds ?? 0,
+      messages: user.stats?.messages ?? 0,
+      activeDays: user.stats?.activeDays ?? 0,
+    },
   });
 });
 
@@ -154,7 +170,7 @@ profileRouter.put("/banner", requireAccount, async (req, res, next) => {
       // A foto só vale se for a da própria conta: ninguém usa a foto de outra pessoa.
       const allowed = isPhotoBanner(banner)
         ? !!user.bannerPhoto && banner === bannerPhotoId(user.bannerPhoto)
-        : isBannerUnlocked(banner, ageDays(user.createdAt, Date.now()));
+        : isBannerUnlocked(banner, ageDays(user.createdAt, Date.now()), earnedRewards(user));
       if (!allowed) {
         res.status(403).json({ error: "Este banner ainda não foi desbloqueado." });
         return;
@@ -218,13 +234,36 @@ profileRouter.put("/frame", requireAccount, async (req, res, next) => {
     }
     const user = accountOf(req, res);
     if (!user) return;
-    if (frame !== null && !isFrameUnlocked(frame, ageDays(user.createdAt, Date.now()))) {
+    if (frame !== null && !isFrameUnlocked(frame, ageDays(user.createdAt, Date.now()), earnedRewards(user))) {
       res.status(403).json({ error: "Esta moldura ainda não foi desbloqueada." });
       return;
     }
     await setFrame(getDb(), auth.subjectId, frame);
     await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
     res.json({ frame });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/profile/badge  { badge: "bg_voz" | null }  -> escolhe o selo (só se já foi ganho por conquista). Só contas.
+profileRouter.put("/badge", requireAccount, async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const badge: unknown = req.body?.badge;
+    if (badge !== null && !isBadgeId(badge)) {
+      res.status(400).json({ error: "Selo inválido." });
+      return;
+    }
+    const user = accountOf(req, res);
+    if (!user) return;
+    if (badge !== null && !earnedBadges(user).has(badge)) {
+      res.status(403).json({ error: "Este selo ainda não foi conquistado." });
+      return;
+    }
+    await setBadge(getDb(), auth.subjectId, badge);
+    await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
+    res.json({ badge });
   } catch (err) {
     next(err);
   }

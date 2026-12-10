@@ -76,6 +76,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         avatar: session.avatar ?? null,
         banner: session.banner ?? null,
         frame: session.frame ?? null,
+        badge: session.badge ?? null,
       },
     });
   }, []);
@@ -115,6 +116,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       setFrame(frame) {
         setState((current) =>
           current.status === "authenticated" ? { status: "authenticated", user: { ...current.user, frame } } : current
+        );
+      },
+      setBadge(badge) {
+        setState((current) =>
+          current.status === "authenticated" ? { status: "authenticated", user: { ...current.user, badge } } : current
         );
       },
       retry: () => setAttempt((n) => n + 1),

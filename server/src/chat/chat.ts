@@ -1,8 +1,9 @@
 import { isGuestId } from "../auth/sessions.js";
 import { findChannelForMember } from "../groups/groups.js";
-import { getAvatar, getBanner, getFrame } from "../profile/profile.js";
+import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import type { GroupRecord } from "../storage/types.js";
+import { recordMessage } from "../profile/activity.js";
 import type { MessageStore, StoredMessage } from "./store.js";
 
 /** Limites do chat: um servidor de amigos não precisa guardar nem aceitar mais do que isto. */
@@ -23,6 +24,7 @@ export interface ChatMessageView {
   avatar: string | null;
   banner: string | null;
   frame: string | null;
+  badge: string | null;
   body: string;
   createdAt: number;
 }
@@ -52,6 +54,7 @@ export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageV
     avatar: getAvatar(db, who),
     banner: getBanner(db, who),
     frame: getFrame(db, who),
+    badge: getBadge(db, who),
   };
 }
 
@@ -78,6 +81,8 @@ export async function postMessage(
     { channelId, authorId: actor.subjectId, authorName: actor.displayName, body: body.value, createdAt: now },
     CHAT_LIMITS.keepPerChannel
   );
+  // Conta a mensagem para as conquistas. Uma falha aqui não pode impedir o envio.
+  await recordMessage(db, actor.subjectId, now).catch(() => undefined);
   return ok({ message: toMessageView(db, stored), group: found.group });
 }
 

@@ -11,6 +11,7 @@ import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
 import { avatarsRouter } from "./routes/avatars.js";
 import { invitesRouter } from "./routes/invites.js";
+import { activityRouter } from "./routes/activity.js";
 import { profileRouter } from "./routes/profile.js";
 import { roomsRouter } from "./routes/rooms.js";
 import { tokenRouter } from "./routes/token.js";
@@ -19,10 +20,12 @@ import { openFileMessageStore } from "./chat/storeFile.js";
 import { openPgMessageStore } from "./chat/storePg.js";
 import { createStaticSite } from "./http/staticSite.js";
 import { pruneGuestMembers } from "./groups/groups.js";
+import { startActivityTracker } from "./profile/activity.js";
+import { validateCatalog } from "./profile/achievements.js";
 import { cleanupPhotos } from "./profile/profile.js";
 import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
 import { openPgPhotoStore } from "./profile/photoStorePg.js";
-import { logLiveKitDiagnostics } from "./services/livekit.js";
+import { getRoomSnapshot, logLiveKitDiagnostics } from "./services/livekit.js";
 import { type DbStore, initDatabase, initPgDatabase } from "./storage/database.js";
 import { connectPostgres, describeDatabase, ensureSchema, explainDbError, withTimeout } from "./storage/sql.js";
 
@@ -52,6 +55,10 @@ if (pool) {
 const photos = pool ? setPhotoStore(openPgPhotoStore(pool)) : await initPhotoStore(env.dataDir);
 await cleanupPhotos(db, photos).catch(() => 0);
 setInterval(() => void cleanupPhotos(db, photos).catch(() => 0), 60 * 60 * 1000).unref();
+
+// Conquistas: confere o catálogo (um erro de digitação numa recompensa aparece no log) e mede o uso a cada minuto.
+for (const problem of validateCatalog()) console.warn(`Conquistas: ${problem}`);
+startActivityTracker(db, getRoomSnapshot);
 
 // Mensagens de texto dos canais (tabela `messages` no Postgres, ou `messages.json` em DATA_DIR).
 const messages = setMessageStore(pool ? openPgMessageStore(pool) : await openFileMessageStore(env.dataDir));
@@ -86,6 +93,7 @@ app.use("/api/auth", createAuthRouter(createInviteOrCodeGuard(accessCodeGuard)))
 app.use("/api/invites", invitesRouter);
 app.use("/api/avatars", avatarsRouter);
 app.use("/api/profile", requireSession, profileRouter);
+app.use("/api/activity", requireSession, activityRouter);
 app.use("/api/groups", requireSession, groupsRouter);
 app.use("/api/chat", requireSession, chatRouter);
 app.use("/api/token", requireSession, tokenRouter);

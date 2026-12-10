@@ -6,6 +6,7 @@ import { useMetadataRevision } from "../../hooks/useMetadataRevision";
 import { useToast } from "../../hooks/useToast";
 import { avatarFromMetadata } from "../../lib/avatars/descriptor";
 import { bannerFromMetadata } from "../../lib/banners/catalog";
+import { badgeFromMetadata } from "../../lib/badges/catalog";
 import { frameFromMetadata } from "../../lib/frames/catalog";
 import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
 import type { SettingsTabId } from "../settings/settingsTabs";
@@ -52,6 +53,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
     avatar: avatarFromMetadata(p.metadata),
     banner: bannerFromMetadata(p.metadata),
     frame: frameFromMetadata(p.metadata),
+    badge: badgeFromMetadata(p.metadata),
   }));
   const withLive = (group: Group): Group => ({
     ...group,

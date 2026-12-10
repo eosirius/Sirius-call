@@ -26,6 +26,8 @@ export interface AuthContextValue {
   setBanner: (banner: string | null) => void;
   /** Atualiza a moldura mostrada no app (depois de o servidor já ter salvo a troca). */
   setFrame: (frame: string | null) => void;
+  /** Atualiza o selo mostrado no app (depois de o servidor já ter salvo a troca). */
+  setBadge: (badge: string | null) => void;
   logout: () => Promise<void>;
   /** Tenta falar de novo com o servidor (usado na tela "servidor indisponível"). */
   retry: () => void;

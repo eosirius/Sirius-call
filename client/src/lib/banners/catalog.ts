@@ -5,10 +5,13 @@
 export const PRESET_IDS = ["andromeda", "carina", "orion", "sirius", "vega", "pleiades", "via-lactea", "halley"] as const;
 export const MONTH_IDS = ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12"] as const;
 export const REWARD_IDS = ["d3", "d7", ...MONTH_IDS] as const;
+/** Banners que só se ganham por conquista (veja server/src/profile/achievements.ts). */
+export const ACHIEVEMENT_IDS = ["ab_voz", "ab_live", "ab_dias", "ab_reveillon"] as const;
 
 export type PresetId = (typeof PRESET_IDS)[number];
 export type RewardId = (typeof REWARD_IDS)[number];
-export type BannerId = PresetId | RewardId;
+export type AchievementBannerId = (typeof ACHIEVEMENT_IDS)[number];
+export type BannerId = PresetId | RewardId | AchievementBannerId;
 
 /** A foto própria do banner é descrita por "u:<chave>" (veja server/src/profile/banners.ts). Não faz parte de `BannerId`. */
 export const PHOTO_KEY = /^[a-f0-9]{24}$/;
@@ -18,7 +21,7 @@ export interface BannerInfo {
   name: string;
   /** Uma frase sobre o desenho. */
   blurb: string;
-  kind: "preset" | "reward";
+  kind: "preset" | "reward" | "achievement";
   /** Dias de conta para abrir (0 = livre). Espelha o servidor. */
   requiredDays: number;
   /** Só os banners de 1 mês a 1 ano têm movimento. */
@@ -64,7 +67,16 @@ export const BANNERS: readonly BannerInfo[] = [
   month(10, "Portal", "10 meses: um portal de anéis e raios girando em direções opostas."),
   month(11, "Quasar", "11 meses: o núcleo mais brilhante do universo, com jatos de luz."),
   month(12, "Supernova", "1 ano: a explosão de uma estrela, em ouro. O mais raro."),
+
+  achievement("ab_voz", "Ondas de Voz", "Ondas de som se espalhando pelo céu. Conquista: Papo de Constelação."),
+  achievement("ab_live", "Sinal Forte", "Uma antena transmitindo para as estrelas. Conquista: Sinal Forte."),
+  achievement("ab_dias", "Fases da Lua", "Um mês de luas, uma por dia de presença. Conquista: Constância."),
+  achievement("ab_reveillon", "Réveillon", "Fogos de artifício na virada do ano. Conquista de temporada."),
 ];
+
+function achievement(id: AchievementBannerId, name: string, blurb: string): BannerInfo {
+  return { id, name, blurb, kind: "achievement", requiredDays: 0, animated: true, month: 0 };
+}
 
 const BY_ID = new Map<string, BannerInfo>(BANNERS.map((b) => [b.id, b]));
 
@@ -111,6 +123,7 @@ export function milestoneProgress(ageDays: number, previousDays: number, nextDay
 
 /** O marco de um banner em palavras: "3 dias", "1 mês", "5 meses", "1 ano". */
 export function bannerMilestone(info: BannerInfo): string {
+  if (info.kind === "achievement") return "Conquista";
   if (info.month >= 12) return "1 ano";
   if (info.month === 1) return "1 mês";
   if (info.month > 1) return `${info.month} meses`;

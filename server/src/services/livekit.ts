@@ -51,6 +51,9 @@ export interface RoomParticipant {
   avatar: string | null;
   banner: string | null;
   frame: string | null;
+  badge: string | null;
+  /** Está transmitindo a tela agora. */
+  sharing: boolean;
 }
 
 export interface RoomSummary {
@@ -72,6 +75,8 @@ async function loadRoomSnapshot(): Promise<RoomSummary[]> {
           identity: p.identity,
           name: p.name || p.identity,
           ...profileFromMetadata(p.metadata),
+          // 3 = TrackSource.SCREEN_SHARE no protocolo do LiveKit.
+          sharing: (p.tracks ?? []).some((t) => t.source === 3),
         })),
       };
     })

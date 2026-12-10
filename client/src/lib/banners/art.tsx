@@ -903,6 +903,154 @@ function QuasarScene({ u, tier }: SceneProps) {
   );
 }
 
+// ---- Banners de conquista (ab_*) ----------------------------------------------------------------
+
+/** Contorno dourado fino: o que distingue um banner de conquista dos de tempo de conta. */
+function AchievementEdge() {
+  return (
+    <g fill="none" stroke="#fde68a">
+      <rect x="0.75" y="0.75" width={BANNER_W - 1.5} height={BANNER_H - 1.5} strokeOpacity="0.55" strokeWidth="1.2" />
+      <rect x="4" y="4" width={BANNER_W - 8} height={BANNER_H - 8} strokeOpacity="0.25" strokeWidth="0.6" />
+    </g>
+  );
+}
+
+function VoiceScene({ u }: ArtProps) {
+  const rand = rng(307);
+  const bars = Array.from({ length: 34 }, (_, i) => ({ x: 150 + i * 5, h: 8 + rand() * 40, d: rand() * 2, t: 0.8 + rand() * 0.9 }));
+  return (
+    <>
+      <Sky u={u} from="#04141f" to="#0b3446" angle={20} />
+      <defs>
+        <Glow u={u} id="mic" color="#22d3ee" opacity={0.8} />
+      </defs>
+      <Stars seed={311} count={40} twinkle={10} />
+      <circle cx="64" cy="50" r="46" fill={`url(#${u}-mic)`} className="bn-anim bn-breathe" style={{ animationDuration: "3s", transformOrigin: "64px 50px" }} />
+      {[0, 1, 2].map((i) => (
+        <circle key={i} cx="64" cy="50" r="12" fill="none" stroke="#a5f3fc" strokeWidth="1.4" className="bn-anim bn-ring" style={{ animationDuration: "3.6s", animationDelay: `-${i * 1.2}s`, transformOrigin: "64px 50px" }} />
+      ))}
+      <rect x="58" y="34" width="12" height="22" rx="6" fill="#e0f7ff" />
+      <path d="M52 50a12 12 0 0 0 24 0M64 62v8M57 70h14" fill="none" stroke="#e0f7ff" strokeWidth="2" strokeLinecap="round" />
+      <g fill="#67e8f9">
+        {bars.map((b, i) => (
+          <rect key={i} x={b.x} y={(50 - b.h / 2).toFixed(1)} width="2.6" height={b.h.toFixed(1)} rx="1.3" className="bn-anim bn-twinkle" style={{ animationDelay: `-${b.d.toFixed(2)}s`, animationDuration: `${b.t.toFixed(2)}s` }} />
+        ))}
+      </g>
+      <AchievementEdge />
+    </>
+  );
+}
+
+function BroadcastScene({ u }: ArtProps) {
+  return (
+    <>
+      <Sky u={u} from="#12041f" to="#3b0d3a" angle={50} />
+      <defs>
+        <Glow u={u} id="sig" color="#f472b6" opacity={0.7} />
+      </defs>
+      <Stars seed={317} count={46} twinkle={12} fast />
+      <circle cx="160" cy="44" r="52" fill={`url(#${u}-sig)`} />
+      {[0, 1, 2, 3].map((i) => (
+        <circle key={i} cx="160" cy="44" r="10" fill="none" stroke="#fbcfe8" strokeWidth="1.5" className="bn-anim bn-ring" style={{ animationDuration: "3.2s", animationDelay: `-${i * 0.8}s`, transformOrigin: "160px 44px" }} />
+      ))}
+      <path d="M160 44 L146 92 M160 44 L174 92 M150 76 L170 76 M154 62 L166 62" stroke="#fdf2f8" strokeWidth="2" strokeLinecap="round" fill="none" />
+      <circle cx="160" cy="42" r="5" fill="#fff" />
+      <g className="bn-anim bn-orbit" style={{ ...spin(10), transformOrigin: "160px 44px" }}>
+        <circle cx="160" cy="6" r="2.4" fill="#f9a8d4" />
+        <circle cx="160" cy="82" r="1.6" fill="#fbcfe8" />
+      </g>
+      <g className="bn-anim bn-twinkle" style={{ animationDuration: "1.2s" }}>
+        <circle cx="288" cy="14" r="4" fill="#ef4444" />
+        <circle cx="288" cy="14" r="7" fill="none" stroke="#ef4444" strokeOpacity="0.6" />
+      </g>
+      <path d="M0 100 L0 90 L40 86 L90 92 L140 88 L200 93 L260 87 L320 91 L320 100Z" fill="#12041f" />
+      <AchievementEdge />
+    </>
+  );
+}
+
+function MoonPhasesScene({ u }: ArtProps) {
+  // Oito luas, de nova a cheia a minguante: um círculo claro e outro escuro por cima, deslocado.
+  const phases = [0.0, 0.25, 0.5, 0.75, 1.0, 0.75, 0.5, 0.25];
+  return (
+    <>
+      <Sky u={u} from="#02040d" to="#101a3a" />
+      <defs>
+        <Glow u={u} id="big" color="#e0e7ff" opacity={0.5} />
+      </defs>
+      <Stars seed={331} count={56} twinkle={16} />
+      <circle cx="160" cy="50" r="60" fill={`url(#${u}-big)`} className="bn-anim bn-breathe" style={{ animationDuration: "6s", transformOrigin: "160px 50px" }} />
+      {phases.map((lit, i) => {
+        const x = 24 + i * 39;
+        const waxing = i < 4;
+        const shift = (1 - lit) * 14 * (waxing ? 1 : -1);
+        const big = i === 4;
+        const r = big ? 17 : 11;
+        return (
+          <g key={i} className={big ? "bn-anim bn-breathe" : undefined} style={big ? { animationDuration: "4s", transformOrigin: `${x}px 50px` } : undefined}>
+            <circle cx={x} cy="50" r={r} fill="#e8edff" />
+            {lit < 1 && <circle cx={x + shift * (r / 11)} cy="50" r={r} fill="#0a1230" opacity="0.92" />}
+            <circle cx={x} cy="50" r={r} fill="none" stroke="#c7d2fe" strokeOpacity="0.5" strokeWidth="0.8" />
+          </g>
+        );
+      })}
+      <AchievementEdge />
+    </>
+  );
+}
+
+function FireworksScene({ u }: ArtProps) {
+  const bursts = [
+    { x: 60, y: 46, c: "#fde047", d: 0, r: 26 },
+    { x: 160, y: 40, c: "#f472b6", d: 1.1, r: 32 },
+    { x: 262, y: 52, c: "#67e8f9", d: 2.2, r: 26 },
+  ];
+  return (
+    <>
+      <Sky u={u} from="#030617" to="#161040" />
+      <Stars seed={341} count={50} twinkle={14} />
+      {bursts.map((b, bi) => (
+        <g key={bi}>
+          <circle cx={b.x} cy={b.y} r={b.r + 10} fill="none" stroke={b.c} strokeOpacity="0.5" strokeWidth="1.2" className="bn-anim bn-ring" style={{ animationDuration: "3.3s", animationDelay: `-${b.d}s`, transformOrigin: `${b.x}px ${b.y}px` }} />
+          <g className="bn-anim bn-breathe" style={{ animationDuration: "3.3s", animationDelay: `-${b.d}s`, transformOrigin: `${b.x}px ${b.y}px` }}>
+            {Array.from({ length: 16 }, (_, i) => {
+              const a = (i * Math.PI * 2) / 16;
+              const long = i % 2 === 0;
+              return (
+                <line
+                  key={i}
+                  x1={(b.x + Math.cos(a) * 6).toFixed(1)}
+                  y1={(b.y + Math.sin(a) * 6).toFixed(1)}
+                  x2={(b.x + Math.cos(a) * (long ? b.r : b.r * 0.7)).toFixed(1)}
+                  y2={(b.y + Math.sin(a) * (long ? b.r : b.r * 0.7)).toFixed(1)}
+                  stroke={b.c}
+                  strokeWidth={long ? 1.6 : 1}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+            <circle cx={b.x} cy={b.y} r="3" fill="#fff" />
+          </g>
+          {Array.from({ length: 6 }, (_, i) => {
+            const a = (i * Math.PI * 2) / 6 + 0.3;
+            return (
+              <path
+                key={i}
+                d={sparkPath(b.x + Math.cos(a) * (b.r + 6), b.y + Math.sin(a) * (b.r + 6), 3, 0.2)}
+                fill={b.c}
+                className="bn-anim bn-twinkle"
+                style={{ animationDelay: `-${(b.d + i * 0.4).toFixed(1)}s`, animationDuration: "1.8s" }}
+              />
+            );
+          })}
+        </g>
+      ))}
+      <path d="M0 100 L0 88 L30 84 L56 90 L100 82 L140 90 L190 84 L240 91 L290 83 L320 88 L320 100Z" fill="#050818" />
+      <AchievementEdge />
+    </>
+  );
+}
+
 // ---- Tabela --------------------------------------------------------------------------------------
 
 /** Liga uma cena animada ao seu marco (1 a 12): cada mês usa a mesma cena, só que com mais vibração e brilho. */
@@ -935,4 +1083,8 @@ export const BANNER_ART: Record<BannerId, ComponentType<ArtProps>> = {
   m10: scene(PortalScene, 10),
   m11: scene(QuasarScene, 11),
   m12: scene(SupernovaScene, 12),
+  ab_voz: VoiceScene,
+  ab_live: BroadcastScene,
+  ab_dias: MoonPhasesScene,
+  ab_reveillon: FireworksScene,
 };

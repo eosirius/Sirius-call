@@ -1,6 +1,8 @@
 import type { DbStore } from "../storage/database.js";
 import { photoKeyOf, type PublicProfile } from "./avatars.js";
 import { ageDays, bannerPhotoId, isBannerUnlocked, isPhotoBanner, migrateBannerId } from "./banners.js";
+import { earnedBadges, earnedRewards } from "./achievements.js";
+import { isBadgeId } from "./badges.js";
 import { isFrameId, isFrameUnlocked } from "./frames.js";
 import type { PhotoStore } from "./photoStore.js";
 
@@ -48,7 +50,7 @@ export function getBanner(db: DbStore, who: Subject, now = Date.now()): string |
   const banner = migrateBannerId(user?.banner);
   if (!user || !banner) return null;
   if (isPhotoBanner(banner)) return user.bannerPhoto && banner === bannerPhotoId(user.bannerPhoto) ? banner : null;
-  return isBannerUnlocked(banner, ageDays(user.createdAt, now)) ? banner : null;
+  return isBannerUnlocked(banner, ageDays(user.createdAt, now), earnedRewards(user)) ? banner : null;
 }
 
 /** A moldura escolhida (só contas têm). Se ainda não abriu, conta como sem moldura. */
@@ -57,12 +59,21 @@ export function getFrame(db: DbStore, who: Subject, now = Date.now()): string | 
   const user = db.get().users.find((u) => u.id === who.subjectId);
   const frame = user?.frame;
   if (!user || !isFrameId(frame)) return null;
-  return isFrameUnlocked(frame, ageDays(user.createdAt, now)) ? frame : null;
+  return isFrameUnlocked(frame, ageDays(user.createdAt, now), earnedRewards(user)) ? frame : null;
 }
 
-/** Avatar, banner e moldura juntos: o que vai no token e no metadata da chamada. */
+/** O selo escolhido (só contas têm). Se a conquista não existe mais ou não foi ganha, conta como sem selo. */
+export function getBadge(db: DbStore, who: Subject): string | null {
+  if (who.kind !== "user") return null;
+  const user = db.get().users.find((u) => u.id === who.subjectId);
+  const badge = user?.badge;
+  if (!user || !isBadgeId(badge)) return null;
+  return earnedBadges(user).has(badge) ? badge : null;
+}
+
+/** Avatar, banner, moldura e selo juntos: o que vai no token e no metadata da chamada. */
 export function getPublicProfile(db: DbStore, who: Subject): PublicProfile {
-  return { avatar: getAvatar(db, who), banner: getBanner(db, who), frame: getFrame(db, who) };
+  return { avatar: getAvatar(db, who), banner: getBanner(db, who), frame: getFrame(db, who), badge: getBadge(db, who) };
 }
 
 /** Troca o banner de uma conta. Quem chama já conferiu que o banner existe e está desbloqueado. */
@@ -89,6 +100,14 @@ export async function setBannerPhoto(db: DbStore, subjectId: string, key: string
 /** O banner por foto da conta (a chave), se houver. */
 export function getBannerPhotoKey(db: DbStore, subjectId: string): string | null {
   return db.get().users.find((u) => u.id === subjectId)?.bannerPhoto ?? null;
+}
+
+/** Troca o selo de uma conta. Quem chama já conferiu que o selo existe e foi ganho. */
+export async function setBadge(db: DbStore, subjectId: string, badge: string | null): Promise<void> {
+  await db.update((data) => {
+    const user = data.users.find((u) => u.id === subjectId);
+    if (user) user.badge = badge;
+  });
 }
 
 /** Troca a moldura de uma conta. Quem chama já conferiu que ela existe e está desbloqueada. */

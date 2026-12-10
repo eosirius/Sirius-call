@@ -60,6 +60,10 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 - Os banners de 3 e 7 dias são calmos (estáticos). Os de **1 mês a 1 ano** têm movimento leve em SVG/CSS que cresce a cada mês: planeta com lua, cometa, aurora, nebulosa, galáxia espiral, pulsar, chuva de meteoros, buraco negro, eclipse, portal, quasar e, no de 1 ano, uma supernova dourada com a vibração mais forte. Cada um traz uma estrelinha por mês completado.
 - **Molduras de avatar** (aparecem na chamada, na Tripulação, no chat e no cartão de perfil): a 1ª aos **7 dias** (aro de prata, parada) e, a partir de **1 mês**, uma nova por mês até 1 ano, todas animadas e cada vez mais elaboradas (a de 1 ano, "Sirius", é a última). As animadas só se mexem em tamanhos grandes (tile da chamada, cartão, Tripulação); no histórico do chat ficam paradas.
 - Configurações → **Coleção** lista tudo por marco de tempo: o que já abriu, o que falta (com dias restantes e barra de progresso) e deixa escolher o banner e a moldura em uso.
+- **Prévia dos itens trancados**: banners, molduras e selos que ainda não abriram aparecem nítidos na Coleção e no Perfil, só com uma etiqueta de cadeado (dias que faltam ou "conquista"). O botão de ampliar (ou tocar no item trancado) abre a **prévia**: o item aplicado ao seu perfil, em movimento (respeita "reduzir animações", o modo desempenho e o `prefers-reduced-motion`; nesses casos a prévia avisa que aparece parada), com o requisito e o botão "Usar no perfil" se já for seu.
+- **Conquistas**: além do tempo de conta, a Coleção tem 12 conquistas de uso e de temporada, cada uma com requisito, barra de progresso, prazo (quando há) e o que entrega (banner, moldura ou **selo**, o título que aparece ao lado do nome no cartão, na lista de membros e no chat). Metas de uso: tempo em chamada (1 h, 10 h, 50 h), transmitindo (10 min, 5 h), assistindo (5 h), mensagens (100, 1.000) e dias de uso (7, 30). Temporada: **Pioneiros 2026** (3 h em chamada até 31/12/2026) e **Réveillon 2026** (estar numa chamada na virada, 23:30 a 00:30 de Brasília). Quem conquista, guarda para sempre; só contas ganham conquistas.
+- A atividade é medida **pelo servidor** (a cada minuto, a partir do estado do LiveKit): chamada só conta numa sala com pelo menos duas pessoas diferentes, transmitir só com a tela no ar, assistir só com alguém transmitindo na sua sala (o app avisa a cada minuto e o servidor confere). Duas abas da mesma pessoa não dobram o tempo. Os números **começam do deploy** desta versão; não há como recuperar o passado.
+- Para criar uma nova temporada: acrescente uma entrada em `ACHIEVEMENTS` (`server/src/profile/achievements.ts`) com `window` (use `brt(ano, mês, dia, hora, minuto)`), as recompensas e, se for um item novo, o id em `banners.ts`/`frames.ts`/`badges.ts` e a arte no cliente. O servidor confere o catálogo ao subir e avisa no log se algo não bate.
 - Quem já tinha um banner removido nesta versão não perde nada: **31 dias** vira **1 mês** e os de **1 a 7 anos** viram o de **1 ano** (se a conta ainda não tem 1 ano, fica sem banner até abrir).
 - **Reduzir animações dos banners** (mesma aba) deixa tudo estático; vale também para os banners dos outros e fica salvo no navegador. Quem pede "menos movimento" no sistema já vê tudo parado.
 - Banners são só para contas (convidados veem os dos outros, mas não escolhem). O banner aparece no cartão que abre ao clicar numa pessoa em **Tripulação**.
@@ -164,7 +168,7 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | POST | `/api/groups/:groupId/invites` | Só conta, dono. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
 | DELETE | `/api/groups/:groupId/invites/:code` | Só conta, dono. Revoga o convite |
 | POST | `/api/groups/:groupId/leave` | Membro (não dono). Sai do grupo |
-| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`) `banner` (id ou `null`) e `frame` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
+| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`), `banner`, `frame` e `badge` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
 | DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
 | GET | `/api/chat/stream` | Logado. Conexão SSE: eventos `ready`, `message` (`{ message }`) e `removed` (`{ channelId, id }`) dos canais dos seus grupos |
@@ -173,7 +177,9 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | DELETE | `/api/chat/:canal/messages/:id` | Quem escreveu ou o dono do grupo |
 | GET | `/api/profile/banners` | Só conta. `{ banner, photoKey, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft, animated }], next }` |
 | GET | `/api/profile/frames` | Só conta. `{ frame, ageDays, items: [{ id, requiredDays, animated, unlocked, daysLeft }], next }` |
-| GET | `/api/profile/collection` | Só conta. `{ createdAt, ageDays, banners, frames }` (o que a aba Coleção mostra) |
+| GET | `/api/profile/collection` | Só conta. `{ now, createdAt, ageDays, banners, frames, badges: { badge, items }, achievements, stats }` (o que a aba Coleção mostra; `now` é o relógio do servidor para os prazos) |
+| PUT | `/api/profile/badge` | Só conta. `{ badge: "bg_voz" \| null }`; `403` se ainda não foi conquistado, `400` se o id não existe |
+| POST | `/api/activity/watching` | Só conta. O app chama a cada minuto enquanto assiste a uma transmissão; o servidor confere e responde `{ credited }` |
 | PUT | `/api/profile/banner` | Só conta. `{ banner: "d7" \| "m3" \| "u:<chave>" \| null }`; `403` se estiver trancado (ou se a foto não for da conta) |
 | PUT | `/api/profile/banner-photo` | Só conta. Corpo = imagem JPEG/WebP (até 160 KB, já 640x200); guarda e usa como banner |
 | DELETE | `/api/profile/banner-photo` | Só conta. Apaga a foto do banner |

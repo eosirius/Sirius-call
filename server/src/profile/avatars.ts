@@ -4,6 +4,7 @@
 // Sem avatar = null (o app mostra a inicial do nome).
 
 import { migrateBannerId } from "./banners.js";
+import { isBadgeId } from "./badges.js";
 import { isFrameId } from "./frames.js";
 import { isPhotoKey } from "./photoKey.js";
 
@@ -38,28 +39,30 @@ export function photoKeyOf(avatar: string | null | undefined): string | null {
   return avatar && avatar.startsWith("u:") && isPhotoKey(avatar.slice(2)) ? avatar.slice(2) : null;
 }
 
-/** O que o servidor publica no "metadata" de cada participante do LiveKit (um texto livre): avatar, banner e moldura. */
+/** O que o servidor publica no "metadata" de cada participante do LiveKit (um texto livre): avatar, banner, moldura e selo. */
 export interface PublicProfile {
   avatar: string | null;
   banner: string | null;
   frame: string | null;
+  badge: string | null;
 }
 
 /** Montamos e lemos como JSON pequeno. Só o servidor escreve isto; ao ler, ainda assim validamos tudo. */
 export function profileToMetadata(profile: PublicProfile): string {
-  return JSON.stringify({ avatar: profile.avatar, banner: profile.banner, frame: profile.frame });
+  return JSON.stringify({ avatar: profile.avatar, banner: profile.banner, frame: profile.frame, badge: profile.badge });
 }
 
 export function profileFromMetadata(metadata: string | undefined | null): PublicProfile {
-  const empty: PublicProfile = { avatar: null, banner: null, frame: null };
+  const empty: PublicProfile = { avatar: null, banner: null, frame: null, badge: null };
   if (!metadata) return empty;
   try {
-    const parsed = JSON.parse(metadata) as { avatar?: unknown; banner?: unknown; frame?: unknown } | null;
+    const parsed = JSON.parse(metadata) as { avatar?: unknown; banner?: unknown; frame?: unknown; badge?: unknown } | null;
     return {
       avatar: isValidAvatar(parsed?.avatar) ? parsed.avatar : null,
       // Quem entrou na sala antes de um deploy ainda pode ter um id de banner antigo no metadata: converte.
       banner: migrateBannerId(parsed?.banner),
       frame: isFrameId(parsed?.frame) ? parsed.frame : null,
+      badge: isBadgeId(parsed?.badge) ? parsed.badge : null,
     };
   } catch {
     return empty;

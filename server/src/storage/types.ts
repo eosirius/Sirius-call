@@ -17,6 +17,27 @@ export interface UserRecord {
   bannerPhoto?: string | null;
   /** Moldura do avatar (id de profile/frames.ts). Só contas têm; sem o campo = sem moldura. */
   frame?: string | null;
+  /** Selo (título pequeno) em uso: id de profile/badges.ts. Só abre por conquista. */
+  badge?: string | null;
+  /** Uso medido pelo servidor (profile/activity.ts). Conta só do que aconteceu depois que o recurso entrou no ar. */
+  stats?: UserStats;
+  /** Conquistas já ganhas: id (profile/achievements.ts) -> quando foi ganha. Uma vez ganha, vale para sempre. */
+  achievements?: Record<string, number>;
+}
+
+export interface UserStats {
+  /** Segundos em chamada com pelo menos mais uma pessoa. */
+  callSeconds: number;
+  /** Segundos transmitindo a tela (numa chamada com mais gente). */
+  streamSeconds: number;
+  /** Segundos assistindo a transmissão de outra pessoa. */
+  watchSeconds: number;
+  /** Mensagens de chat enviadas. */
+  messages: number;
+  /** Quantos dias diferentes a pessoa usou o app (chamada ou chat). */
+  activeDays: number;
+  /** Último dia contado, "AAAA-MM-DD" no horário de Brasília. */
+  lastDay: string;
 }
 
 export interface SessionRecord {
