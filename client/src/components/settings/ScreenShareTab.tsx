@@ -11,6 +11,41 @@ export default function ScreenShareTab() {
         Leve. A escolha vale na próxima vez que você compartilhar a tela.
       </p>
 
+      <fieldset>
+        <legend className="mb-1 text-xs font-semibold uppercase text-gray-300">Quando um amigo transmitir a tela</legend>
+        <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-surface-700">
+          <input
+            type="radio"
+            name="watch-mode"
+            className="mt-1"
+            checked={screenShare.watchMode === "ask"}
+            onChange={() => setScreenShare({ ...screenShare, watchMode: "ask" })}
+          />
+          <span>
+            Exigir clique para assistir
+            <span className="block text-xs text-gray-400">
+              Aparece só um aviso com o botão Assistir. O vídeo e o áudio da tela só são baixados depois do clique: poupa internet e CPU.
+            </span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-surface-700">
+          <input
+            type="radio"
+            name="watch-mode"
+            className="mt-1"
+            checked={screenShare.watchMode === "auto"}
+            onChange={() => setScreenShare({ ...screenShare, watchMode: "auto" })}
+          />
+          <span>
+            Assistir transmissões automaticamente
+            <span className="block text-xs text-gray-400">A tela do amigo abre sozinha assim que ele começa a transmitir.</span>
+          </span>
+        </label>
+        <p className="mt-1 text-xs text-gray-400">
+          Vale na hora. Se a sua chamada atual foi aberta no outro modo, a economia total de internet começa na próxima vez que você entrar numa sala.
+        </p>
+      </fieldset>
+
       <ScreenShareQualityOptions settings={screenShare} onChange={setScreenShare} name="settings" />
 
       <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-surface-700">

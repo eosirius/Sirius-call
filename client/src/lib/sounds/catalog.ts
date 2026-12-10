@@ -15,7 +15,9 @@ export type SoundName =
   | "deafen"
   | "undeafen"
   | "shareStart"
-  | "shareStop";
+  | "shareStop"
+  | "streamJoin"
+  | "streamLeave";
 
 const B4 = 493.88;
 const E4 = 329.63;
@@ -78,5 +80,14 @@ export const SOUNDS: Record<SoundName, SoundStep[]> = {
   shareStop: [
     { kind: "sweep", from: 1560, to: 520, at: 0, duration: 0.22, gain: 0.18 },
     { kind: "note", freq: A4, at: 0.2, decay: 0.6, gain: 0.4, timbre: "soft" },
+  ],
+  // Assistir / sair da transmissão de alguém: bem mais curtos e baixinhos que os de compartilhar a própria tela.
+  streamJoin: [
+    { kind: "sweep", from: 700, to: 1250, at: 0, duration: 0.1, gain: 0.1 },
+    { kind: "note", freq: A5, at: 0.09, decay: 0.32, gain: 0.24 },
+  ],
+  streamLeave: [
+    { kind: "sweep", from: 1250, to: 700, at: 0, duration: 0.1, gain: 0.1 },
+    { kind: "note", freq: E5, at: 0.09, decay: 0.3, gain: 0.22, timbre: "soft" },
   ],
 };

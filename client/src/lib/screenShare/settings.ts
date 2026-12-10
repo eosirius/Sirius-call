@@ -7,6 +7,8 @@ import {
   type ScreenSharePresetId,
 } from "./presets";
 
+import type { WatchMode } from "../streamWatch";
+
 const STORAGE_KEY = "discord-lite:screen-share-settings";
 
 /** O que o usuário escolhe no menu de qualidade. */
@@ -15,12 +17,15 @@ export interface ScreenShareSettings {
   codec: ScreenShareCodec;
   /** Para as animações decorativas do app (banners, molduras, estrelinha) enquanto você transmite, para sobrar mais GPU para o jogo. */
   pauseAnimations: boolean;
+  /** "ask": só baixa a transmissão de um amigo depois de clicar em Assistir. "auto": assiste assim que ele começa. */
+  watchMode: WatchMode;
 }
 
 export const DEFAULT_SCREEN_SHARE_SETTINGS: ScreenShareSettings = {
   presetId: DEFAULT_SCREEN_SHARE_PRESET_ID,
   codec: "vp8",
   pauseAnimations: true,
+  watchMode: "ask",
 };
 
 function isPresetId(value: unknown): value is ScreenSharePresetId {
@@ -38,11 +43,12 @@ export function loadScreenShareSettings(): ScreenShareSettings {
     if (!raw) return DEFAULT_SCREEN_SHARE_SETTINGS;
     const data: unknown = JSON.parse(raw);
     if (data && typeof data === "object") {
-      const { presetId, codec, pauseAnimations } = data as Record<string, unknown>;
+      const { presetId, codec, pauseAnimations, watchMode } = data as Record<string, unknown>;
       return {
         presetId: isPresetId(presetId) ? presetId : DEFAULT_SCREEN_SHARE_SETTINGS.presetId,
         codec: isCodec(codec) ? codec : DEFAULT_SCREEN_SHARE_SETTINGS.codec,
         pauseAnimations: typeof pauseAnimations === "boolean" ? pauseAnimations : DEFAULT_SCREEN_SHARE_SETTINGS.pauseAnimations,
+        watchMode: watchMode === "auto" || watchMode === "ask" ? watchMode : DEFAULT_SCREEN_SHARE_SETTINGS.watchMode,
       };
     }
   } catch {

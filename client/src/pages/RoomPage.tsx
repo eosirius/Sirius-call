@@ -5,6 +5,7 @@ import CallSounds from "../components/CallSounds";
 import ControlBar from "../components/ControlBar";
 import MicNoiseFilter from "../components/MicNoiseFilter";
 import SharePerfMode from "../components/SharePerfMode";
+import StreamWatchProvider from "../components/StreamWatchProvider";
 import DeviceSync from "../components/DeviceSync";
 import RoomLayout from "../components/RoomLayout";
 import type { ChatSlot } from "../components/shell/AppFrame";
@@ -30,9 +31,15 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
   const [deafened, setDeafened] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("audio-video");
-  const { devices } = useSettings();
+  const { devices, screenShare } = useSettings();
   // Calculado uma única vez por conexão: um objeto novo a cada render recriaria a conexão com a sala.
   const [roomOptions] = useState(() => buildRoomOptions(devices));
+  // Em "exigir clique", a sala abre sem assinatura automática: a tela de ninguém é baixada antes do clique.
+  // (Quem tem "assistir automaticamente" mantém exatamente o comportamento de antes.) Também é fixo por conexão.
+  const [connection] = useState(() => {
+    const manualConnect = screenShare.watchMode === "ask";
+    return { manualConnect, connectOptions: { autoSubscribe: !manualConnect } };
+  });
 
   function openSettings(tab?: SettingsTabId) {
     // Sem aba definida (engrenagem), abre em Áudio e vídeo; o avatar pede a aba Perfil.
@@ -54,6 +61,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       token={session.token}
       serverUrl={session.url}
       options={roomOptions}
+      connectOptions={connection.connectOptions}
       connect
       audio
       video={false}
@@ -67,56 +75,60 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       }}
       className="h-full"
     >
-      {/* Toca o áudio dos outros participantes, inclusive o áudio de telas compartilhadas.
-          Ensurdecer silencia tudo. */}
-      <RoomAudioRenderer muted={deafened} />
-      {/* Aplica o microfone, a saída de som e a câmera escolhidos antes. */}
-      <DeviceSync />
-      {/* Filtro de ruído avançado no microfone. */}
-      <MicNoiseFilter />
-      {/* Para as animações decorativas enquanto você transmite a tela (sobra GPU para o jogo). */}
-      <SharePerfMode />
-      {/* Sons de entrada e saída da chamada. */}
-      <CallSounds />
+      {/* Decide quais telas compartilhadas eu recebo (assistir / sair). Fica acima de tudo para continuar ativo
+          mesmo quando o chat de outro canal ocupa a tela. */}
+      <StreamWatchProvider mode={screenShare.watchMode} manualConnect={connection.manualConnect} deafened={deafened}>
+        {/* Toca o áudio dos outros participantes, inclusive o áudio de telas compartilhadas.
+            Ensurdecer silencia tudo. */}
+        <RoomAudioRenderer muted={deafened} />
+        {/* Aplica o microfone, a saída de som e a câmera escolhidos antes. */}
+        <DeviceSync />
+        {/* Filtro de ruído avançado no microfone. */}
+        <MicNoiseFilter />
+        {/* Para as animações decorativas enquanto você transmite a tela (sobra GPU para o jogo). */}
+        <SharePerfMode />
+        {/* Sons de entrada e saída da chamada. */}
+        <CallSounds />
 
-      {/* O mesmo quadro do lobby (constelações e canais no alto, dock embaixo) em volta da sala. */}
-      <CallFrame
-        session={session}
-        user={user}
-        onSwitch={switchTo}
-        onOpenSettings={openSettings}
-        dock={(actions) => (
-          <ControlBar
-            user={user}
-            deafened={deafened}
-            onDeafenChange={setDeafened}
-            onLeave={onLeave}
-            onOpenSettings={openSettings}
-            onOpenPalette={actions.openPalette}
-            onError={setError}
-            chatChannelId={channelIdOfRoom(session.room)}
-          />
-        )}
-      >
-        {(chat: ChatSlot) =>
-          // Chat de outro canal: ocupa a tela e a chamada segue ativa (o dock continua com microfone e tudo mais).
-          chat.panel && chat.layout === "full" ? (
-            chat.panel
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-3">
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {error && (
-                  <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-400">
-                    {error}
-                  </p>
-                )}
-                <RoomLayout />
+        {/* O mesmo quadro do lobby (constelações e canais no alto, dock embaixo) em volta da sala. */}
+        <CallFrame
+          session={session}
+          user={user}
+          onSwitch={switchTo}
+          onOpenSettings={openSettings}
+          dock={(actions) => (
+            <ControlBar
+              user={user}
+              deafened={deafened}
+              onDeafenChange={setDeafened}
+              onLeave={onLeave}
+              onOpenSettings={openSettings}
+              onOpenPalette={actions.openPalette}
+              onError={setError}
+              chatChannelId={channelIdOfRoom(session.room)}
+            />
+          )}
+        >
+          {(chat: ChatSlot) =>
+            // Chat de outro canal: ocupa a tela e a chamada segue ativa (o dock continua com microfone e tudo mais).
+            chat.panel && chat.layout === "full" ? (
+              chat.panel
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-3">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  {error && (
+                    <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-400">
+                      {error}
+                    </p>
+                  )}
+                  <RoomLayout />
+                </div>
+                {chat.panel}
               </div>
-              {chat.panel}
-            </div>
-          )
-        }
-      </CallFrame>
+            )
+          }
+        </CallFrame>
+      </StreamWatchProvider>
 
       <SettingsDialog
         open={settingsOpen}

@@ -8,14 +8,14 @@ import ScreenShareStage from "./ScreenShareStage";
 export default function RoomLayout() {
   // `onlySubscribed: false` mantém na lista a transmissão que eu parei de assistir (senão o botão "Assistir" sumiria junto).
   const screenTracks = useTracks([Track.Source.ScreenShare], { onlySubscribed: false });
-  const { watching, leave, watch } = useStreamWatch();
+  const { mode, watching, leave, watch } = useStreamWatch();
   const hasScreenShare = screenTracks.length > 0;
   // O palco só ocupa a tela se eu estiver vendo alguma transmissão (a minha própria também conta).
   const stageOpen = screenTracks.some((t) => watching(t.participant));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {hasScreenShare && <ScreenShareStage tracks={screenTracks} watching={watching} onLeave={leave} onWatch={watch} />}
+      {hasScreenShare && <ScreenShareStage tracks={screenTracks} mode={mode} watching={watching} onLeave={leave} onWatch={watch} />}
       <ParticipantGrid compact={stageOpen} />
     </div>
   );
