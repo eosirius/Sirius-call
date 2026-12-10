@@ -1,6 +1,6 @@
 import { isGuestId } from "../auth/sessions.js";
 import { findChannelForMember } from "../groups/groups.js";
-import { getAvatar, getBanner } from "../profile/profile.js";
+import { getAvatar, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import type { GroupRecord } from "../storage/types.js";
 import type { MessageStore, StoredMessage } from "./store.js";
@@ -22,6 +22,7 @@ export interface ChatMessageView {
   authorName: string;
   avatar: string | null;
   banner: string | null;
+  frame: string | null;
   body: string;
   createdAt: number;
 }
@@ -50,6 +51,7 @@ export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageV
     ...message,
     avatar: getAvatar(db, who),
     banner: getBanner(db, who),
+    frame: getFrame(db, who),
   };
 }
 

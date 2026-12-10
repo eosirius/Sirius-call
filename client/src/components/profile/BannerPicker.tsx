@@ -1,5 +1,6 @@
+import { useRef } from "react";
 import type { BannerOverview, BannerState } from "../../lib/api";
-import { bannerInfo, daysLeftText, milestoneProgress, parseBanner } from "../../lib/banners/catalog";
+import { bannerInfo, bannerMilestone, daysLeftText, milestoneProgress, parseBanner } from "../../lib/banners/catalog";
 import Banner from "../Banner";
 import { CheckIcon, LockIcon } from "../icons";
 
@@ -7,6 +8,9 @@ interface BannerPickerProps {
   overview: BannerOverview;
   disabled: boolean;
   onChoose: (id: string | null) => void;
+  /** Foto própria do banner: o app recorta e reduz, depois envia. */
+  onUpload: (file: File) => void;
+  onRemovePhoto: () => void;
 }
 
 function ageText(days: number): string {
@@ -52,14 +56,14 @@ function BannerOption({ item, selected, disabled, onChoose }: { item: BannerStat
           <span className="block truncate text-sm font-medium">{info.name}</span>
           <span className="block truncate text-xs text-gray-400">
             {locked
-              ? `${info.years > 0 ? `${info.years} ${info.years === 1 ? "ano" : "anos"}` : `${info.requiredDays} dias`} · ${daysLeftText(item.daysLeft)}`
+              ? `${bannerMilestone(info)} · ${daysLeftText(item.daysLeft)}`
               : selected
                 ? "Em uso"
                 : info.kind === "preset"
                   ? "Livre"
-                  : info.years > 0
-                    ? `${info.years} ${info.years === 1 ? "ano" : "anos"} · com movimento`
-                    : `${info.requiredDays} dias`}
+                  : info.month > 0
+                    ? `${bannerMilestone(info)} · com movimento`
+                    : bannerMilestone(info)}
           </span>
         </span>
       </button>
@@ -68,7 +72,9 @@ function BannerOption({ item, selected, disabled, onChoose }: { item: BannerStat
 }
 
 /** Escolha do banner do perfil: cenas livres, prêmios por tempo de conta e o próximo marco a desbloquear. */
-export default function BannerPicker({ overview, disabled, onChoose }: BannerPickerProps) {
+export default function BannerPicker({ overview, disabled, onChoose, onUpload, onRemovePhoto }: BannerPickerProps) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const photoId = overview.photoKey ? `u:${overview.photoKey}` : null;
   const presets = overview.items.filter((i) => i.kind === "preset");
   const rewards = overview.items.filter((i) => i.kind === "reward");
   const unlockedCount = rewards.filter((r) => r.unlocked).length;
@@ -108,6 +114,67 @@ export default function BannerPicker({ overview, disabled, onChoose }: BannerPic
         )}
       </div>
 
+      <section aria-labelledby="banner-photo-title" className="space-y-2">
+        <h4 id="banner-photo-title" className="text-xs font-semibold uppercase text-gray-400">
+          Sua foto
+        </h4>
+        <p className="text-xs text-gray-400">
+          Use uma imagem sua como banner. Ela é recortada em faixa e reduzida aqui mesmo, antes de enviar.
+        </p>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onUpload(file);
+            e.target.value = ""; // permite escolher o mesmo arquivo de novo
+          }}
+        />
+        {photoId && (
+          <button
+            type="button"
+            disabled={disabled}
+            aria-pressed={overview.banner === photoId}
+            onClick={() => onChoose(photoId)}
+            className={`block w-full overflow-hidden rounded-lg bg-surface-800 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
+              overview.banner === photoId ? "ring-2 ring-accent" : "hover:ring-2 hover:ring-surface-600"
+            }`}
+          >
+            <span className="relative block">
+              <Banner banner={photoId} className="h-16 w-full" />
+              {overview.banner === photoId && (
+                <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-surface-900">
+                  <CheckIcon className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </span>
+            <span className="block px-2 py-1.5 text-sm font-medium">Sua foto{overview.banner === photoId ? " · em uso" : ""}</span>
+          </button>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => fileInput.current?.click()}
+            className="rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent outline-none disabled:cursor-wait disabled:opacity-60"
+          >
+            {disabled ? "Enviando..." : photoId ? "Trocar foto" : "Enviar foto"}
+          </button>
+          {photoId && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onRemovePhoto}
+              className="rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium text-red-300 transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent outline-none disabled:cursor-wait disabled:opacity-60"
+            >
+              Apagar foto
+            </button>
+          )}
+        </div>
+      </section>
+
       <section aria-labelledby="banner-free-title" className="space-y-2">
         <h4 id="banner-free-title" className="text-xs font-semibold uppercase text-gray-400">
           Cenas do céu (livres)
@@ -124,7 +191,7 @@ export default function BannerPicker({ overview, disabled, onChoose }: BannerPic
           Prêmios por tempo de conta
         </h4>
         <p className="text-xs text-gray-400">
-          De 3 dias a 31 dias, os banners são calmos. De 1 a 7 anos eles ganham movimento, cada vez mais intenso.
+          Com 3 e 7 dias os banners são calmos. A cada mês, de 1 mês até 1 ano, vem um novo, com movimento cada vez mais intenso. A Coleção mostra tudo o que falta.
         </p>
         <ul className="grid grid-cols-2 gap-2">
           {rewards.map((item) => (

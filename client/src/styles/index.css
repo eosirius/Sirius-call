@@ -123,7 +123,7 @@ body::after {
 }
 
 /* ---- Banners de perfil (lib/banners/art.tsx) --------------------------------------------------------
-   Os banners de 1 a 7 anos se mexem, só com opacity e transform (leve para a GPU).
+   Os banners de 1 mês a 1 ano se mexem, só com opacity e transform (leve para a GPU).
    Vale parar tudo de dois jeitos: a opção "Reduzir animações" do Perfil (html[data-banner-motion="off"]) e o
    pedido de menos movimento do sistema. Parado, o desenho continua bonito (é o quadro inicial). */
 .bn-anim {
@@ -245,8 +245,66 @@ body::after {
   }
 }
 
-/* Modo desempenho (components/SharePerfMode.tsx): enquanto você transmite a tela, toda animação decorativa para.
-   `.fx-anim` é a classe das molduras de avatar animadas (próxima etapa). */
+/* ---- Molduras de avatar (lib/frames/art.tsx) ---------------------------------------------------------
+   Só opacity e transform, sempre dentro de um SVG de 100x100 (o centro é 50px 50px). Toda animação de moldura usa
+   `.fx-anim`, que é o que o modo desempenho e as opções de "menos movimento" desligam. */
+.fx-anim {
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.fx-spin {
+  animation-name: fx-spin;
+  animation-timing-function: linear;
+}
+.fx-breathe {
+  animation-name: fx-breathe;
+}
+.fx-twinkle {
+  animation-name: fx-twinkle;
+}
+.fx-ripple {
+  animation-name: fx-ripple;
+  animation-timing-function: ease-out;
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fx-breathe {
+  0%,
+  100% {
+    transform: scale(0.97);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+@keyframes fx-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes fx-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.19);
+    opacity: 0;
+  }
+}
+
+/* Modo desempenho (components/SharePerfMode.tsx): enquanto você transmite a tela, toda animação decorativa para. */
 html[data-perf="sharing"] .bn-anim,
 html[data-perf="sharing"] .fx-anim,
 html[data-perf="sharing"] .animate-star-pulse {
@@ -257,11 +315,13 @@ html[data-perf="sharing"] .animate-star-pulse {
 .bn-paused .bn-anim {
   animation-play-state: paused;
 }
-html[data-banner-motion="off"] .bn-anim {
+html[data-banner-motion="off"] .bn-anim,
+html[data-banner-motion="off"] .fx-anim {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bn-anim {
+  .bn-anim,
+  .fx-anim {
     animation: none !important;
   }
 }

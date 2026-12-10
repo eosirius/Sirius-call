@@ -24,6 +24,8 @@ export interface AuthContextValue {
   setAvatar: (avatar: string | null) => void;
   /** Atualiza o banner mostrado no app (depois de o servidor já ter salvo a troca). */
   setBanner: (banner: string | null) => void;
+  /** Atualiza a moldura mostrada no app (depois de o servidor já ter salvo a troca). */
+  setFrame: (frame: string | null) => void;
   logout: () => Promise<void>;
   /** Tenta falar de novo com o servidor (usado na tela "servidor indisponível"). */
   retry: () => void;

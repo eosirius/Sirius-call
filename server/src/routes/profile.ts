@@ -1,9 +1,19 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { isOrionId, photoAvatar, photoKeyOf, presetAvatar } from "../profile/avatars.js";
-import { getPhotoStore, PHOTO_MAX_BYTES } from "../profile/photoStore.js";
-import { bannerOverview, isBannerId, isBannerUnlocked, ageDays } from "../profile/banners.js";
-import { getBanner, getPublicProfile, setAvatar, setBanner } from "../profile/profile.js";
+import { BANNER_PHOTO_MAX_BYTES, getPhotoStore, PHOTO_MAX_BYTES } from "../profile/photoStore.js";
+import { ageDays, bannerOverview, isBannerId, isBannerUnlocked, isPhotoBanner, bannerPhotoId } from "../profile/banners.js";
+import { frameOverview, isFrameId, isFrameUnlocked } from "../profile/frames.js";
+import {
+  getBanner,
+  getBannerPhotoKey,
+  getFrame,
+  getPublicProfile,
+  setAvatar,
+  setBanner,
+  setBannerPhoto,
+  setFrame,
+} from "../profile/profile.js";
 import { requireAccount } from "../middleware/requireSession.js";
 import { updateLiveProfile } from "../services/livekit.js";
 import { getDb } from "../storage/database.js";
@@ -48,19 +58,24 @@ profileRouter.delete("/avatar", async (req, res, next) => {
   }
 });
 
-const readImage = express.raw({ type: ["image/jpeg", "image/webp"], limit: PHOTO_MAX_BYTES });
+const readAvatarImage = express.raw({ type: ["image/jpeg", "image/webp"], limit: PHOTO_MAX_BYTES });
+const readBannerImage = express.raw({ type: ["image/jpeg", "image/webp"], limit: BANNER_PHOTO_MAX_BYTES });
 
 /** Lê o corpo como bytes; se for grande demais ou de outro tipo, responde com uma mensagem clara. */
-function imageBody(req: Request, res: Response, next: NextFunction): void {
-  readImage(req, res, (err?: unknown) => {
-    if (err) {
-      const tooLarge = (err as { status?: number }).status === 413;
-      res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? "Foto grande demais." : "Não foi possível ler a foto." });
-      return;
-    }
-    next();
-  });
+function imageBodyWith(reader: typeof readAvatarImage) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    reader(req, res, (err?: unknown) => {
+      if (err) {
+        const tooLarge = (err as { status?: number }).status === 413;
+        res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? "Foto grande demais." : "Não foi possível ler a foto." });
+        return;
+      }
+      next();
+    });
+  };
 }
+const imageBody = imageBodyWith(readAvatarImage);
+const bannerImageBody = imageBodyWith(readBannerImage);
 
 // PUT /api/profile/photo  (corpo = a imagem em JPEG ou WebP, já reduzida pelo app) -> só contas
 profileRouter.put("/photo", requireAccount, imageBody, async (req, res, next) => {
@@ -74,7 +89,7 @@ profileRouter.put("/photo", requireAccount, imageBody, async (req, res, next) =>
       return;
     }
 
-    const key = await getPhotoStore().save(req.body);
+    const key = await getPhotoStore().save(req.body, "avatar");
     if (!key) {
       res.status(400).json({ error: "Arquivo inválido. Envie uma imagem JPEG ou WebP de até 64 KB." });
       return;
@@ -85,19 +100,46 @@ profileRouter.put("/photo", requireAccount, imageBody, async (req, res, next) =>
   }
 });
 
+/** Quem chama já passou por requireAccount; devolve a conta ou responde 404. */
+function accountOf(req: Request, res: Response) {
+  const user = getDb().get().users.find((u) => u.id === req.auth!.subjectId);
+  if (!user) res.status(404).json({ error: "Conta não encontrada." });
+  return user ?? null;
+}
+
 // GET /api/profile/banners  -> banners (presets e prêmios), o que já abriu e o próximo marco. Só contas.
 profileRouter.get("/banners", requireAccount, (req, res) => {
   const auth = req.auth!;
-  const user = getDb().get().users.find((u) => u.id === auth.subjectId);
-  if (!user) {
-    res.status(404).json({ error: "Conta não encontrada." });
-    return;
-  }
+  const user = accountOf(req, res);
+  if (!user) return;
   const now = Date.now();
-  res.json(bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now));
+  res.json(bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now, getBannerPhotoKey(getDb(), auth.subjectId)));
 });
 
-// PUT /api/profile/banner  { banner: "d7" | null }  -> escolhe o banner (só se já estiver desbloqueado). Só contas.
+// GET /api/profile/frames  -> molduras, o que já abriu e a próxima. Só contas.
+profileRouter.get("/frames", requireAccount, (req, res) => {
+  const auth = req.auth!;
+  const user = accountOf(req, res);
+  if (!user) return;
+  const now = Date.now();
+  res.json(frameOverview(getFrame(getDb(), auth, now), user.createdAt, now));
+});
+
+// GET /api/profile/collection  -> tudo da aba Coleção de uma vez: banners e molduras. Só contas.
+profileRouter.get("/collection", requireAccount, (req, res) => {
+  const auth = req.auth!;
+  const user = accountOf(req, res);
+  if (!user) return;
+  const now = Date.now();
+  res.json({
+    createdAt: user.createdAt,
+    ageDays: ageDays(user.createdAt, now),
+    banners: bannerOverview(getBanner(getDb(), auth, now), user.createdAt, now, getBannerPhotoKey(getDb(), auth.subjectId)),
+    frames: frameOverview(getFrame(getDb(), auth, now), user.createdAt, now),
+  });
+});
+
+// PUT /api/profile/banner  { banner: "d7" | "m3" | "u:<chave>" | null }  -> escolhe o banner (só se já estiver desbloqueado). Só contas.
 profileRouter.put("/banner", requireAccount, async (req, res, next) => {
   try {
     const auth = req.auth!;
@@ -106,18 +148,83 @@ profileRouter.put("/banner", requireAccount, async (req, res, next) => {
       res.status(400).json({ error: "Banner inválido." });
       return;
     }
-    const user = getDb().get().users.find((u) => u.id === auth.subjectId);
-    if (!user) {
-      res.status(404).json({ error: "Conta não encontrada." });
-      return;
-    }
-    if (banner !== null && !isBannerUnlocked(banner, ageDays(user.createdAt, Date.now()))) {
-      res.status(403).json({ error: "Este banner ainda não foi desbloqueado." });
-      return;
+    const user = accountOf(req, res);
+    if (!user) return;
+    if (banner !== null) {
+      // A foto só vale se for a da própria conta: ninguém usa a foto de outra pessoa.
+      const allowed = isPhotoBanner(banner)
+        ? !!user.bannerPhoto && banner === bannerPhotoId(user.bannerPhoto)
+        : isBannerUnlocked(banner, ageDays(user.createdAt, Date.now()));
+      if (!allowed) {
+        res.status(403).json({ error: "Este banner ainda não foi desbloqueado." });
+        return;
+      }
     }
     await setBanner(getDb(), auth.subjectId, banner);
     await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
     res.json({ banner });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/profile/banner-photo  (corpo = imagem JPEG/WebP já recortada em 3,2:1 e reduzida pelo app) -> guarda e já usa. Só contas.
+profileRouter.put("/banner-photo", requireAccount, bannerImageBody, async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    if (!photoLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Muitas trocas de foto. Tente de novo mais tarde." });
+      return;
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      res.status(415).json({ error: "Envie a foto em JPEG ou WebP." });
+      return;
+    }
+    const key = await getPhotoStore().save(req.body, "banner");
+    if (!key) {
+      res.status(400).json({ error: "Arquivo inválido. Envie uma imagem JPEG ou WebP de até 160 KB." });
+      return;
+    }
+    const previous = await setBannerPhoto(getDb(), auth.subjectId, key);
+    if (previous && previous !== key) await getPhotoStore().remove(previous);
+    await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
+    res.json({ banner: bannerPhotoId(key), photoKey: key });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/profile/banner-photo  -> apaga a foto do banner (se estava em uso, fica sem banner). Só contas.
+profileRouter.delete("/banner-photo", requireAccount, async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const previous = await setBannerPhoto(getDb(), auth.subjectId, null);
+    if (previous) await getPhotoStore().remove(previous);
+    await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
+    res.json({ banner: getBanner(getDb(), auth) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/profile/frame  { frame: "fm3" | null }  -> escolhe a moldura (só se já estiver desbloqueada). Só contas.
+profileRouter.put("/frame", requireAccount, async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const frame: unknown = req.body?.frame;
+    if (frame !== null && !isFrameId(frame)) {
+      res.status(400).json({ error: "Moldura inválida." });
+      return;
+    }
+    const user = accountOf(req, res);
+    if (!user) return;
+    if (frame !== null && !isFrameUnlocked(frame, ageDays(user.createdAt, Date.now()))) {
+      res.status(403).json({ error: "Esta moldura ainda não foi desbloqueada." });
+      return;
+    }
+    await setFrame(getDb(), auth.subjectId, frame);
+    await updateLiveProfile(auth.subjectId, getPublicProfile(getDb(), auth));
+    res.json({ frame });
   } catch (err) {
     next(err);
   }

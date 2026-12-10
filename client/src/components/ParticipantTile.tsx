@@ -9,6 +9,7 @@ import { Track } from "livekit-client";
 import { useMemo } from "react";
 import { useMetadataRevision } from "../hooks/useMetadataRevision";
 import { avatarFromMetadata } from "../lib/avatars/descriptor";
+import { frameFromMetadata } from "../lib/frames/catalog";
 import Avatar from "./Avatar";
 import { MicOffIcon } from "./icons";
 import ParticipantElapsed from "./ParticipantElapsed";
@@ -29,6 +30,7 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
   // O avatar vem do servidor (metadata do participante) e muda ao vivo quando a pessoa o troca.
   useMetadataRevision();
   const avatar = avatarFromMetadata(participant.metadata);
+  const frame = frameFromMetadata(participant.metadata);
 
   return (
     <div
@@ -45,7 +47,7 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center">
-          <Avatar avatar={avatar} name={name} className="h-20 w-20 text-3xl sm:h-24 sm:w-24" />
+          <Avatar avatar={avatar} name={name} frame={frame} animateFrame className="h-20 w-20 text-3xl sm:h-24 sm:w-24" />
         </div>
       )}
 

@@ -6,6 +6,7 @@ import { useMetadataRevision } from "../../hooks/useMetadataRevision";
 import { useToast } from "../../hooks/useToast";
 import { avatarFromMetadata } from "../../lib/avatars/descriptor";
 import { bannerFromMetadata } from "../../lib/banners/catalog";
+import { frameFromMetadata } from "../../lib/frames/catalog";
 import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChat } from "../../hooks/useChat";
@@ -50,6 +51,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
     name: (p.name || p.identity) + (p.isLocal ? " (você)" : ""),
     avatar: avatarFromMetadata(p.metadata),
     banner: bannerFromMetadata(p.metadata),
+    frame: frameFromMetadata(p.metadata),
   }));
   const withLive = (group: Group): Group => ({
     ...group,

@@ -1,10 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isPhotoKey } from "./avatars.js";
+import { isPhotoKey } from "./photoKey.js";
 
-/** A foto já chega reduzida (cerca de 160 px). Este teto só barra quem tentar mandar outra coisa. */
+/** O avatar já chega reduzido (cerca de 160 px). Este teto só barra quem tentar mandar outra coisa. */
 export const PHOTO_MAX_BYTES = 64 * 1024;
+/** O banner é uma faixa larga (reduzida a ~640 px de largura): um teto maior, mas ainda pequeno. */
+export const BANNER_PHOTO_MAX_BYTES = 160 * 1024;
+
+export type PhotoKind = "avatar" | "banner";
+
+export function photoMaxBytes(kind: PhotoKind): number {
+  return kind === "banner" ? BANNER_PHOTO_MAX_BYTES : PHOTO_MAX_BYTES;
+}
 
 export type PhotoType = "image/jpeg" | "image/webp";
 
@@ -22,8 +30,8 @@ export function detectPhotoType(data: Buffer): PhotoType | null {
 }
 
 export interface PhotoStore {
-  /** Guarda a foto e devolve a chave (nome do arquivo). Devolve null se o arquivo não é uma imagem aceita. */
-  save(data: Buffer): Promise<string | null>;
+  /** Guarda a foto e devolve a chave (nome do arquivo). Devolve null se o arquivo não é uma imagem aceita (o limite de tamanho depende do tipo). */
+  save(data: Buffer, kind?: PhotoKind): Promise<string | null>;
   read(key: string): Promise<{ data: Buffer; type: PhotoType } | null>;
   remove(key: string): Promise<void>;
   /** Apaga fotos que nenhuma conta usa mais (sobras de falhas). Ignora arquivos recentes, que podem estar sendo gravados. */
@@ -38,8 +46,8 @@ export async function openPhotoStore(dataDir: string): Promise<PhotoStore> {
   const fileOf = (key: string) => path.join(dir, `${key}.img`);
 
   return {
-    async save(data) {
-      if (data.length === 0 || data.length > PHOTO_MAX_BYTES || !detectPhotoType(data)) return null;
+    async save(data, kind = "avatar") {
+      if (data.length === 0 || data.length > photoMaxBytes(kind) || !detectPhotoType(data)) return null;
       const key = randomBytes(12).toString("hex");
       // Grava num arquivo temporário e renomeia: nunca fica uma foto pela metade.
       const temp = `${fileOf(key)}.tmp`;

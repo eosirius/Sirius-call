@@ -2,9 +2,9 @@ import type { ComponentType, CSSProperties, ReactNode } from "react";
 import type { BannerId } from "./catalog";
 
 // A arte dos banners: SVG puro de 320x100, sem imagens.
-// - Presets e prêmios de dias (3, 7, 31): estáticos.
-// - Prêmios de 1 a 7 anos: movimento leve só com opacity/transform (CSS em styles/index.css, classes bn-*).
-//   A intensidade cresce a cada ano: mais elementos animados, vibração (bn-shake) maior e mais rápida.
+// - Presets e prêmios de 3 e 7 dias: estáticos.
+// - Prêmios de 1 mês a 1 ano (m1 a m12): movimento leve só com opacity/transform (CSS em styles/index.css, classes bn-*).
+//   A intensidade cresce a cada marco (`tier` 1 a 12): mais elementos animados, vibração (bn-shake) maior e mais rápida.
 // Cada desenho recebe `u`, um prefixo único para os ids de gradiente (o mesmo banner pode aparecer duas vezes na tela).
 
 export const BANNER_W = 320;
@@ -12,6 +12,11 @@ export const BANNER_H = 100;
 
 interface ArtProps {
   u: string;
+}
+
+/** As cenas animadas recebem também o marco (1 a 12) em que são usadas. */
+interface SceneProps extends ArtProps {
+  tier: number;
 }
 
 // ---- Ferramentas ---------------------------------------------------------------------------------
@@ -109,11 +114,25 @@ function Glow({ u, id, color, opacity = 1 }: { u: string; id: string; color: str
   );
 }
 
-const TIER_COLORS = ["", "#94a3b8", "#7dd3fc", "#5eead4", "#c4b5fd", "#f0abfc", "#fdba74", "#fde047"];
+const TIER_COLORS = [
+  "",
+  "#94a3b8",
+  "#7dd3fc",
+  "#5eead4",
+  "#86efac",
+  "#c4b5fd",
+  "#e879f9",
+  "#f0abfc",
+  "#fdba74",
+  "#fb923c",
+  "#fcd34d",
+  "#fde047",
+  "#fff3b0",
+];
 
-/** Moldura e "estrelinhas de aniversário": uma por ano, mais vivas a cada marco. É o toque pessoal dos banners de anos. */
-function YearsBadge({ years }: { years: number }) {
-  const color = TIER_COLORS[years];
+/** Moldura e "estrelinhas de marco": uma por mês (12 = 1 ano), mais vivas a cada marco. É o toque pessoal dos banners de meses. */
+function TierBadge({ tier }: { tier: number }) {
+  const color = TIER_COLORS[tier];
   return (
     <g>
       <rect
@@ -123,25 +142,25 @@ function YearsBadge({ years }: { years: number }) {
         height={BANNER_H - 1.5}
         fill="none"
         stroke={color}
-        strokeOpacity={0.25 + years * 0.07}
-        strokeWidth={0.8 + years * 0.12}
+        strokeOpacity={Math.min(0.9, 0.25 + tier * 0.05)}
+        strokeWidth={0.8 + tier * 0.08}
       />
-      {years >= 7 && (
+      {tier >= 9 && (
         <rect x="4" y="4" width={BANNER_W - 8} height={BANNER_H - 8} fill="none" stroke={color} strokeOpacity="0.4" strokeWidth="0.6" />
       )}
       <g fill={color}>
-        {Array.from({ length: years }, (_, i) => (
-          <path key={i} d={sparkPath(BANNER_W - 12 - i * 10, BANNER_H - 11, 4.2, 0.22)} opacity={0.75 + (i === years - 1 ? 0.25 : 0)} />
+        {Array.from({ length: tier }, (_, i) => (
+          <path key={i} d={sparkPath(BANNER_W - 12 - i * 10, BANNER_H - 11, 4.2, 0.22)} opacity={0.75 + (i === tier - 1 ? 0.25 : 0)} />
         ))}
       </g>
     </g>
   );
 }
 
-/** Vibração leve: amplitude (unidades do desenho) e duração do ciclo. Cresce de 1 para 7 anos. */
+/** Vibração leve: amplitude (unidades do desenho) e duração do ciclo. Cresce do marco 1 ao 12. */
 function shake(level: number): CSSProperties {
-  const amp = [0, 0.22, 0.35, 0.55, 0.8, 1.1, 1.5, 2.0][level];
-  const dur = [0, 2.6, 2.0, 1.5, 1.1, 0.8, 0.6, 0.45][level];
+  const amp = 0.05 + level * 0.18;
+  const dur = Math.max(0.45, 2.8 - level * 0.2);
   return { "--amp": amp, animationDuration: `${dur}s` } as CSSProperties;
 }
 
@@ -415,38 +434,12 @@ function Day7({ u }: ArtProps) {
   );
 }
 
-function Day31({ u }: ArtProps) {
-  return (
-    <>
-      <Sky u={u} from="#06161f" to="#0f3d4a" angle={70} />
-      <defs>
-        <Glow u={u} id="halo" color="#e0f2fe" opacity={0.55} />
-        <radialGradient id={`${u}-disc`} cx="0.4" cy="0.4">
-          <stop offset="0" stopColor="#fffdf2" />
-          <stop offset="1" stopColor="#d4dcc6" />
-        </radialGradient>
-      </defs>
-      <Stars seed={97} count={48} />
-      <circle cx="226" cy="50" r="70" fill={`url(#${u}-halo)`} />
-      <circle cx="226" cy="50" r="34" fill={`url(#${u}-disc)`} />
-      <g fill="#a8b39a" opacity="0.5">
-        <circle cx="214" cy="40" r="7" />
-        <circle cx="238" cy="58" r="9" />
-        <circle cx="222" cy="66" r="4" />
-        <circle cx="244" cy="36" r="3.5" />
-      </g>
-    </>
-  );
-}
-
-// ---- Prêmios de 1 a 7 anos (com movimento) -------------------------------------------------------
-
-function Year1({ u }: ArtProps) {
+function PlanetScene({ u, tier }: SceneProps) {
   return (
     <>
       <Sky u={u} from="#050b22" to="#10245a" />
       <Stars seed={101} count={60} twinkle={10} />
-      <Shake level={1}>
+      <Shake level={tier}>
         <circle cx="220" cy="50" r="34" fill="none" stroke="#7dd3fc" strokeOpacity="0.35" strokeWidth="1" />
         <circle cx="220" cy="50" r="13" fill="#2563eb" />
         <circle cx="216" cy="46" r="13" fill="#0b1b4a" opacity="0.35" />
@@ -454,12 +447,12 @@ function Year1({ u }: ArtProps) {
           <circle cx="254" cy="50" r="2.6" fill="#e0f7ff" />
         </g>
       </Shake>
-      <YearsBadge years={1} />
+      <TierBadge tier={tier} />
     </>
   );
 }
 
-function Year2({ u }: ArtProps) {
+function CometScene({ u, tier }: SceneProps) {
   return (
     <>
       <Sky u={u} from="#050816" to="#171a52" angle={140} />
@@ -472,7 +465,7 @@ function Year2({ u }: ArtProps) {
       </defs>
       <Stars seed={103} count={64} twinkle={14} />
       <g className="bn-anim bn-comet" style={{ animationDuration: "9s", animationDelay: "-4.5s" }}>
-        <Shake level={2}>
+        <Shake level={tier}>
           <g transform="rotate(-10 120 50)">
             <path d="M120 50 L-70 40 L-70 60 Z" fill={`url(#${u}-tail)`} />
             <circle cx="120" cy="50" r="15" fill={`url(#${u}-head)`} />
@@ -480,12 +473,12 @@ function Year2({ u }: ArtProps) {
           </g>
         </Shake>
       </g>
-      <YearsBadge years={2} />
+      <TierBadge tier={tier} />
     </>
   );
 }
 
-function Year3({ u }: ArtProps) {
+function AuroraScene({ u, tier }: SceneProps) {
   return (
     <>
       <Sky u={u} from="#030b16" to="#0a2a3a" />
@@ -508,15 +501,15 @@ function Year3({ u }: ArtProps) {
       <g className="bn-anim bn-wave" style={{ animationDuration: "8.5s", animationDelay: "-3s" }}>
         <path d="M-10 78 C50 40 90 80 150 52 S240 76 300 40 L340 56 L340 90 L-10 90Z" fill={`url(#${u}-a2)`} opacity="0.85" />
       </g>
-      <Shake level={3}>
+      <Shake level={tier}>
         <path d="M0 100 L0 84 L34 62 L58 80 L96 52 L130 82 L170 66 L212 88 L256 58 L290 80 L320 66 L320 100Z" fill="#04101a" />
       </Shake>
-      <YearsBadge years={3} />
+      <TierBadge tier={tier} />
     </>
   );
 }
 
-function Year4({ u }: ArtProps) {
+function NebulaScene({ u, tier }: SceneProps) {
   return (
     <>
       <Sky u={u} from="#0b0620" to="#1c0f45" angle={30} />
@@ -535,7 +528,7 @@ function Year4({ u }: ArtProps) {
         <ellipse cx="270" cy="66" rx="74" ry="40" fill={`url(#${u}-n3)`} />
       </g>
       <Stars seed={109} count={60} twinkle={16} />
-      <Shake level={4}>
+      <Shake level={tier}>
         <g className="bn-anim bn-orbit" style={{ ...spin(18), transformOrigin: "160px 50px" }}>
           <circle cx="160" cy="50" r="30" fill="none" stroke="#f5d0fe" strokeOpacity="0.7" strokeWidth="1.4" strokeDasharray="3 7" />
         </g>
@@ -544,12 +537,12 @@ function Year4({ u }: ArtProps) {
         </g>
         <circle cx="160" cy="50" r="5" fill="#fff" />
       </Shake>
-      <YearsBadge years={4} />
+      <TierBadge tier={tier} />
     </>
   );
 }
 
-function Year5({ u }: ArtProps) {
+function PulsarScene({ u, tier }: SceneProps) {
   return (
     <>
       <Sky u={u} from="#08051c" to="#220a3d" />
@@ -575,19 +568,19 @@ function Year5({ u }: ArtProps) {
           style={{ animationDuration: "3s", animationDelay: `-${i}s`, transformOrigin: "170px 50px" }}
         />
       ))}
-      <Shake level={5}>
+      <Shake level={tier}>
         <circle cx="170" cy="50" r="30" fill={`url(#${u}-core)`} />
         <g className="bn-anim bn-orbit" style={{ ...spin(2.4), transformOrigin: "170px 50px" }}>
           <rect x="30" y="48.4" width="280" height="3.2" fill={`url(#${u}-beam)`} transform="rotate(-24 170 50)" />
         </g>
         <circle cx="170" cy="50" r="5" fill="#fff" />
       </Shake>
-      <YearsBadge years={5} />
+      <TierBadge tier={tier} />
     </>
   );
 }
 
-function Year6({ u }: ArtProps) {
+function BlackHoleScene({ u, tier }: SceneProps) {
   return (
     <>
       <Sky u={u} from="#030308" to="#160a12" />
@@ -603,7 +596,7 @@ function Year6({ u }: ArtProps) {
       </defs>
       <Stars seed={127} count={66} twinkle={16} fast />
       <circle cx="160" cy="50" r="62" fill={`url(#${u}-lens)`} />
-      <Shake level={6}>
+      <Shake level={tier}>
         <g className="bn-anim bn-breathe" style={{ animationDuration: "3.2s", transformOrigin: "160px 50px" }}>
           <ellipse cx="160" cy="50" rx="108" ry="15" fill={`url(#${u}-disk)`} opacity="0.95" />
           <ellipse cx="160" cy="50" rx="78" ry="9" fill="none" stroke="#fde68a" strokeOpacity="0.7" strokeWidth="1" />
@@ -616,12 +609,12 @@ function Year6({ u }: ArtProps) {
         <ellipse cx="160" cy="28" rx="56" ry="5" fill="none" stroke="#fdba74" strokeOpacity="0.6" strokeWidth="1.2" />
         <ellipse cx="160" cy="72" rx="56" ry="5" fill="none" stroke="#fdba74" strokeOpacity="0.5" strokeWidth="1.2" />
       </Shake>
-      <YearsBadge years={6} />
+      <TierBadge tier={tier} />
     </>
   );
 }
 
-function Year7({ u }: ArtProps) {
+function SupernovaScene({ u, tier }: SceneProps) {
   const rand = rng(131);
   const sparks = Array.from({ length: 16 }, () => ({
     x: 20 + rand() * 280,
@@ -662,7 +655,7 @@ function Year7({ u }: ArtProps) {
           style={{ animationDuration: "2.2s", animationDelay: `-${i * 1.1}s`, transformOrigin: "160px 50px" }}
         />
       ))}
-      <Shake level={7}>
+      <Shake level={tier}>
         <g className="bn-anim bn-orbit" style={{ ...spin(9), transformOrigin: "160px 50px" }}>
           {Array.from({ length: 6 }, (_, i) => (
             <rect key={i} x="30" y="48.6" width="260" height="2.8" fill={`url(#${u}-ray)`} transform={`rotate(${i * 30} 160 50)`} />
@@ -684,12 +677,240 @@ function Year7({ u }: ArtProps) {
       <g transform="skewX(-18)">
         <rect x="-120" y="0" width="120" height="100" fill={`url(#${u}-sheen)`} className="bn-anim bn-sheen" style={{ animationDuration: "4.5s" }} />
       </g>
-      <YearsBadge years={7} />
+      <TierBadge tier={tier} />
+    </>
+  );
+}
+
+// ---- Cenas novas dos meses 5, 7, 9, 10 e 11 --------------------------------------------------------
+
+/** Pontos de uma espiral (um braço da galáxia), em volta de (cx, cy). */
+function spiralPath(cx: number, cy: number, turns: number, rMax: number, start: number): string {
+  const steps = 40;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const r = 4 + t * rMax;
+    const a = start + t * turns * Math.PI * 2;
+    pts.push(`${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)}`);
+  }
+  return `M${pts.join("L")}`;
+}
+
+function GalaxyScene({ u, tier }: SceneProps) {
+  const rand = rng(211);
+  const dust = Array.from({ length: 46 }, () => {
+    const t = rand();
+    const arm = rand() < 0.5 ? 0 : Math.PI;
+    const a = arm + t * 1.35 * Math.PI * 2 + (rand() - 0.5) * 0.5;
+    const r = 4 + t * 62 + (rand() - 0.5) * 6;
+    return { x: 160 + Math.cos(a) * r, y: 50 + Math.sin(a) * r, r: 0.5 + rand() * 1.1, o: 0.4 + rand() * 0.6 };
+  });
+  return (
+    <>
+      <Sky u={u} from="#06061a" to="#150a33" angle={60} />
+      <defs>
+        <Glow u={u} id="core" color="#fde68a" opacity={0.95} />
+        <Glow u={u} id="halo" color="#8b5cf6" opacity={0.5} />
+      </defs>
+      <Stars seed={213} count={50} twinkle={12} />
+      <circle cx="160" cy="50" r="74" fill={`url(#${u}-halo)`} />
+      <Shake level={tier}>
+        <g className="bn-anim bn-orbit" style={{ ...spin(60), transformOrigin: "160px 50px" }}>
+          {[0, Math.PI].map((start) => (
+            <g key={start} fill="none" strokeLinecap="round">
+              <path d={spiralPath(160, 50, 1.35, 66, start)} stroke="#a78bfa" strokeOpacity="0.16" strokeWidth="9" />
+              <path d={spiralPath(160, 50, 1.35, 66, start)} stroke="#c4b5fd" strokeOpacity="0.32" strokeWidth="4" />
+              <path d={spiralPath(160, 50, 1.35, 66, start)} stroke="#f5f3ff" strokeOpacity="0.55" strokeWidth="1.2" />
+            </g>
+          ))}
+          <g fill="#fff">
+            {dust.map((d, i) => (
+              <circle key={i} cx={d.x.toFixed(1)} cy={d.y.toFixed(1)} r={d.r.toFixed(2)} opacity={d.o} />
+            ))}
+          </g>
+        </g>
+        <circle cx="160" cy="50" r="22" fill={`url(#${u}-core)`} className="bn-anim bn-breathe" style={{ animationDuration: "4s", transformOrigin: "160px 50px" }} />
+        <circle cx="160" cy="50" r="4.5" fill="#fffbe6" />
+      </Shake>
+      <TierBadge tier={tier} />
+    </>
+  );
+}
+
+function MeteorsScene({ u, tier }: SceneProps) {
+  const rand = rng(223);
+  const meteors = Array.from({ length: 9 }, (_, i) => ({
+    y: 8 + rand() * 62,
+    len: 40 + rand() * 50,
+    dur: 2.6 + rand() * 3.4,
+    delay: rand() * 6,
+    w: 1.2 + rand() * 1.6,
+    key: i,
+  }));
+  return (
+    <>
+      <Sky u={u} from="#02040f" to="#0e1b3d" />
+      <defs>
+        <linearGradient id={`${u}-streak`} x1="1" y1="0" x2="0" y2="0">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="1" />
+          <stop offset="1" stopColor="#67e8f9" stopOpacity="0" />
+        </linearGradient>
+        <Glow u={u} id="moon" color="#e0f2fe" opacity={0.55} />
+      </defs>
+      <Stars seed={227} count={64} twinkle={16} y1={80} />
+      <circle cx="262" cy="28" r="34" fill={`url(#${u}-moon)`} />
+      <circle cx="262" cy="28" r="9" fill="#e8f1ff" />
+      <circle cx="259" cy="25" r="9" fill="#0e1b3d" opacity="0.18" />
+      {meteors.map((m) => (
+        <g key={m.key} className="bn-anim bn-comet" style={{ animationDuration: `${m.dur.toFixed(2)}s`, animationDelay: `-${m.delay.toFixed(2)}s` }}>
+          <g transform={`rotate(14 0 ${m.y.toFixed(1)})`}>
+            <path d={`M0 ${m.y.toFixed(1)} L${-m.len.toFixed(0)} ${(m.y - m.w).toFixed(1)} L${-m.len.toFixed(0)} ${(m.y + m.w).toFixed(1)} Z`} fill={`url(#${u}-streak)`} />
+          </g>
+        </g>
+      ))}
+      <Shake level={tier}>
+        <path d="M0 100 L0 82 L22 70 L30 78 L52 58 L66 76 L90 64 L118 84 L150 72 L176 86 L206 66 L232 82 L262 70 L290 84 L320 72 L320 100Z" fill="#030712" />
+      </Shake>
+      <TierBadge tier={tier} />
+    </>
+  );
+}
+
+function EclipseScene({ u, tier }: SceneProps) {
+  return (
+    <>
+      <Sky u={u} from="#05030a" to="#1b0d12" />
+      <defs>
+        <Glow u={u} id="corona" color="#fdba74" opacity={0.85} />
+        <Glow u={u} id="outer" color="#f97316" opacity={0.4} />
+        <linearGradient id={`${u}-ray`} x1="0" y1="0.5" x2="1" y2="0.5">
+          <stop offset="0" stopColor="#fde68a" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fff7ed" stopOpacity="0.8" />
+          <stop offset="1" stopColor="#fde68a" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <Stars seed={229} count={40} twinkle={10} color="#ffe9d0" />
+      <ellipse cx="160" cy="50" rx="150" ry="64" fill={`url(#${u}-outer)`} />
+      <Shake level={tier}>
+        <g className="bn-anim bn-orbit" style={{ ...spin(80), transformOrigin: "160px 50px" }}>
+          {Array.from({ length: 14 }, (_, i) => (
+            <rect key={i} x="62" y="49.2" width="196" height="1.8" fill={`url(#${u}-ray)`} transform={`rotate(${i * (180 / 14)} 160 50)`} />
+          ))}
+        </g>
+        <circle cx="160" cy="50" r="40" fill={`url(#${u}-corona)`} className="bn-anim bn-breathe" style={{ animationDuration: "5s", transformOrigin: "160px 50px" }} />
+        <circle cx="160" cy="50" r="23" fill="#000" />
+        <circle cx="160" cy="50" r="23" fill="none" stroke="#fff3d6" strokeWidth="1.2" strokeOpacity="0.85" />
+        <path
+          d={sparkPath(178.5, 36.5, 7, 0.2)}
+          fill="#fffbe6"
+          className="bn-anim bn-twinkle"
+          style={{ animationDuration: "2.4s", transformOrigin: "178.5px 36.5px" }}
+        />
+      </Shake>
+      <TierBadge tier={tier} />
+    </>
+  );
+}
+
+function PortalScene({ u, tier }: SceneProps) {
+  return (
+    <>
+      <Sky u={u} from="#020617" to="#0b1030" />
+      <defs>
+        <Glow u={u} id="mid" color="#22d3ee" opacity={0.7} />
+        <Glow u={u} id="edge" color="#d946ef" opacity={0.5} />
+        <linearGradient id={`${u}-ray`} x1="0" y1="0.5" x2="1" y2="0.5">
+          <stop offset="0" stopColor="#67e8f9" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#f0abfc" stopOpacity="0.85" />
+          <stop offset="1" stopColor="#67e8f9" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <Stars seed={233} count={46} twinkle={14} fast />
+      <ellipse cx="160" cy="50" rx="150" ry="62" fill={`url(#${u}-edge)`} />
+      <Shake level={tier}>
+        <g className="bn-anim bn-orbit" style={{ ...spin(14), transformOrigin: "160px 50px" }}>
+          {Array.from({ length: 12 }, (_, i) => (
+            <rect key={i} x="40" y="49.2" width="240" height="1.6" fill={`url(#${u}-ray)`} transform={`rotate(${i * 15} 160 50)`} />
+          ))}
+        </g>
+        {[44, 34, 24].map((r, i) => (
+          <g key={r} className="bn-anim bn-orbit" style={{ ...spin(9 + i * 3, i % 2 === 0), transformOrigin: "160px 50px" }}>
+            <circle cx="160" cy="50" r={r} fill="none" stroke={i === 1 ? "#f0abfc" : "#67e8f9"} strokeOpacity="0.85" strokeWidth={2.2 - i * 0.4} strokeDasharray={`${10 + i * 6} ${8 + i * 4}`} />
+          </g>
+        ))}
+        <circle cx="160" cy="50" r="18" fill={`url(#${u}-mid)`} className="bn-anim bn-breathe" style={{ animationDuration: "2.6s", transformOrigin: "160px 50px" }} />
+        <circle cx="160" cy="50" r="7" fill="#031018" />
+      </Shake>
+      {[0, 1].map((i) => (
+        <circle
+          key={i}
+          cx="160"
+          cy="50"
+          r="12"
+          fill="none"
+          stroke="#a5f3fc"
+          strokeWidth="1.2"
+          className="bn-anim bn-ring"
+          style={{ animationDuration: "3.2s", animationDelay: `-${i * 1.6}s`, transformOrigin: "160px 50px" }}
+        />
+      ))}
+      <TierBadge tier={tier} />
+    </>
+  );
+}
+
+function QuasarScene({ u, tier }: SceneProps) {
+  return (
+    <>
+      <Sky u={u} from="#020412" to="#101a46" angle={20} />
+      <defs>
+        <Glow u={u} id="core" color="#e0f2fe" opacity={1} />
+        <Glow u={u} id="halo" color="#38bdf8" opacity={0.55} />
+        <linearGradient id={`${u}-jet`} x1="0" y1="0.5" x2="1" y2="0.5">
+          <stop offset="0" stopColor="#38bdf8" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#e0f2fe" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`${u}-jetv`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7dd3fc" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#7dd3fc" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#7dd3fc" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`${u}-sheen`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <Stars seed={239} count={52} twinkle={14} fast />
+      <ellipse cx="160" cy="50" rx="150" ry="52" fill={`url(#${u}-halo)`} />
+      <Shake level={tier}>
+        <rect x="-10" y="45" width="340" height="10" fill={`url(#${u}-jet)`} />
+        <rect x="-10" y="38" width="340" height="24" fill={`url(#${u}-jetv)`} opacity="0.45" />
+        <g transform="skewX(-30)">
+          <rect x="-90" y="42" width="90" height="16" fill={`url(#${u}-sheen)`} className="bn-anim bn-sheen" style={{ animationDuration: "3.2s" }} />
+          <rect x="-90" y="42" width="90" height="16" fill={`url(#${u}-sheen)`} className="bn-anim bn-sheen" style={{ animationDuration: "3.2s", animationDelay: "-1.6s" }} />
+        </g>
+        <g className="bn-anim bn-orbit" style={{ ...spin(7), transformOrigin: "160px 50px" }}>
+          <ellipse cx="160" cy="50" rx="46" ry="9" fill="none" stroke="#bae6fd" strokeOpacity="0.8" strokeWidth="1.4" strokeDasharray="12 9" />
+        </g>
+        <circle cx="160" cy="50" r="26" fill={`url(#${u}-core)`} className="bn-anim bn-breathe" style={{ animationDuration: "1.8s", transformOrigin: "160px 50px" }} />
+        <circle cx="160" cy="50" r="6" fill="#fff" />
+      </Shake>
+      <TierBadge tier={tier} />
     </>
   );
 }
 
 // ---- Tabela --------------------------------------------------------------------------------------
+
+/** Liga uma cena animada ao seu marco (1 a 12): cada mês usa a mesma cena, só que com mais vibração e brilho. */
+function scene(Scene: ComponentType<SceneProps>, tier: number): ComponentType<ArtProps> {
+  const Art = ({ u }: ArtProps) => <Scene u={u} tier={tier} />;
+  Art.displayName = `Month${tier}`;
+  return Art;
+}
 
 export const BANNER_ART: Record<BannerId, ComponentType<ArtProps>> = {
   andromeda: Andromeda,
@@ -702,12 +923,16 @@ export const BANNER_ART: Record<BannerId, ComponentType<ArtProps>> = {
   halley: Halley,
   d3: Day3,
   d7: Day7,
-  d31: Day31,
-  y1: Year1,
-  y2: Year2,
-  y3: Year3,
-  y4: Year4,
-  y5: Year5,
-  y6: Year6,
-  y7: Year7,
+  m1: scene(PlanetScene, 1),
+  m2: scene(CometScene, 2),
+  m3: scene(AuroraScene, 3),
+  m4: scene(NebulaScene, 4),
+  m5: scene(GalaxyScene, 5),
+  m6: scene(PulsarScene, 6),
+  m7: scene(MeteorsScene, 7),
+  m8: scene(BlackHoleScene, 8),
+  m9: scene(EclipseScene, 9),
+  m10: scene(PortalScene, 10),
+  m11: scene(QuasarScene, 11),
+  m12: scene(SupernovaScene, 12),
 };

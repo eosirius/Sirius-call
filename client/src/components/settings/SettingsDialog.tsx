@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import AudioVideoTab from "./AudioVideoTab";
+import CollectionTab from "./CollectionTab";
 import ProfileTab from "./ProfileTab";
 import ScreenShareTab from "./ScreenShareTab";
 import type { SettingsTabId } from "./settingsTabs";
 
 const TABS: { id: SettingsTabId; label: string }[] = [
   { id: "profile", label: "Perfil" },
+  { id: "collection", label: "Coleção" },
   { id: "audio-video", label: "Áudio e vídeo" },
   { id: "screen", label: "Compartilhamento de tela" },
 ];
@@ -75,7 +77,15 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
         </div>
 
         <div role="tabpanel" className="flex-1 overflow-y-auto p-4">
-          {tab === "profile" ? <ProfileTab /> : tab === "audio-video" ? <AudioVideoTab /> : <ScreenShareTab />}
+          {tab === "profile" ? (
+            <ProfileTab />
+          ) : tab === "collection" ? (
+            <CollectionTab />
+          ) : tab === "audio-video" ? (
+            <AudioVideoTab />
+          ) : (
+            <ScreenShareTab />
+          )}
         </div>
       </div>
     </div>

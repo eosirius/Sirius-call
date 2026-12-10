@@ -13,6 +13,10 @@ export interface UserRecord {
   avatar?: string | null;
   /** Banner do perfil (id de profile/banners.ts). Só contas têm; sem o campo = sem banner. */
   banner?: string | null;
+  /** Chave da foto própria usada como banner (guardada junto das fotos de avatar). Dá para trocar de banner sem perder a foto. */
+  bannerPhoto?: string | null;
+  /** Moldura do avatar (id de profile/frames.ts). Só contas têm; sem o campo = sem moldura. */
+  frame?: string | null;
 }
 
 export interface SessionRecord {

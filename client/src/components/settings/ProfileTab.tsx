@@ -1,12 +1,12 @@
 import { useRef } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
-import { useBannerOverview } from "../../hooks/useBannerOverview";
+import { useCollection } from "../../hooks/useCollection";
 import { useSettings } from "../../hooks/useSettings";
 import { removeAvatar, setPresetAvatar, uploadAvatarPhoto } from "../../lib/api";
 import { parseAvatar } from "../../lib/avatars/descriptor";
 import { orionInfo } from "../../lib/avatars/orion";
-import { prepareAvatarPhoto } from "../../lib/avatars/resize";
+import { prepareAvatarPhoto, prepareBannerPhoto } from "../../lib/avatars/resize";
 import AvatarPicker from "../profile/AvatarPicker";
 import BannerPicker from "../profile/BannerPicker";
 import ProfileCard from "../profile/ProfileCard";
@@ -21,7 +21,7 @@ export default function ProfileTab() {
   const { loading, error, run } = useAsyncAction();
   const fileInput = useRef<HTMLInputElement>(null);
   const isAccount = state.status === "authenticated" && state.user.kind === "user";
-  const banners = useBannerOverview(isAccount);
+  const collection = useCollection(isAccount);
 
   if (state.status !== "authenticated") return null;
   const { user } = state;
@@ -45,7 +45,18 @@ export default function ProfileTab() {
   }
 
   function chooseBanner(id: string | null) {
-    void run(async () => setBanner(await banners.choose(id)), "Não foi possível trocar o banner.");
+    void run(async () => setBanner(await collection.chooseBanner(id)), "Não foi possível trocar o banner.");
+  }
+
+  function uploadBanner(file: File) {
+    void run(async () => {
+      const photo = await prepareBannerPhoto(file);
+      setBanner(await collection.uploadBanner(photo));
+    }, "Não foi possível enviar a foto do banner.");
+  }
+
+  function removeBannerPhoto() {
+    void run(async () => setBanner(await collection.deleteBannerPhoto()), "Não foi possível apagar a foto do banner.");
   }
 
   const current = parsed?.kind === "preset" ? orionInfo(parsed.id) : null;
@@ -57,6 +68,8 @@ export default function ProfileTab() {
           name={user.displayName}
           avatar={user.avatar}
           banner={user.banner}
+          frame={user.frame}
+          animateFrame
           subtitle={
             parsed?.kind === "photo" ? "Foto de perfil" : current ? `${current.name}: ${current.blurb}` : "Sem avatar: mostramos a inicial do seu nome."
           }
@@ -108,15 +121,21 @@ export default function ProfileTab() {
         </h3>
         {isGuest ? (
           <p className="text-sm text-gray-300">
-            Banners são das contas: eles se desbloqueiam com o tempo (3 dias, 7 dias, 31 dias e de 1 a 7 anos). Crie uma conta para
-            escolher o seu.
+            Banners e molduras são das contas: eles se desbloqueiam com o tempo (3 dias, 7 dias e depois um por mês, até 1 ano). Crie
+            uma conta para escolher o seu.
           </p>
-        ) : banners.overview ? (
-          <BannerPicker overview={banners.overview} disabled={loading} onChoose={chooseBanner} />
-        ) : banners.loadError ? (
+        ) : collection.collection ? (
+          <BannerPicker
+            overview={collection.collection.banners}
+            disabled={loading}
+            onChoose={chooseBanner}
+            onUpload={uploadBanner}
+            onRemovePhoto={removeBannerPhoto}
+          />
+        ) : collection.loadError ? (
           <p role="alert" className="rounded bg-red-500/10 px-3 py-2 text-sm text-red-400">
-            {banners.loadError}{" "}
-            <button type="button" onClick={banners.reload} className="underline">
+            {collection.loadError}{" "}
+            <button type="button" onClick={collection.reload} className="underline">
               Tentar de novo
             </button>
           </p>
@@ -134,7 +153,7 @@ export default function ProfileTab() {
           <span>
             Reduzir animações dos banners
             <span className="block text-xs text-gray-400">
-              Para o movimento dos banners de 1 a 7 anos (o seu e o dos outros) e deixa tudo estático. Fica salvo neste navegador. Se o
+              Para o movimento dos banners e das molduras animadas, de 1 mês a 1 ano (os seus e os dos outros) e deixa tudo estático. Fica salvo neste navegador. Se o
               seu sistema já pede menos movimento, eles ficam parados de qualquer jeito.
             </span>
           </span>

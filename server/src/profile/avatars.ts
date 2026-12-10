@@ -3,13 +3,15 @@
 //   "u:3fa9...(24)"  -> foto enviada pela pessoa (u de "upload"); o número é o nome do arquivo
 // Sem avatar = null (o app mostra a inicial do nome).
 
-import { isBannerId } from "./banners.js";
+import { migrateBannerId } from "./banners.js";
+import { isFrameId } from "./frames.js";
+import { isPhotoKey } from "./photoKey.js";
+
+export { isPhotoKey };
 
 /** Os sete bonecos, um para cada estrela principal da constelação de Órion. */
 export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph"] as const;
 export type OrionId = (typeof ORION_IDS)[number];
-
-const PHOTO_KEY = /^[a-f0-9]{24}$/;
 
 export function isOrionId(value: unknown): value is OrionId {
   return typeof value === "string" && (ORION_IDS as readonly string[]).includes(value);
@@ -21,10 +23,6 @@ export function presetAvatar(id: OrionId): string {
 
 export function photoAvatar(key: string): string {
   return `u:${key}`;
-}
-
-export function isPhotoKey(value: unknown): value is string {
-  return typeof value === "string" && PHOTO_KEY.test(value);
 }
 
 /** Confere se um texto é um avatar válido. Nunca confiamos no que veio de fora, nem do metadata de uma sala. */
@@ -40,25 +38,28 @@ export function photoKeyOf(avatar: string | null | undefined): string | null {
   return avatar && avatar.startsWith("u:") && isPhotoKey(avatar.slice(2)) ? avatar.slice(2) : null;
 }
 
-/** O que o servidor publica no "metadata" de cada participante do LiveKit (um texto livre): avatar e banner. */
+/** O que o servidor publica no "metadata" de cada participante do LiveKit (um texto livre): avatar, banner e moldura. */
 export interface PublicProfile {
   avatar: string | null;
   banner: string | null;
+  frame: string | null;
 }
 
 /** Montamos e lemos como JSON pequeno. Só o servidor escreve isto; ao ler, ainda assim validamos tudo. */
 export function profileToMetadata(profile: PublicProfile): string {
-  return JSON.stringify({ avatar: profile.avatar, banner: profile.banner });
+  return JSON.stringify({ avatar: profile.avatar, banner: profile.banner, frame: profile.frame });
 }
 
 export function profileFromMetadata(metadata: string | undefined | null): PublicProfile {
-  const empty: PublicProfile = { avatar: null, banner: null };
+  const empty: PublicProfile = { avatar: null, banner: null, frame: null };
   if (!metadata) return empty;
   try {
-    const parsed = JSON.parse(metadata) as { avatar?: unknown; banner?: unknown } | null;
+    const parsed = JSON.parse(metadata) as { avatar?: unknown; banner?: unknown; frame?: unknown } | null;
     return {
       avatar: isValidAvatar(parsed?.avatar) ? parsed.avatar : null,
-      banner: isBannerId(parsed?.banner) ? parsed.banner : null,
+      // Quem entrou na sala antes de um deploy ainda pode ter um id de banner antigo no metadata: converte.
+      banner: migrateBannerId(parsed?.banner),
+      frame: isFrameId(parsed?.frame) ? parsed.frame : null,
     };
   } catch {
     return empty;

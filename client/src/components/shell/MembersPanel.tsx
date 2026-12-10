@@ -69,11 +69,11 @@ export default function MembersPanel({ group, onClose }: MembersPanelProps) {
                         onClick={() => setOpenIdentity(openIdentity === p.identity ? null : p.identity)}
                         className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
                       >
-                        <Avatar avatar={p.avatar} name={p.name} className="h-7 w-7 text-xs" />
+                        <Avatar avatar={p.avatar} name={p.name} frame={p.frame} animateFrame className="h-7 w-7 text-xs" />
                         <span className="truncate">{p.name}</span>
                       </button>
                       {openIdentity === p.identity && (
-                        <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} subtitle={`em # ${channel.name}`} className="mt-1" />
+                        <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} subtitle={`em # ${channel.name}`} className="mt-1" />
                       )}
                     </li>
                   ))}

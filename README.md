@@ -56,11 +56,14 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 
 ### Banners e prêmios por tempo de conta
 
-- Em Configurações → **Perfil** há o **banner** do cartão de perfil: 8 cenas do céu livres (Andrômeda, Nebulosa da Carina, Nebulosa de Órion, Sirius, Vega, Plêiades, Via Láctea, Cometa Halley) e **prêmios** que abrem conforme a idade da conta: **3 dias**, **7 dias**, **31 dias** e depois **1 a 7 anos** (um ano = 365 dias). A aba mostra o que já abriu, o que está trancado e o próximo marco com barra de progresso.
-- Os banners de dias são calmos (estáticos). Os de 1 a 7 anos têm movimento leve em SVG/CSS que cresce a cada ano: piscar de estrelas, cometa, aurora, nebulosa, pulsar, buraco negro e, no de 7 anos, uma supernova dourada com vibração mais forte. Cada um traz uma estrelinha por ano completado.
+- Em Configurações → **Perfil** há o **banner** do cartão de perfil: **sua própria foto** (recortada e reduzida no navegador), 8 cenas do céu livres (Andrômeda, Nebulosa da Carina, Nebulosa de Órion, Sirius, Vega, Plêiades, Via Láctea, Cometa Halley) e **prêmios** que abrem conforme a idade da conta: **3 dias**, **7 dias** e depois **um por mês, de 1 mês até 1 ano** (mês = 30 dias; o de 1 ano, aos 365 dias, é o último).
+- Os banners de 3 e 7 dias são calmos (estáticos). Os de **1 mês a 1 ano** têm movimento leve em SVG/CSS que cresce a cada mês: planeta com lua, cometa, aurora, nebulosa, galáxia espiral, pulsar, chuva de meteoros, buraco negro, eclipse, portal, quasar e, no de 1 ano, uma supernova dourada com a vibração mais forte. Cada um traz uma estrelinha por mês completado.
+- **Molduras de avatar** (aparecem na chamada, na Tripulação, no chat e no cartão de perfil): a 1ª aos **7 dias** (aro de prata, parada) e, a partir de **1 mês**, uma nova por mês até 1 ano, todas animadas e cada vez mais elaboradas (a de 1 ano, "Sirius", é a última). As animadas só se mexem em tamanhos grandes (tile da chamada, cartão, Tripulação); no histórico do chat ficam paradas.
+- Configurações → **Coleção** lista tudo por marco de tempo: o que já abriu, o que falta (com dias restantes e barra de progresso) e deixa escolher o banner e a moldura em uso.
+- Quem já tinha um banner removido nesta versão não perde nada: **31 dias** vira **1 mês** e os de **1 a 7 anos** viram o de **1 ano** (se a conta ainda não tem 1 ano, fica sem banner até abrir).
 - **Reduzir animações dos banners** (mesma aba) deixa tudo estático; vale também para os banners dos outros e fica salvo no navegador. Quem pede "menos movimento" no sistema já vê tudo parado.
 - Banners são só para contas (convidados veem os dos outros, mas não escolhem). O banner aparece no cartão que abre ao clicar numa pessoa em **Tripulação**.
-- Como funciona: o banner é só o id (`sirius`, `y3`...) guardado na conta e enviado no metadata do participante junto com o avatar. O servidor confere a idade da conta ao escolher (`403` se ainda estiver trancado).
+- Como funciona: banner e moldura são só ids (`sirius`, `m3`, `u:<chave>` da foto; `fm3`...) guardados na conta e enviados no metadata do participante junto com o avatar. O servidor confere a idade da conta ao escolher (`403` se ainda estiver trancado). Não há mudança de banco: os campos novos (`bannerPhoto`, `frame`) são opcionais na conta.
 
 ### Chat de texto
 
@@ -102,7 +105,7 @@ Atenção no app desktop do Windows: com a opção "Sem borda amarela" ligada, *
 - **Assistir e sair da transmissão**: por padrão, quando um amigo compartilha a tela aparece só um **cartão de aviso** ("Fulano está transmitindo a tela") com o botão **Assistir**; o vídeo e o áudio da tela só são baixados depois do clique. O botão **Sair da transmissão** (no canto da tela dele) para de receber e volta ao cartão, sem sair da chamada de voz. A escolha vale só até aquela transmissão acabar. Em **Configurações → Compartilhamento de tela** dá para trocar para **Assistir transmissões automaticamente** (o comportamento antigo; aí o botão de sair continua existindo). Ao entrar e ao sair de uma transmissão toca um som curto e discreto (some se os sons estiverem desligados ou você estiver ensurdecido).
 - **Como "exigir clique" economiza internet de verdade**: nesse modo a sala é aberta sem assinatura automática do LiveKit (`autoSubscribe: false`), então a tela de ninguém chega antes do clique. Em troca, o app assina sozinho a voz e a câmera de todos (e confere a cada 4 s). Trocar a opção durante a chamada vale na hora, mas a economia total só começa na próxima vez que você entra numa sala. Se algum dia a voz de alguém não chegar, mude para "Assistir automaticamente" e entre de novo: volta ao caminho antigo, sem esse cuidado extra.
 - **Cronômetro**: cada pessoa mostra há quanto tempo entrou na chamada (`12:34`, `1:02:03`), e o seu próprio tempo aparece no dock, embaixo do seu nome. Vem da hora de entrada informada pelo servidor do LiveKit, corrigida se o relógio do seu computador estiver errado.
-- **Modo desempenho**: enquanto você transmite, o app pausa as animações decorativas (banners animados, estrelinha de quem fala) para sobrar mais placa de vídeo para o jogo. Dá para desligar em **Configurações → Compartilhamento de tela**.
+- **Modo desempenho**: enquanto você transmite, o app pausa as animações decorativas (banners e molduras animados, estrelinha de quem fala) para sobrar mais placa de vídeo para o jogo. Dá para desligar em **Configurações → Compartilhamento de tela**.
 - **Estatísticas**: o botão de atividade ao lado do compartilhar tela mostra tamanho, FPS, taxa de envio, codec, se a codificação é por hardware, **tempo por quadro** e se o Chrome está limitando a qualidade. Um ponto âmbar aparece no botão quando a transmissão fica no limite da máquina ou da rede por duas leituras seguidas.
 - **App desktop no Windows**: com um jogo em tela cheia por cima, o Windows considera a janela do Sirius-call "coberta" e o Chromium passa a economizar nela, o que derruba o FPS da transmissão. O app desliga essa economia (`CalculateNativeWinOcclusion`, `disable-renderer-backgrounding`, `disable-background-timer-throttling` e `disable-backgrounding-occluded-windows`, em `desktop/src/main.ts`).
 
@@ -161,15 +164,20 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | POST | `/api/groups/:groupId/invites` | Só conta, dono. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
 | DELETE | `/api/groups/:groupId/invites/:code` | Só conta, dono. Revoga o convite |
 | POST | `/api/groups/:groupId/leave` | Membro (não dono). Sai do grupo |
-| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`) e `banner` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
+| GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`) `banner` (id ou `null`) e `frame` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
 | DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
 | GET | `/api/chat/stream` | Logado. Conexão SSE: eventos `ready`, `message` (`{ message }`) e `removed` (`{ channelId, id }`) dos canais dos seus grupos |
 | GET | `/api/chat/:canal/messages` | Logado, membro do grupo. `?before=<id>` (histórico), `?after=<id>` (recuperar), `?limit=` (até 100). Devolve `{ messages, hasMore }` |
 | POST | `/api/chat/:canal/messages` | Logado, membro. `{ body }` (até 2000 caracteres). `429` se mandar rápido demais |
 | DELETE | `/api/chat/:canal/messages/:id` | Quem escreveu ou o dono do grupo |
-| GET | `/api/profile/banners` | Só conta. `{ banner, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft }], next }` |
-| PUT | `/api/profile/banner` | Só conta. `{ banner: "d7" \| null }`; `403` se o banner ainda estiver trancado |
+| GET | `/api/profile/banners` | Só conta. `{ banner, photoKey, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft, animated }], next }` |
+| GET | `/api/profile/frames` | Só conta. `{ frame, ageDays, items: [{ id, requiredDays, animated, unlocked, daysLeft }], next }` |
+| GET | `/api/profile/collection` | Só conta. `{ createdAt, ageDays, banners, frames }` (o que a aba Coleção mostra) |
+| PUT | `/api/profile/banner` | Só conta. `{ banner: "d7" \| "m3" \| "u:<chave>" \| null }`; `403` se estiver trancado (ou se a foto não for da conta) |
+| PUT | `/api/profile/banner-photo` | Só conta. Corpo = imagem JPEG/WebP (até 160 KB, já 640x200); guarda e usa como banner |
+| DELETE | `/api/profile/banner-photo` | Só conta. Apaga a foto do banner |
+| PUT | `/api/profile/frame` | Só conta. `{ frame: "fm3" \| null }`; `403` se ainda estiver trancada |
 | PUT | `/api/profile/photo` | Só conta. Corpo = imagem JPEG/WebP (até 64 KB) com `Content-Type` correspondente. Devolve `{ avatar }` |
 | GET | `/api/avatars/:chave` | Público (limitado por IP). A foto de perfil |
 | GET | `/api/invites/:code` | Público (limitado por IP). `{ groupName }`: mostra a que grupo o convite leva |

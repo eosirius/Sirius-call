@@ -43,7 +43,7 @@ function Row({
           {formatMessageTime(message.createdAt).split(" ").pop()}
         </span>
       ) : (
-        <Avatar avatar={message.avatar} name={message.authorName} className="mt-0.5 h-9 w-9 text-sm" />
+        <Avatar avatar={message.avatar} name={message.authorName} frame={message.frame} className="mt-0.5 h-9 w-9 text-sm" />
       )}
       <div className="min-w-0 flex-1">
         {!grouped && (

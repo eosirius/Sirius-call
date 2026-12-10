@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { SqlPool } from "../storage/sql.js";
-import { isPhotoKey } from "./avatars.js";
-import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoStore } from "./photoStore.js";
+import { isPhotoKey } from "./photoKey.js";
+import { detectPhotoType, photoMaxBytes, type PhotoStore } from "./photoStore.js";
 
 /** Fotos de perfil na tabela `photos` do Postgres (mesmas regras do armazenamento em arquivos). */
 export function openPgPhotoStore(pool: SqlPool): PhotoStore {
   return {
-    async save(data) {
-      if (data.length === 0 || data.length > PHOTO_MAX_BYTES || !detectPhotoType(data)) return null;
+    async save(data, kind = "avatar") {
+      if (data.length === 0 || data.length > photoMaxBytes(kind) || !detectPhotoType(data)) return null;
       const key = randomBytes(12).toString("hex");
       await pool.query("INSERT INTO photos (key, data) VALUES ($1, $2)", [key, data]);
       return key;

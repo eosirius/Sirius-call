@@ -51,6 +51,8 @@ export interface Participant {
   avatar?: string | null;
   /** Id do banner do perfil (veja lib/banners/catalog.ts) ou null. */
   banner?: string | null;
+  /** Id da moldura do avatar (veja lib/frames/catalog.ts) ou null. */
+  frame?: string | null;
 }
 
 export interface Channel {
@@ -92,6 +94,7 @@ export interface AuthSession {
   id: string;
   avatar: string | null;
   banner?: string | null;
+  frame?: string | null;
 }
 
 export interface AuthUser {
@@ -102,6 +105,8 @@ export interface AuthUser {
   avatar: string | null;
   /** Só contas têm banner. */
   banner?: string | null;
+  /** Só contas têm moldura. */
+  frame?: string | null;
 }
 
 export interface RoomInfo {
@@ -302,7 +307,7 @@ export async function uploadAvatarPhoto(photo: Blob): Promise<string | null> {
   return data.avatar;
 }
 
-// ---- Banners ------------------------------------------------------------------------------------
+// ---- Banners, molduras e Coleção ---------------------------------------------------------------
 
 export interface BannerState {
   id: string;
@@ -310,20 +315,47 @@ export interface BannerState {
   requiredDays: number;
   unlocked: boolean;
   daysLeft: number;
+  animated: boolean;
 }
 
 export interface BannerOverview {
   banner: string | null;
+  /** Chave da foto própria já enviada (ou null), mesmo que outro banner esteja escolhido. */
+  photoKey: string | null;
   /** Há quantos dias a conta existe. */
   ageDays: number;
   items: BannerState[];
-  /** O próximo prêmio a abrir (null depois do de 7 anos). */
+  /** O próximo prêmio a abrir (null depois do de 1 ano). */
   next: BannerState | null;
 }
 
-/** Os banners, o que já abriu e o próximo marco. Só contas. */
-export function fetchBannerOverview(): Promise<BannerOverview> {
-  return request<BannerOverview>("/api/profile/banners");
+export interface FrameState {
+  id: string;
+  requiredDays: number;
+  animated: boolean;
+  unlocked: boolean;
+  daysLeft: number;
+}
+
+export interface FrameOverview {
+  frame: string | null;
+  ageDays: number;
+  items: FrameState[];
+  /** A próxima a abrir (null depois da de 1 ano). */
+  next: FrameState | null;
+}
+
+/** Tudo da aba Coleção. */
+export interface Collection {
+  createdAt: number;
+  ageDays: number;
+  banners: BannerOverview;
+  frames: FrameOverview;
+}
+
+/** Banners, molduras e idade da conta de uma vez. Só contas. */
+export function fetchCollection(): Promise<Collection> {
+  return request<Collection>("/api/profile/collection");
 }
 
 /** Escolhe o banner (ou null para tirar). O servidor recusa os que ainda não abriram. */
@@ -336,9 +368,34 @@ export async function setProfileBanner(banner: string | null): Promise<string | 
   return data.banner;
 }
 
+/** Envia a foto do banner (já recortada e reduzida por prepareBannerPhoto) e a escolhe. Devolve o banner novo ("u:<chave>"). */
+export async function uploadBannerPhoto(photo: Blob): Promise<{ banner: string; photoKey: string }> {
+  return request<{ banner: string; photoKey: string }>("/api/profile/banner-photo", {
+    method: "PUT",
+    headers: { "Content-Type": photo.type },
+    body: photo,
+  });
+}
+
+/** Apaga a foto do banner (se estava em uso, a conta fica sem banner). Devolve o banner que ficou. */
+export async function removeBannerPhoto(): Promise<string | null> {
+  const data = await request<{ banner: string | null }>("/api/profile/banner-photo", { method: "DELETE" });
+  return data.banner;
+}
+
+/** Escolhe a moldura (ou null para tirar). O servidor recusa as que ainda não abriram. */
+export async function setProfileFrame(frame: string | null): Promise<string | null> {
+  const data = await request<{ frame: string | null }>("/api/profile/frame", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ frame }),
+  });
+  return data.frame;
+}
+
 // ---- Chat de texto ------------------------------------------------------------------------------
 
-/** Uma mensagem de um canal, como o servidor entrega (com o avatar e o banner atuais de quem escreveu). */
+/** Uma mensagem de um canal, como o servidor entrega (com o avatar, o banner e a moldura atuais de quem escreveu). */
 export interface ChatMessage {
   id: number;
   channelId: string;
@@ -346,6 +403,7 @@ export interface ChatMessage {
   authorName: string;
   avatar: string | null;
   banner: string | null;
+  frame: string | null;
   body: string;
   createdAt: number;
 }

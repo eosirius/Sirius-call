@@ -80,7 +80,7 @@ export function DockIdentity({ user, onClick, subtitle }: { user: AuthUser; onCl
       aria-label={`Editar perfil de ${user.displayName}`}
       className="flex min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-white sm:pr-3"
     >
-      <Avatar avatar={user.avatar} name={user.displayName} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
+      <Avatar avatar={user.avatar} name={user.displayName} frame={user.frame} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
       <span className="hidden min-w-0 text-left sm:block">
         <span className="block max-w-[8rem] truncate text-sm font-semibold leading-tight">{user.displayName}</span>
         <span className="block text-xs leading-tight text-gray-400">{subtitle ?? (user.kind === "guest" ? "Convidado" : "Conta")}</span>

@@ -18,7 +18,7 @@ function belongsTo(identity: string, subjectId: string): boolean {
   return identity.startsWith(`${subjectId}.`);
 }
 
-/** Cria um token de acesso para o usuário entrar em uma sala. Avatar e banner vão junto, no metadata (que só o servidor define). */
+/** Cria um token de acesso para o usuário entrar em uma sala. Avatar, banner e moldura vão junto, no metadata (que só o servidor define). */
 export async function createRoomToken(input: {
   subjectId: string;
   username: string;
@@ -50,6 +50,7 @@ export interface RoomParticipant {
   name: string;
   avatar: string | null;
   banner: string | null;
+  frame: string | null;
 }
 
 export interface RoomSummary {
@@ -87,7 +88,7 @@ export function getRoomSnapshot(): Promise<RoomSummary[]> {
 }
 
 /**
- * Quando alguém troca de avatar ou banner durante uma chamada, atualiza quem já está conectado (o metadata do participante).
+ * Quando alguém troca de avatar, banner ou moldura durante uma chamada, atualiza quem já está conectado (o metadata do participante).
  * É um "melhor esforço": se o LiveKit falhar, o valor novo vale na próxima vez que a pessoa entrar numa sala.
  */
 export async function updateLiveProfile(subjectId: string, profile: PublicProfile): Promise<void> {

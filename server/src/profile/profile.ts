@@ -1,6 +1,7 @@
 import type { DbStore } from "../storage/database.js";
 import { photoKeyOf, type PublicProfile } from "./avatars.js";
-import { ageDays, isBannerId, isBannerUnlocked } from "./banners.js";
+import { ageDays, bannerPhotoId, isBannerUnlocked, isPhotoBanner, migrateBannerId } from "./banners.js";
+import { isFrameId, isFrameUnlocked } from "./frames.js";
 import type { PhotoStore } from "./photoStore.js";
 
 /** Quem é a pessoa: o que as rotas têm em `req.auth`. */
@@ -37,18 +38,31 @@ export async function setAvatar(db: DbStore, who: Subject, avatar: string | null
   });
 }
 
-/** O banner escolhido (só contas têm). Se deixou de valer por algum motivo, conta como sem banner. */
+/**
+ * O banner escolhido (só contas têm). Ids antigos (removidos na Etapa 5) são convertidos na leitura; o que deixou
+ * de valer por qualquer motivo (id desconhecido, prêmio ainda fechado, foto que não é da conta) conta como sem banner.
+ */
 export function getBanner(db: DbStore, who: Subject, now = Date.now()): string | null {
   if (who.kind !== "user") return null;
   const user = db.get().users.find((u) => u.id === who.subjectId);
-  const banner = user?.banner;
-  if (!user || !banner || !isBannerId(banner)) return null;
+  const banner = migrateBannerId(user?.banner);
+  if (!user || !banner) return null;
+  if (isPhotoBanner(banner)) return user.bannerPhoto && banner === bannerPhotoId(user.bannerPhoto) ? banner : null;
   return isBannerUnlocked(banner, ageDays(user.createdAt, now)) ? banner : null;
 }
 
-/** Avatar e banner juntos: o que vai no token e no metadata da chamada. */
+/** A moldura escolhida (só contas têm). Se ainda não abriu, conta como sem moldura. */
+export function getFrame(db: DbStore, who: Subject, now = Date.now()): string | null {
+  if (who.kind !== "user") return null;
+  const user = db.get().users.find((u) => u.id === who.subjectId);
+  const frame = user?.frame;
+  if (!user || !isFrameId(frame)) return null;
+  return isFrameUnlocked(frame, ageDays(user.createdAt, now)) ? frame : null;
+}
+
+/** Avatar, banner e moldura juntos: o que vai no token e no metadata da chamada. */
 export function getPublicProfile(db: DbStore, who: Subject): PublicProfile {
-  return { avatar: getAvatar(db, who), banner: getBanner(db, who) };
+  return { avatar: getAvatar(db, who), banner: getBanner(db, who), frame: getFrame(db, who) };
 }
 
 /** Troca o banner de uma conta. Quem chama já conferiu que o banner existe e está desbloqueado. */
@@ -59,12 +73,39 @@ export async function setBanner(db: DbStore, subjectId: string, banner: string |
   });
 }
 
+/** Guarda a foto própria do banner e já a escolhe. Devolve a chave da foto anterior (para apagar o arquivo). */
+export async function setBannerPhoto(db: DbStore, subjectId: string, key: string | null): Promise<string | null> {
+  return db.update((data) => {
+    const user = data.users.find((u) => u.id === subjectId);
+    if (!user) return null;
+    const previous = user.bannerPhoto ?? null;
+    user.bannerPhoto = key;
+    if (key) user.banner = bannerPhotoId(key);
+    else if (isPhotoBanner(user.banner)) user.banner = null;
+    return previous;
+  });
+}
+
+/** O banner por foto da conta (a chave), se houver. */
+export function getBannerPhotoKey(db: DbStore, subjectId: string): string | null {
+  return db.get().users.find((u) => u.id === subjectId)?.bannerPhoto ?? null;
+}
+
+/** Troca a moldura de uma conta. Quem chama já conferiu que ela existe e está desbloqueada. */
+export async function setFrame(db: DbStore, subjectId: string, frame: string | null): Promise<void> {
+  await db.update((data) => {
+    const user = data.users.find((u) => u.id === subjectId);
+    if (user) user.frame = frame;
+  });
+}
+
 /** Chaves das fotos que alguma conta está usando. */
 export function photoKeysInUse(db: DbStore): Set<string> {
   const keys = new Set<string>();
   for (const user of db.get().users) {
     const key = photoKeyOf(user.avatar);
     if (key) keys.add(key);
+    if (user.bannerPhoto) keys.add(user.bannerPhoto);
   }
   return keys;
 }

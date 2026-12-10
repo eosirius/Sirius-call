@@ -1,12 +1,13 @@
 import type { GroupRecord } from "../storage/types.js";
 import { channelRoomName } from "./groups.js";
 
-/** Uma pessoa conectada numa sala agora. `avatar` é o texto descrito em profile/avatars.ts, `banner` o id de profile/banners.ts (ou null). */
+/** Uma pessoa conectada numa sala agora. `avatar` é o texto descrito em profile/avatars.ts, `banner` o id de profile/banners.ts e `frame` o de profile/frames.ts (ou null). */
 export interface PresenceParticipant {
   identity: string;
   name: string;
   avatar: string | null;
   banner: string | null;
+  frame: string | null;
 }
 
 /** Quem está numa sala de chamada agora. */
