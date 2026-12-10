@@ -13,11 +13,14 @@ const STORAGE_KEY = "discord-lite:screen-share-settings";
 export interface ScreenShareSettings {
   presetId: ScreenSharePresetId;
   codec: ScreenShareCodec;
+  /** Para as animações decorativas do app (banners, molduras, estrelinha) enquanto você transmite, para sobrar mais GPU para o jogo. */
+  pauseAnimations: boolean;
 }
 
 export const DEFAULT_SCREEN_SHARE_SETTINGS: ScreenShareSettings = {
   presetId: DEFAULT_SCREEN_SHARE_PRESET_ID,
   codec: "vp8",
+  pauseAnimations: true,
 };
 
 function isPresetId(value: unknown): value is ScreenSharePresetId {
@@ -35,10 +38,11 @@ export function loadScreenShareSettings(): ScreenShareSettings {
     if (!raw) return DEFAULT_SCREEN_SHARE_SETTINGS;
     const data: unknown = JSON.parse(raw);
     if (data && typeof data === "object") {
-      const { presetId, codec } = data as Record<string, unknown>;
+      const { presetId, codec, pauseAnimations } = data as Record<string, unknown>;
       return {
         presetId: isPresetId(presetId) ? presetId : DEFAULT_SCREEN_SHARE_SETTINGS.presetId,
         codec: isCodec(codec) ? codec : DEFAULT_SCREEN_SHARE_SETTINGS.codec,
+        pauseAnimations: typeof pauseAnimations === "boolean" ? pauseAnimations : DEFAULT_SCREEN_SHARE_SETTINGS.pauseAnimations,
       };
     }
   } catch {

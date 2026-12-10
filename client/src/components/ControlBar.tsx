@@ -21,6 +21,7 @@ import {
   VideoIcon,
   VideoOffIcon,
 } from "./icons";
+import ParticipantElapsed from "./ParticipantElapsed";
 import ScreenShareStatsMenu from "./ScreenShareStatsMenu";
 import ScreenSourcePicker from "./ScreenSourcePicker";
 import type { SettingsTabId } from "./settings/settingsTabs";
@@ -99,7 +100,15 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
 
   return (
     <DockShell label="Controles da chamada">
-      <DockIdentity user={user} onClick={() => onOpenSettings("profile")} />
+      <DockIdentity
+        user={user}
+        onClick={() => onOpenSettings("profile")}
+        subtitle={
+          <>
+            Na call <ParticipantElapsed participant={localParticipant} />
+          </>
+        }
+      />
       <DockDivider />
 
       <DockButton

@@ -4,6 +4,7 @@ import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
 import CallSounds from "../components/CallSounds";
 import ControlBar from "../components/ControlBar";
 import MicNoiseFilter from "../components/MicNoiseFilter";
+import SharePerfMode from "../components/SharePerfMode";
 import DeviceSync from "../components/DeviceSync";
 import RoomLayout from "../components/RoomLayout";
 import type { ChatSlot } from "../components/shell/AppFrame";
@@ -73,6 +74,8 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       <DeviceSync />
       {/* Filtro de ruído avançado no microfone. */}
       <MicNoiseFilter />
+      {/* Para as animações decorativas enquanto você transmite a tela (sobra GPU para o jogo). */}
+      <SharePerfMode />
       {/* Sons de entrada e saída da chamada. */}
       <CallSounds />
 

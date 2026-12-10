@@ -97,6 +97,14 @@ Além dos presets de 15 e 30 fps, há **Fluida (720p, 60 fps, até 4,5 Mbps)** e
 
 Atenção no app desktop do Windows: com a opção "Sem borda amarela" ligada, **janelas** são capturadas pelo modo clássico, que pode não passar de ~30 fps em algumas máquinas. Para 60 fps de verdade, compartilhe a **tela inteira** (ou desmarque a opção no menu e aceite a borda amarela).
 
+### Assistir, sair da transmissão e jogar transmitindo
+
+- **Sair da transmissão / Assistir**: quando um amigo compartilha a tela, o app continua assistindo automaticamente. O botão **Sair da transmissão** (no canto da tela dele) para de receber o vídeo e o áudio daquela tela, sem sair da chamada de voz, e o **Assistir** volta. Quem saiu não gasta internet nem CPU com a transmissão. A escolha vale só até aquela transmissão acabar: da próxima vez que o amigo compartilhar, volta a assistir automaticamente.
+- **Cronômetro**: cada pessoa mostra há quanto tempo entrou na chamada (`12:34`, `1:02:03`), e o seu próprio tempo aparece no dock, embaixo do seu nome. Vem da hora de entrada informada pelo servidor do LiveKit, corrigida se o relógio do seu computador estiver errado.
+- **Modo desempenho**: enquanto você transmite, o app pausa as animações decorativas (banners animados, estrelinha de quem fala) para sobrar mais placa de vídeo para o jogo. Dá para desligar em **Configurações → Compartilhamento de tela**.
+- **Estatísticas**: o botão de atividade ao lado do compartilhar tela mostra tamanho, FPS, taxa de envio, codec, se a codificação é por hardware, **tempo por quadro** e se o Chrome está limitando a qualidade. Um ponto âmbar aparece no botão quando a transmissão fica no limite da máquina ou da rede por duas leituras seguidas.
+- **App desktop no Windows**: com um jogo em tela cheia por cima, o Windows considera a janela do Sirius-call "coberta" e o Chromium passa a economizar nela, o que derruba o FPS da transmissão. O app desliga essa economia (`CalculateNativeWinOcclusion`, `disable-renderer-backgrounding`, `disable-background-timer-throttling` e `disable-backgrounding-occluded-windows`, em `desktop/src/main.ts`).
+
 ## Efeitos sonoros
 
 Sons curtos de "cristal", gerados na hora pelo navegador (Web Audio; nenhum arquivo de áudio): entrar na chamada, sair, alguém entrar ou sair, mutar/desmutar o microfone, ensurdecer/voltar a ouvir e iniciar/encerrar o compartilhamento de tela. Em **Configurações → Áudio e vídeo → Efeitos sonoros** dá para silenciar tudo, ajustar o volume e ouvir um exemplo. Saem pelo mesmo fone/caixa escolhido para a chamada. Quem já estava na sala quando você entra não dispara o som de "alguém entrou".

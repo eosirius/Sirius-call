@@ -1,20 +1,58 @@
 import { useRef, useState } from "react";
 import { VideoTrack, type TrackReference } from "@livekit/components-react";
+import type { Participant } from "livekit-client";
 
 interface ScreenShareStageProps {
   tracks: TrackReference[];
+  /** Estou assistindo a transmissão desta pessoa? (A minha própria conta como "sim".) */
+  watching: (participant: Participant) => boolean;
+  /** "Sair da transmissão": para de assinar a tela de quem transmite, sem sair da chamada de voz. */
+  onLeave: (participant: Participant) => void;
+  /** "Assistir": volta a assinar. */
+  onWatch: (participant: Participant) => void;
+}
+
+function nameOf(participant: Participant): string {
+  return participant.name || participant.identity;
 }
 
 // Palco: mostra a tela compartilhada em destaque. Se houver mais de uma transmissão,
-// aparece um seletor para escolher qual assistir.
-export default function ScreenShareStage({ tracks }: ScreenShareStageProps) {
+// aparece um seletor para escolher qual assistir. Quem saiu de uma transmissão vê só um aviso pequeno
+// com o botão "Assistir" (e a grade de pessoas ocupa o resto da tela).
+export default function ScreenShareStage({ tracks, watching, onLeave, onWatch }: ScreenShareStageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const current = tracks.find((t) => t.participant.identity === selectedId) ?? tracks[0];
-  if (!current) return null;
+  const watched = tracks.filter((t) => watching(t.participant));
+  const stopped = tracks.filter((t) => !watching(t.participant));
 
-  const sharerName = current.participant.name || current.participant.identity;
+  // Saí de todas: só uma faixa fina com o botão para voltar.
+  if (watched.length === 0) {
+    return (
+      <div className="flex shrink-0 flex-col gap-1.5 px-4 pb-1 pt-3">
+        {stopped.map((t) => (
+          <div
+            key={t.participant.identity}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-800 px-3 py-2 text-sm ring-1 ring-surface-600"
+          >
+            <span className="min-w-0 truncate">
+              <strong className="font-semibold">{nameOf(t.participant)}</strong> está transmitindo a tela. Você saiu da transmissão.
+            </span>
+            <button
+              type="button"
+              onClick={() => onWatch(t.participant)}
+              className="shrink-0 rounded bg-accent px-3 py-1 text-xs font-semibold text-surface-900 transition hover:bg-accent-hover"
+            >
+              Assistir
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const current = watched.find((t) => t.participant.identity === selectedId) ?? watched[0];
+  const sharerName = nameOf(current.participant);
   const isMine = current.participant.isLocal;
 
   function goFullscreen() {
@@ -25,24 +63,35 @@ export default function ScreenShareStage({ tracks }: ScreenShareStageProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-4 pb-2">
-      {tracks.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          {tracks.map((t) => {
-            const id = t.participant.identity;
-            const active = id === current.participant.identity;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSelectedId(id)}
-                className={`rounded px-3 py-1 text-sm transition ${
-                  active ? "bg-accent text-surface-900" : "bg-surface-600 hover:bg-surface-700"
-                }`}
-              >
-                Tela de {t.participant.name || id}
-              </button>
-            );
-          })}
+      {(watched.length > 1 || stopped.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {watched.length > 1 &&
+            watched.map((t) => {
+              const id = t.participant.identity;
+              const active = id === current.participant.identity;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSelectedId(id)}
+                  className={`rounded px-3 py-1 text-sm transition ${
+                    active ? "bg-accent text-surface-900" : "bg-surface-600 hover:bg-surface-700"
+                  }`}
+                >
+                  Tela de {nameOf(t.participant)}
+                </button>
+              );
+            })}
+          {stopped.map((t) => (
+            <button
+              key={t.participant.identity}
+              type="button"
+              onClick={() => onWatch(t.participant)}
+              className="rounded border border-dashed border-surface-600 px-3 py-1 text-sm text-gray-300 transition hover:bg-surface-700"
+            >
+              Assistir tela de {nameOf(t.participant)}
+            </button>
+          ))}
         </div>
       )}
 
@@ -55,14 +104,28 @@ export default function ScreenShareStage({ tracks }: ScreenShareStageProps) {
           </div>
         ) : (
           <>
-            <VideoTrack key={current.participant.identity} trackRef={current} className="h-full w-full object-contain" />
-            <button
-              type="button"
-              onClick={goFullscreen}
-              className="absolute right-2 top-2 rounded bg-black/60 px-2 py-1 text-xs transition hover:bg-black/80"
-            >
-              Tela cheia
-            </button>
+            {current.publication.track ? (
+              <VideoTrack key={current.participant.identity} trackRef={current} className="h-full w-full object-contain" />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-gray-400">Carregando a transmissão...</div>
+            )}
+            <div className="absolute right-2 top-2 flex gap-1.5">
+              <button
+                type="button"
+                onClick={goFullscreen}
+                className="rounded bg-black/60 px-2 py-1 text-xs transition hover:bg-black/80"
+              >
+                Tela cheia
+              </button>
+              <button
+                type="button"
+                onClick={() => onLeave(current.participant)}
+                title="Para de receber esta transmissão. Você continua na chamada de voz."
+                className="rounded bg-black/60 px-2 py-1 text-xs transition hover:bg-red-600"
+              >
+                Sair da transmissão
+              </button>
+            </div>
           </>
         )}
 

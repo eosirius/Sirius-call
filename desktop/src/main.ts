@@ -37,6 +37,20 @@ let serverOrigin: string | null = null;
 const avoidCaptureBorder = process.platform === "win32" && readAvoidCaptureBorder();
 const disabledFeatures: string[] = [];
 if (avoidCaptureBorder) disabledFeatures.push("AllowWgcWindowCapturer");
+
+/**
+ * Jogando em tela cheia por cima do Sirius-call, o Windows considera a janela "coberta" e o Chromium passa a
+ * economizar nela: timers lentos, renderização e codificação de vídeo em segundo plano com prioridade baixa. Isso derruba o FPS
+ * da transmissão justamente quando o jogo está na frente. Os três ajustes abaixo mantêm a janela em prioridade normal
+ * (o mesmo que apps de chamada fazem). Custo: a janela escondida não economiza bateria. `backgroundThrottling: false`
+ * (na janela) já cobria os timers; aqui cobrimos a detecção de janela coberta e o processo de renderização.
+ * Só o app desktop é afetado, nunca o navegador.
+ */
+if (process.platform === "win32") disabledFeatures.push("CalculateNativeWinOcclusion");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+
 if (disabledFeatures.length > 0) app.commandLine.appendSwitch("disable-features", disabledFeatures.join(","));
 
 /** Links externos abrem no navegador do sistema, e só http/https (nunca file:, ms-*: etc.). */

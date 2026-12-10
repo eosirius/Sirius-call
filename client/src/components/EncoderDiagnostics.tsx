@@ -1,5 +1,5 @@
 import type { ScreenShareStatsState } from "../hooks/useScreenShareStats";
-import { buildHints, classifyEncoder, type EncoderKind, type QualityLimitation } from "../lib/screenShare/stats";
+import { buildHints, encoderKindOf, type EncoderKind, type QualityLimitation } from "../lib/screenShare/stats";
 
 const limitationLabel: Record<QualityLimitation, string> = {
   none: "Nenhuma",
@@ -35,7 +35,7 @@ export default function EncoderDiagnostics({ state }: { state: ScreenShareStatsS
   }
 
   const { stats } = state;
-  const kind = classifyEncoder(stats.encoder);
+  const kind = encoderKindOf(stats);
 
   return (
     <div className="space-y-2">
@@ -45,6 +45,7 @@ export default function EncoderDiagnostics({ state }: { state: ScreenShareStatsS
         <Row label="Taxa de envio" value={stats.bitrateKbps === null ? "medindo..." : `${Math.round(stats.bitrateKbps)} kbps`} />
         <Row label="Codec" value={stats.codec ?? "—"} />
         <Row label="Codificador" value={stats.encoder ? `${stats.encoder} (${kindLabel[kind]})` : "—"} />
+        <Row label="Tempo por quadro" value={stats.encodeMs === null ? "medindo..." : `${stats.encodeMs.toFixed(1)} ms`} />
         <Row label="Limitação do Chrome" value={limitationLabel[stats.limitation]} />
       </dl>
 

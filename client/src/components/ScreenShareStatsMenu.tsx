@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isEncoderBusy, isLimited } from "../lib/screenShare/stats";
 import { useScreenShareStats } from "../hooks/useScreenShareStats";
 import EncoderDiagnostics from "./EncoderDiagnostics";
 import { ActivityIcon } from "./icons";
@@ -14,8 +15,18 @@ interface ScreenShareStatsMenuProps {
 export default function ScreenShareStatsMenu({ onOpenQualitySettings }: ScreenShareStatsMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  // Só consulta o codificador com o menu aberto (este componente só existe durante a transmissão).
-  const stats = useScreenShareStats(open);
+  // Este componente só existe durante a transmissão. Com o menu aberto lê a cada 2 s; fechado, a cada 5 s
+  // (leitura barata), só para acender o aviso quando a transmissão está sendo limitada.
+  const stats = useScreenShareStats(true, open ? 2000 : 5000);
+  const badReadings = useRef(0);
+  const [warn, setWarn] = useState(false);
+  useEffect(() => {
+    if (stats.status !== "ready") return;
+    const bad = isLimited(stats.stats) || isEncoderBusy(stats.stats);
+    badReadings.current = bad ? badReadings.current + 1 : 0;
+    // Duas leituras seguidas ruins: um solavanco isolado não acende o aviso.
+    setWarn(badReadings.current >= 2);
+  }, [stats]);
 
   // Fecha ao clicar fora ou apertar Esc.
   useEffect(() => {
@@ -43,12 +54,13 @@ export default function ScreenShareStatsMenu({ onOpenQualitySettings }: ScreenSh
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label="Estatísticas da transmissão"
-        title="Estatísticas da transmissão"
-        className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+        title={warn ? "Estatísticas da transmissão (atenção: a transmissão está no limite da máquina ou da rede)" : "Estatísticas da transmissão"}
+        className={`relative flex h-8 w-8 items-center justify-center rounded-full transition ${
           open ? "bg-accent text-surface-900" : "bg-surface-600 text-gray-200 hover:bg-surface-700"
         }`}
       >
         <ActivityIcon className="h-4 w-4" />
+        {warn && !open && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-surface-800" />}
       </button>
 
       {open && (

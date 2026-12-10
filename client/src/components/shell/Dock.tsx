@@ -71,7 +71,7 @@ export function DockDivider() {
 }
 
 /** Quem sou eu: o avatar e o nome. Clicar abre a aba Perfil das Configurações. */
-export function DockIdentity({ user, onClick }: { user: AuthUser; onClick: () => void }) {
+export function DockIdentity({ user, onClick, subtitle }: { user: AuthUser; onClick: () => void; subtitle?: ReactNode }) {
   return (
     <button
       type="button"
@@ -83,7 +83,7 @@ export function DockIdentity({ user, onClick }: { user: AuthUser; onClick: () =>
       <Avatar avatar={user.avatar} name={user.displayName} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
       <span className="hidden min-w-0 text-left sm:block">
         <span className="block max-w-[8rem] truncate text-sm font-semibold leading-tight">{user.displayName}</span>
-        <span className="block text-xs leading-tight text-gray-400">{user.kind === "guest" ? "Convidado" : "Conta"}</span>
+        <span className="block text-xs leading-tight text-gray-400">{subtitle ?? (user.kind === "guest" ? "Convidado" : "Conta")}</span>
       </span>
     </button>
   );

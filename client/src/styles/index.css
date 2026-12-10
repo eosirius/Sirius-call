@@ -245,6 +245,14 @@ body::after {
   }
 }
 
+/* Modo desempenho (components/SharePerfMode.tsx): enquanto você transmite a tela, toda animação decorativa para.
+   `.fx-anim` é a classe das molduras de avatar animadas (próxima etapa). */
+html[data-perf="sharing"] .bn-anim,
+html[data-perf="sharing"] .fx-anim,
+html[data-perf="sharing"] .animate-star-pulse {
+  animation: none !important;
+}
+
 /* Banner trancado na lista do Perfil: aparece parado. */
 .bn-paused .bn-anim {
   animation-play-state: paused;

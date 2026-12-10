@@ -11,6 +11,7 @@ import { useMetadataRevision } from "../hooks/useMetadataRevision";
 import { avatarFromMetadata } from "../lib/avatars/descriptor";
 import Avatar from "./Avatar";
 import { MicOffIcon } from "./icons";
+import ParticipantElapsed from "./ParticipantElapsed";
 import { StarMark } from "./Logo";
 
 interface ParticipantTileProps {
@@ -57,6 +58,7 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
           {name}
           {participant.isLocal && <span className="ml-1 text-xs text-gray-300">(você)</span>}
         </span>
+        <ParticipantElapsed participant={participant} className="shrink-0 text-xs text-gray-300" />
       </div>
     </div>
   );
