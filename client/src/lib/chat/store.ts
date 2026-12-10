@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatPage } from "../api";
+import { isDirectChannel } from "./direct";
 
 // O estado do chat no navegador: mensagens de cada canal, quantas ainda não foram lidas e se a conexão
 // de tempo real está de pé. É um "store" simples (sem React) para poder ser testado sozinho; os componentes
@@ -38,6 +39,7 @@ export class ChatStore {
   private pending = new Map<string, ChatMessage[]>();
   private unread = new Map<string, number>();
   private listeners = new Set<() => void>();
+  private friendsListeners = new Set<() => void>();
   private selfId: string | null = null;
   private activeChannel: string | null = null;
   private connectionState: Connection = "connecting";
@@ -51,6 +53,17 @@ export class ChatStore {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Quem quer saber quando a lista de amigos pode ter mudado (aviso do servidor, ou chegou/saiu uma mensagem direta). */
+  onFriendsSignal = (listener: () => void): (() => void) => {
+    this.friendsListeners.add(listener);
+    return () => this.friendsListeners.delete(listener);
+  };
+
+  /** Pede para a lista de amigos consultar o servidor de novo. */
+  signalFriends(): void {
+    for (const listener of [...this.friendsListeners]) listener();
+  }
 
   getChannel = (channelId: string): ChannelChat => this.channels.get(channelId) ?? EMPTY;
   getUnread = (channelId: string): number => this.unread.get(channelId) ?? 0;
@@ -159,7 +172,10 @@ export class ChatStore {
 
     const mine = message.authorId === this.selfId;
     const seen = this.activeChannel === channelId && this.isVisible();
-    if (!mine && !seen) {
+    if (isDirectChannel(channelId)) {
+      // As não lidas das conversas diretas são contadas pelo servidor (valem também para o que chegou com o app fechado).
+      this.signalFriends();
+    } else if (!mine && !seen) {
       this.unread.set(channelId, (this.unread.get(channelId) ?? 0) + 1);
       this.totalUnread += 1;
     }
@@ -167,6 +183,7 @@ export class ChatStore {
   }
 
   removeMessage(channelId: string, id: number): void {
+    if (isDirectChannel(channelId)) this.signalFriends();
     const chat = this.getChannel(channelId);
     if (!chat.messages.some((m) => m.id === id)) return;
     this.set(channelId, { ...chat, messages: chat.messages.filter((m) => m.id !== id) });

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 import { useAuth } from "./hooks/useAuth";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
 import ChatProvider from "./components/ChatProvider";
+import FriendsProvider from "./components/FriendsProvider";
 import { useChat } from "./hooks/useChat";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
@@ -41,7 +42,9 @@ export default function App() {
     case "authenticated":
       return (
         <ChatProvider user={state.user}>
-          <SignedInApp user={state.user} />
+          <FriendsProvider user={state.user}>
+            <SignedInApp user={state.user} />
+          </FriendsProvider>
         </ChatProvider>
       );
   }

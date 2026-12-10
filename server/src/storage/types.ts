@@ -23,6 +23,42 @@ export interface UserRecord {
   stats?: UserStats;
   /** Conquistas já ganhas: id (profile/achievements.ts) -> quando foi ganha. Uma vez ganha, vale para sempre. */
   achievements?: Record<string, number>;
+  /** Como a pessoa aparece para os amigos. Sem o campo = "online". "invisible" = aparece offline (friends/friends.ts). */
+  presence?: Presence;
+}
+
+export type Presence = "online" | "invisible";
+
+/** Um pedido de amizade ou uma amizade. `a` e `b` são os dois ids em ordem alfabética (um registro por par). */
+export interface FriendshipRecord {
+  a: string;
+  b: string;
+  /** Quem enviou o pedido. */
+  requesterId: string;
+  status: "pending" | "accepted";
+  createdAt: number;
+  /** Quando o pedido foi aceito. */
+  acceptedAt?: number;
+}
+
+/** `blockerId` bloqueou `blockedId`: não recebe pedidos dele, e os dois não trocam mensagens diretas. */
+export interface BlockRecord {
+  blockerId: string;
+  blockedId: string;
+  createdAt: number;
+}
+
+/** O que o servidor sabe de uma conversa direta (as mensagens em si ficam no armazenamento de mensagens, como as dos canais). */
+export interface DmState {
+  lastId: number;
+  lastAt: number;
+  lastAuthorId: string;
+  /** Começo da última mensagem (para a lista de amigos mostrar uma prévia). */
+  lastBody: string;
+  /** Por pessoa: mensagens do outro que ela ainda não leu. */
+  unread: Record<string, number>;
+  /** Por pessoa: a última mensagem que ela já tinha visto quando abriu a conversa. */
+  reads: Record<string, number>;
 }
 
 export interface UserStats {
@@ -90,8 +126,12 @@ export interface Database {
   sessions: SessionRecord[];
   groups: GroupRecord[];
   invites: InviteRecord[];
+  friendships: FriendshipRecord[];
+  blocks: BlockRecord[];
+  /** Conversas diretas, pela id `dm:<idA>:<idB>` (friends/dm.ts). */
+  dms: Record<string, DmState>;
 }
 
 export function emptyDatabase(): Database {
-  return { users: [], sessions: [], groups: [], invites: [] };
+  return { users: [], sessions: [], groups: [], invites: [], friendships: [], blocks: [], dms: {} };
 }

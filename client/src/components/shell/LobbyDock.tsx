@@ -1,5 +1,6 @@
 import type { AuthUser } from "../../lib/api";
-import { BoltIcon, GearIcon, LeaveIcon, SearchIcon, UsersIcon } from "../icons";
+import { useFriends } from "../../hooks/useFriends";
+import { BoltIcon, GearIcon, LeaveIcon, SearchIcon, UserPlusIcon, UsersIcon } from "../icons";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { DockButton, DockDivider, DockIdentity, DockShell } from "./Dock";
 import type { FrameActions } from "./AppFrame";
@@ -14,6 +15,7 @@ interface LobbyDockProps {
 /** O dock fora da chamada: perfil, atalhos e Sair. */
 export default function LobbyDock({ user, actions, onOpenSettings, onLogout }: LobbyDockProps) {
   const isGuest = user.kind === "guest";
+  const friends = useFriends();
   return (
     <DockShell label="Controles">
       <DockIdentity user={user} onClick={() => onOpenSettings("profile")} />
@@ -24,6 +26,11 @@ export default function LobbyDock({ user, actions, onOpenSettings, onLogout }: L
       <DockButton label="Ver tripulação" tone="ghost" onClick={actions.toggleMembers}>
         <UsersIcon />
       </DockButton>
+      {friends.enabled && (
+        <DockButton label="Amigos" tone="ghost" badge={friends.overview?.attention ?? 0} onClick={actions.toggleFriends}>
+          <UserPlusIcon />
+        </DockButton>
+      )}
       <DockButton label="Sala rápida" tone="ghost" onClick={actions.openQuickRoom}>
         <BoltIcon />
       </DockButton>

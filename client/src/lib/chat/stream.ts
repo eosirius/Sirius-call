@@ -4,7 +4,8 @@ import { createSseParser, type SseEvent } from "./sse";
 export type ChatEvent =
   | { type: "ready" }
   | { type: "message"; message: ChatMessage }
-  | { type: "removed"; channelId: string; id: number };
+  | { type: "removed"; channelId: string; id: number }
+  | { type: "friends" };
 
 function isMessage(value: unknown): value is ChatMessage {
   if (typeof value !== "object" || value === null) return false;
@@ -28,6 +29,7 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
     return null;
   }
   if (event.event === "ready") return { type: "ready" };
+  if (event.event === "friends") return { type: "friends" };
   if (event.event === "message") {
     const message = (data as { message?: unknown } | null)?.message;
     return isMessage(message) ? { type: "message", message } : null;
@@ -51,6 +53,8 @@ export interface StreamHandlers {
   onReady: () => void;
   onMessage: (message: ChatMessage) => void;
   onRemoved: (channelId: string, id: number) => void;
+  /** Algo mudou na lista de amigos (pedido, amizade, status): o app consulta de novo. */
+  onFriends: () => void;
   onDisconnected: () => void;
 }
 
@@ -94,6 +98,7 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
           attempt = 0;
           handlers.onReady();
         } else if (event.type === "message") handlers.onMessage(event.message);
+        else if (event.type === "friends") handlers.onFriends();
         else handlers.onRemoved(event.channelId, event.id);
       });
       for (;;) {

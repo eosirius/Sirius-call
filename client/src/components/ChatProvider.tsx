@@ -48,6 +48,7 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         },
         onMessage: (message) => store.receive(message),
         onRemoved: (channelId, id) => store.removeMessage(channelId, id),
+        onFriends: () => store.signalFriends(),
         onDisconnected: () => store.setConnection("offline"),
       },
       controller.signal

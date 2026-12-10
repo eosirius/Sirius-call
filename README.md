@@ -78,6 +78,17 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 - O número vermelho mostra o que chegou nos canais enquanto o app estava aberto (ainda não guardamos "lido até aqui" no servidor, então ao reabrir o app a contagem começa do zero).
 - Como funciona: o app mantém uma conexão HTTP aberta (SSE, `/api/chat/stream`) que recebe as mensagens novas dos seus grupos; se ela cair, reconecta sozinha e busca o que perdeu. Enviar é um `POST`. Sem Socket.io. A tabela `messages` é criada sozinha no próximo deploy; nada a configurar. Sem `DATABASE_URL` (modo local) as mensagens ficam em `server/data/messages.json`.
 
+## Amigos, status e mensagens diretas
+
+Só **contas** têm amigos (convidados não). Tudo fica no mesmo armazenamento do resto (arquivo local ou Postgres), sem migração.
+
+- **Adicionar**: botão "Amigos" no dock (ou Ctrl+K → "Amigos"). Peça pelo **nome de usuário**, ou pelo cartão de alguém na Tripulação ("Adicionar amigo"). A outra pessoa aceita ou recusa em "Pedidos"; se os dois pedirem ao mesmo tempo, viram amigos na hora. Limites: 100 amigos, 20 pedidos enviados, 50 recebidos, 100 bloqueios; 15 pedidos por hora.
+- **Status**: **Online** (app aberto), **Em chamada** ou **Offline**. Quem está em chamada num canal de um grupo **em que você também está** aparece com o nome do canal e um botão "Entrar"; em qualquer outro caso (salas rápidas, grupos que você não participa) só aparece "Em chamada". Cada pessoa pode ficar **Invisível**: os amigos a veem como offline.
+- **Mensagens diretas**: clique num amigo (ou Ctrl+K → "Mensagem para ..."). É o mesmo chat dos canais (mesmas regras, limite de 500 mensagens, SSE em tempo real); o "canal" é `dm:<idA>:<idB>` e só os dois, **enquanto forem amigos**, leem e escrevem. Funciona no início e dentro da chamada (ao lado da sala). O número vermelho de não lidas é contado no servidor (inclusive o que chegou com o app fechado) e zera ao abrir a conversa.
+- **Remover amigo** guarda o histórico, mas ele fica inacessível até vocês voltarem a ser amigos. **Bloquear** remove a amizade, impede pedidos e mensagens, e **não avisa** a outra pessoa; não esconde as mensagens dela nos grupos em comum.
+- Ainda não há "ausente" automático nem chamada de voz direta.
+- Como funciona: o app recebe o evento SSE `friends` (amizade, status ou mensagem direta mudou) e também consulta `/api/friends` a cada 5 s com a aba visível.
+
 ## Convites
 
 - O **dono** do grupo abre o seletor de constelações no alto (ou usa Ctrl+K → "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
@@ -171,8 +182,16 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`), `banner`, `frame` e `badge` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
 | DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
-| GET | `/api/chat/stream` | Logado. Conexão SSE: eventos `ready`, `message` (`{ message }`) e `removed` (`{ channelId, id }`) dos canais dos seus grupos |
-| GET | `/api/chat/:canal/messages` | Logado, membro do grupo. `?before=<id>` (histórico), `?after=<id>` (recuperar), `?limit=` (até 100). Devolve `{ messages, hasMore }` |
+| GET | `/api/friends` | Só conta. `{ presence, friends, incoming, outgoing, blocked, attention }`; cada amigo traz `status`, `call` (canal só se você é do grupo) e `dm` (`channelId`, não lidas, última mensagem) |
+| POST | `/api/friends/requests` | Só conta. `{ username }` (ou `{ userId }`, só para quem divide um grupo com você). `201 { state: "pending"\|"accepted" }`; `404` se não existe, `409` se já são amigos / já enviou, `429` se passar de 15 por hora |
+| POST | `/api/friends/:userId/accept` | Só conta. Aceita um pedido recebido |
+| POST | `/api/friends/:userId/block` | Só conta. Bloqueia (desfaz a amizade ou o pedido) |
+| POST | `/api/friends/:userId/read` | Só conta, amigos. Marca a conversa direta como lida |
+| DELETE | `/api/friends/:userId` | Só conta. Remove o amigo, recusa um pedido recebido ou cancela um enviado |
+| DELETE | `/api/friends/blocks/:userId` | Só conta. Desbloqueia |
+| PUT | `/api/friends/status` | Só conta. `{ status: "online"\|"invisible" }` |
+| GET | `/api/chat/stream` | Logado. Conexão SSE: eventos `ready`, `message` (`{ message }`), `removed` (`{ channelId, id }`) e `friends` (`{ reason }`), dos canais dos seus grupos e das suas conversas diretas |
+| GET | `/api/chat/:canal/messages` | Logado, membro do grupo (ou, numa conversa `dm:...`, um dos dois amigos). `?before=<id>` (histórico), `?after=<id>` (recuperar), `?limit=` (até 100). Devolve `{ messages, hasMore }` |
 | POST | `/api/chat/:canal/messages` | Logado, membro. `{ body }` (até 2000 caracteres). `429` se mandar rápido demais |
 | DELETE | `/api/chat/:canal/messages/:id` | Quem escreveu ou o dono do grupo |
 | GET | `/api/profile/banners` | Só conta. `{ banner, photoKey, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft, animated }], next }` |

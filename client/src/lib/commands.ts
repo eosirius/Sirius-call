@@ -31,6 +31,10 @@ export interface CommandContext {
   openQuickRoom: () => void;
   inviteTo: (group: Group) => void;
   toggleMembers: () => void;
+  /** Abre a lista de amigos (só contas). */
+  openFriends?: () => void;
+  /** Os amigos, para abrir a conversa direta pela busca. */
+  friends?: { id: string; name: string; subtitle: string; open: () => void }[];
   /** Sem isso o comando "Sair da conta" não aparece (dentro da chamada, quem sai é o botão de desligar). */
   logout?: () => void;
 }
@@ -142,6 +146,27 @@ export function buildCommands(ctx: CommandContext): Command[] {
       run: ctx.toggleMembers,
     }
   );
+
+  if (ctx.openFriends) {
+    commands.push({
+      id: "action:friends",
+      kind: "action",
+      title: "Amigos",
+      subtitle: "Pedidos, status e mensagens diretas",
+      keywords: "amigo amigos pedido adicionar online bloquear dm direta",
+      run: ctx.openFriends,
+    });
+  }
+  for (const friend of ctx.friends ?? []) {
+    commands.push({
+      id: `dm:${friend.id}`,
+      kind: "action",
+      title: `Mensagem para ${friend.name}`,
+      subtitle: friend.subtitle,
+      keywords: "mensagem direta dm conversar amigo chat texto",
+      run: friend.open,
+    });
+  }
 
   const invitable = ctx.viewed;
   if (invitable?.isOwner) {

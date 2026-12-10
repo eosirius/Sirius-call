@@ -3,6 +3,7 @@ import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
 import { CHAT_LIMITS, parseId, postMessage, readMessages, removeMessage, type ChatError } from "../chat/chat.js";
 import { formatEvent, getChatHub } from "../chat/hub.js";
+import { notifyFriendsOfPresence } from "../friends/notify.js";
 import { getMessageStore } from "../chat/store.js";
 import { getDb } from "../storage/database.js";
 
@@ -12,8 +13,8 @@ export const chatRouter = Router();
 const sendLimiter = createRateLimiter({ max: 8, windowMs: 10_000 });
 
 const ERRORS: Record<ChatError, { status: number; message: string }> = {
-  "not-found": { status: 404, message: "Canal ou mensagem não encontrado." },
-  forbidden: { status: 403, message: "Só quem escreveu a mensagem ou o dono do grupo pode apagá-la." },
+  "not-found": { status: 404, message: "Conversa ou mensagem não encontrada." },
+  forbidden: { status: 403, message: "Só quem escreveu a mensagem (ou o dono do grupo, nos canais) pode apagá-la." },
   empty: { status: 400, message: "Escreva alguma coisa antes de enviar." },
   "too-long": { status: 400, message: `A mensagem passa de ${CHAT_LIMITS.maxChars} caracteres.` },
 };
@@ -39,7 +40,11 @@ chatRouter.get("/stream", (req, res) => {
   res.write("retry: 3000\n");
   res.write(formatEvent("ready", { at: Date.now() }));
 
-  const remove = getChatHub().add({ subjectId: auth.subjectId, res });
+  const hub = getChatHub();
+  const firstConnection = hub.count(auth.subjectId) === 0;
+  const remove = hub.add({ subjectId: auth.subjectId, res });
+  // Acabou de ficar online: os amigos veem na hora (em vez de esperar a próxima consulta).
+  if (firstConnection) notifyFriendsOfPresence(auth.subjectId);
 
   // Um comentário de tempos em tempos mantém a conexão viva e, de quebra, confere se a sessão ainda vale.
   const heartbeat = setInterval(() => {
@@ -54,6 +59,11 @@ chatRouter.get("/stream", (req, res) => {
   function cleanup(): void {
     clearInterval(heartbeat);
     remove();
+    // Ficou sem nenhuma conexão: espera um instante (recarregar a página reconecta em segundos) antes de avisar os amigos.
+    const timer = setTimeout(() => {
+      if (hub.count(auth.subjectId) === 0) notifyFriendsOfPresence(auth.subjectId);
+    }, 8000);
+    timer.unref();
   }
   req.on("close", cleanup);
   res.on("close", cleanup);
@@ -85,8 +95,8 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
     const result = await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body);
     if (!result.ok) return sendError(res, result.error);
 
-    const { message, group } = result.value;
-    getChatHub().publish(group.memberIds, "message", { message });
+    const { message, recipients } = result.value;
+    getChatHub().publish(recipients, "message", { message });
     res.status(201).json({ message });
   } catch (err) {
     next(err);
@@ -101,7 +111,7 @@ chatRouter.delete("/:channelId/messages/:id", async (req, res, next) => {
     const result = await removeMessage(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId, id);
     if (!result.ok) return sendError(res, result.error);
 
-    getChatHub().publish(result.value.group.memberIds, "removed", { channelId: req.params.channelId, id });
+    getChatHub().publish(result.value.recipients, "removed", { channelId: req.params.channelId, id });
     res.json({ ok: true });
   } catch (err) {
     next(err);

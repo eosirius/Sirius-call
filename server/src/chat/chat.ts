@@ -1,8 +1,8 @@
 import { isGuestId } from "../auth/sessions.js";
+import { dmPeer, recordDmMessage, recordDmRemoval } from "../friends/dm.js";
 import { findChannelForMember } from "../groups/groups.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
-import type { GroupRecord } from "../storage/types.js";
 import { recordMessage } from "../profile/activity.js";
 import type { MessageStore, StoredMessage } from "./store.js";
 
@@ -63,6 +63,27 @@ interface Actor {
   displayName: string;
 }
 
+/**
+ * Quem pode usar um canal e o que isso permite. Canal de grupo: os membros do grupo (o dono apaga mensagens de qualquer um).
+ * Conversa direta (`dm:...`): só os dois amigos, e cada um apaga só as próprias.
+ */
+export interface ChannelAccess {
+  /** Quem recebe o que acontece neste canal (os eventos de tempo real). */
+  recipients: string[];
+  /** Quem pode apagar mensagens dos outros (null = ninguém). */
+  ownerId: string | null;
+  /** Só nas conversas diretas: o outro lado. */
+  peerId: string | null;
+}
+
+/** O acesso de `subjectId` ao canal, ou null se o canal "não existe" para ele. */
+export function accessFor(db: DbStore, subjectId: string, channelId: string): ChannelAccess | null {
+  const peerId = dmPeer(db, subjectId, channelId);
+  if (peerId) return { recipients: [subjectId, peerId], ownerId: null, peerId };
+  const found = findChannelForMember(db, subjectId, channelId);
+  return found ? { recipients: found.group.memberIds, ownerId: found.group.ownerId, peerId: null } : null;
+}
+
 /** Escreve uma mensagem num canal. Só membros do grupo escrevem; para quem não é, o canal "não existe". */
 export async function postMessage(
   db: DbStore,
@@ -71,9 +92,9 @@ export async function postMessage(
   channelId: string,
   rawBody: unknown,
   now: number = Date.now()
-): Promise<ChatResult<{ message: ChatMessageView; group: GroupRecord }>> {
-  const found = findChannelForMember(db, actor.subjectId, channelId);
-  if (!found) return fail("not-found");
+): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
+  const access = accessFor(db, actor.subjectId, channelId);
+  if (!access) return fail("not-found");
   const body = normalizeBody(rawBody);
   if (!body.ok) return body;
 
@@ -83,7 +104,11 @@ export async function postMessage(
   );
   // Conta a mensagem para as conquistas. Uma falha aqui não pode impedir o envio.
   await recordMessage(db, actor.subjectId, now).catch(() => undefined);
-  return ok({ message: toMessageView(db, stored), group: found.group });
+  // Conversa direta: guarda a prévia e conta como não lida para o outro lado.
+  if (access.peerId) {
+    await recordDmMessage(db, channelId, { id: stored.id, authorId: actor.subjectId, peerId: access.peerId, body: stored.body, createdAt: stored.createdAt });
+  }
+  return ok({ message: toMessageView(db, stored), recipients: access.recipients });
 }
 
 export interface HistoryPage {
@@ -99,7 +124,7 @@ export async function readMessages(
   channelId: string,
   options: { before?: number; after?: number; limit?: number }
 ): Promise<ChatResult<HistoryPage>> {
-  if (!findChannelForMember(db, subjectId, channelId)) return fail("not-found");
+  if (!accessFor(db, subjectId, channelId)) return fail("not-found");
   const limit = Math.min(CHAT_LIMITS.maxPageSize, Math.max(1, Math.floor(options.limit ?? CHAT_LIMITS.pageSize)));
   const page = await store.list(channelId, { before: options.before, after: options.after, limit });
   return ok({ messages: page.messages.map((m) => toMessageView(db, m)), hasMore: page.hasMore });
@@ -112,14 +137,23 @@ export async function removeMessage(
   subjectId: string,
   channelId: string,
   messageId: number
-): Promise<ChatResult<{ group: GroupRecord }>> {
-  const found = findChannelForMember(db, subjectId, channelId);
-  if (!found) return fail("not-found");
+): Promise<ChatResult<{ recipients: string[] }>> {
+  const access = accessFor(db, subjectId, channelId);
+  if (!access) return fail("not-found");
   const message = await store.get(channelId, messageId);
   if (!message) return fail("not-found");
-  if (message.authorId !== subjectId && found.group.ownerId !== subjectId) return fail("forbidden");
+  if (message.authorId !== subjectId && access.ownerId !== subjectId) return fail("forbidden");
   await store.remove(channelId, messageId);
-  return ok({ group: found.group });
+  if (access.peerId) {
+    const [latest] = (await store.list(channelId, { limit: 1 })).messages.slice(-1);
+    await recordDmRemoval(
+      db,
+      channelId,
+      { id: message.id, authorId: message.authorId, peerId: message.authorId === subjectId ? access.peerId : subjectId },
+      latest ? { id: latest.id, authorId: latest.authorId, body: latest.body, createdAt: latest.createdAt } : null
+    );
+  }
+  return ok({ recipients: access.recipients });
 }
 
 /** Lê um inteiro positivo de um parâmetro de URL (ou undefined se não veio ou é inválido). */

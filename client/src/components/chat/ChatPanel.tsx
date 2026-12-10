@@ -15,6 +15,8 @@ interface ChatPanelProps {
   channelId: string;
   channelName: string;
   groupName: string;
+  /** "#" nos canais, "@" nas mensagens diretas. */
+  prefix?: "#" | "@";
   /** Eu sou o dono do grupo (posso apagar mensagens de qualquer pessoa). */
   isOwner: boolean;
   selfId: string;
@@ -68,7 +70,7 @@ function Row({
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
-export default function ChatPanel({ channelId, channelName, groupName, isOwner, selfId, onClose, closeLabel, layout }: ChatPanelProps) {
+export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", isOwner, selfId, onClose, closeLabel, layout }: ChatPanelProps) {
   const { store, ensureLoaded, loadMore, send, remove } = useChat();
   const chat = useChannelChat(channelId);
   const connection = useChatConnection();
@@ -162,7 +164,7 @@ export default function ChatPanel({ channelId, channelName, groupName, isOwner, 
     <section aria-label={`Chat de ${channelName}`} className={`flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800/60 panel ${frame}`}>
       <header className="flex items-center gap-2 border-b border-surface-600/60 px-3 py-2">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold"># {channelName}</h2>
+          <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
           <p className="truncate text-xs text-gray-400">{groupName}</p>
         </div>
         {connection !== "online" && (
@@ -254,8 +256,8 @@ export default function ChatPanel({ channelId, channelName, groupName, isOwner, 
             value={draft}
             rows={1}
             maxLength={MAX_CHARS + 200}
-            aria-label={`Mensagem para # ${channelName}`}
-            placeholder={`Mensagem para # ${channelName}`}
+            aria-label={`Mensagem para ${prefix} ${channelName}`}
+            placeholder={`Mensagem para ${prefix} ${channelName}`}
             onChange={(e) => {
               setDraft(e.target.value);
               if (error) setError(null);

@@ -19,6 +19,8 @@ export interface ChatHub {
   publish(recipients: readonly string[], event: string, data: unknown): number;
   /** Quantas conexões abertas (para testes e diagnóstico). */
   size(): number;
+  /** Quantas conexões abertas esta pessoa tem (0 = está offline). */
+  count(subjectId: string): number;
   /** Fecha as conexões de uma pessoa (por exemplo, quando a sessão acaba). */
   closeAll(): void;
 }
@@ -70,6 +72,12 @@ export function createChatHub(): ChatHub {
     },
 
     size: () => clients.size,
+
+    count(subjectId) {
+      let n = 0;
+      for (const client of clients) if (client.subjectId === subjectId) n++;
+      return n;
+    },
 
     closeAll() {
       for (const client of [...clients]) {

@@ -107,6 +107,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
               onLeave={onLeave}
               onOpenSettings={openSettings}
               onOpenPalette={actions.openPalette}
+              onToggleFriends={actions.toggleFriends}
               onError={setError}
               chatChannelId={channelIdOfRoom(session.room)}
             />

@@ -459,6 +459,98 @@ export function reportWatching(): Promise<{ credited: boolean }> {
   return request<{ credited: boolean }>("/api/activity/watching", { method: "POST" });
 }
 
+// ---- Amigos e mensagens diretas -----------------------------------------------------------------
+// Só contas. As mensagens diretas usam as mesmas funções do chat de canal, com a id da conversa (`dm:...`).
+
+export type Presence = "online" | "invisible";
+export type FriendStatus = "online" | "in-call" | "offline";
+
+/** Onde o amigo está em chamada: o canal (se você é do mesmo grupo) ou só "em chamada". */
+export type FriendCall =
+  | { kind: "channel"; groupId: string; groupName: string; channelId: string; channelName: string }
+  | { kind: "hidden" };
+
+export interface FriendPerson {
+  id: string;
+  name: string;
+  avatar: string | null;
+  frame: string | null;
+  badge: string | null;
+  /** Quando o pedido (ou o bloqueio) foi feito. */
+  at: number;
+}
+
+export interface Friend {
+  id: string;
+  name: string;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  status: FriendStatus;
+  call: FriendCall | null;
+  since: number;
+  dm: {
+    /** A id da conversa (`dm:<idA>:<idB>`), usada nas rotas do chat. */
+    channelId: string;
+    unread: number;
+    lastAt: number | null;
+    lastAuthorId: string | null;
+    lastBody: string | null;
+  };
+}
+
+export interface FriendsOverview {
+  presence: Presence;
+  friends: Friend[];
+  incoming: FriendPerson[];
+  outgoing: FriendPerson[];
+  blocked: FriendPerson[];
+  /** Pedidos recebidos mais mensagens não lidas: o número do selo no dock. */
+  attention: number;
+}
+
+export function fetchFriends(): Promise<FriendsOverview> {
+  return request<FriendsOverview>("/api/friends");
+}
+
+/** Pede amizade por nome de usuário ou, entre quem é do mesmo grupo, pelo id. `accepted` = a pessoa já tinha pedido e viraram amigos. */
+export async function sendFriendRequest(target: { username: string } | { userId: string }): Promise<"pending" | "accepted"> {
+  const data = await postJson<{ state: "pending" | "accepted" }>("/api/friends/requests", target);
+  return data.state;
+}
+
+export async function acceptFriendRequest(userId: string): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/accept`, {});
+}
+
+/** Desfaz a amizade, recusa o pedido recebido ou cancela o enviado. */
+export async function removeFriendRelation(userId: string): Promise<void> {
+  await request<unknown>(`/api/friends/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export async function blockPerson(userId: string): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/block`, {});
+}
+
+export async function unblockPerson(userId: string): Promise<void> {
+  await request<unknown>(`/api/friends/blocks/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export async function setFriendPresence(presence: Presence): Promise<Presence> {
+  const data = await request<{ presence: Presence }>("/api/friends/status", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: presence }),
+  });
+  return data.presence;
+}
+
+/** Abri a conversa direta com este amigo: o servidor zera as não lidas. */
+export async function markDirectRead(userId: string): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/read`, {});
+}
+
 // ---- Chat de texto ------------------------------------------------------------------------------
 
 /** Uma mensagem de um canal, como o servidor entrega (com o avatar, o banner e a moldura atuais de quem escreveu). */

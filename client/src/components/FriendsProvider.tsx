@@ -1,0 +1,125 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FriendsContext, type FriendsContextValue } from "../contexts/friendsContext";
+import { useChat } from "../hooks/useChat";
+import {
+  acceptFriendRequest,
+  blockPerson,
+  fetchFriends,
+  markDirectRead,
+  removeFriendRelation,
+  sendFriendRequest,
+  setFriendPresence,
+  unblockPerson,
+  type AuthUser,
+  type FriendsOverview,
+  type Presence,
+} from "../lib/api";
+import { samePayload } from "../lib/samePayload";
+
+const POLL_MS = 5000;
+
+/**
+ * A lista de amigos da conta, sempre atualizada: consulta o servidor a cada poucos segundos (status e chamadas) e na hora
+ * em que o servidor avisa (pedido novo, amizade aceita, mensagem direta). Convidados não têm amigos: nada é consultado.
+ */
+export default function FriendsProvider({ user, children }: { user: AuthUser; children: ReactNode }) {
+  const enabled = user.kind === "user";
+  const { store } = useChat();
+  const [overview, setOverview] = useState<FriendsOverview | null>(null);
+  const mounted = useRef(true);
+
+  const refresh = useCallback(async () => {
+    if (!enabled) return;
+    try {
+      const next = await fetchFriends();
+      if (mounted.current) setOverview((current) => (current && samePayload(current, next) ? current : next));
+    } catch {
+      // Falha de rede passageira: mantém o que já estava na tela.
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    mounted.current = true;
+    if (!enabled) return;
+    void refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    // O servidor avisa de mudanças: junta avisos seguidos numa consulta só.
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const off = store.onFriendsSignal(() => {
+      clearTimeout(pending);
+      pending = setTimeout(() => void refresh(), 250);
+    });
+    return () => {
+      mounted.current = false;
+      clearInterval(timer);
+      clearTimeout(pending);
+      document.removeEventListener("visibilitychange", onVisible);
+      off();
+    };
+  }, [enabled, refresh, store]);
+
+  const request = useCallback(
+    async (target: { username: string } | { userId: string }) => {
+      const state = await sendFriendRequest(target);
+      await refresh();
+      return state;
+    },
+    [refresh]
+  );
+  const accept = useCallback(async (userId: string) => (await acceptFriendRequest(userId), refresh()), [refresh]);
+  const remove = useCallback(async (userId: string) => (await removeFriendRelation(userId), refresh()), [refresh]);
+  const block = useCallback(async (userId: string) => (await blockPerson(userId), refresh()), [refresh]);
+  const unblock = useCallback(async (userId: string) => (await unblockPerson(userId), refresh()), [refresh]);
+
+  const setPresence = useCallback(
+    async (presence: Presence) => {
+      const saved = await setFriendPresence(presence);
+      setOverview((current) => (current ? { ...current, presence: saved } : current));
+    },
+    []
+  );
+
+  const markRead = useCallback(async (userId: string) => {
+    // Tira o selo na hora; o servidor confirma na próxima consulta.
+    setOverview((current) => {
+      if (!current) return current;
+      const friend = current.friends.find((f) => f.id === userId);
+      if (!friend || friend.dm.unread === 0) return current;
+      return {
+        ...current,
+        friends: current.friends.map((f) => (f.id === userId ? { ...f, dm: { ...f.dm, unread: 0 } } : f)),
+        attention: Math.max(0, current.attention - friend.dm.unread),
+      };
+    });
+    try {
+      await markDirectRead(userId);
+    } catch {
+      // O servidor confere de novo na próxima consulta.
+    }
+  }, []);
+
+  const value = useMemo<FriendsContextValue>(
+    () => ({
+      enabled,
+      overview,
+      refresh,
+      request,
+      accept,
+      remove,
+      block,
+      unblock,
+      setPresence,
+      markRead,
+      friendOfChannel: (channelId) => overview?.friends.find((f) => f.dm.channelId === channelId) ?? null,
+    }),
+    [enabled, overview, refresh, request, accept, remove, block, unblock, setPresence, markRead]
+  );
+
+  return <FriendsContext.Provider value={value}>{children}</FriendsContext.Provider>;
+}

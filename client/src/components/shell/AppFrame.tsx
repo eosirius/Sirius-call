@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
+import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
+import { isDirectChannel } from "../../lib/chat/direct";
 import { buildCommands } from "../../lib/commands";
+import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
+import DirectChat from "../chat/DirectChat";
+import FriendsPanel from "../friends/FriendsPanel";
 import InviteDialog from "../invites/InviteDialog";
 import AddGroupDialog from "../lobby/AddGroupDialog";
 import QuickRoomDialog from "../lobby/QuickRoomDialog";
@@ -23,6 +28,8 @@ export interface ChatSlot {
 export interface FrameActions {
   openPalette: () => void;
   toggleMembers: () => void;
+  /** Abre ou fecha a lista de amigos. */
+  toggleFriends: () => void;
   openQuickRoom: () => void;
   openAddGroup: () => void;
 }
@@ -64,6 +71,8 @@ export default function AppFrame(props: AppFrameProps) {
   const { user, groups, viewed, onOpenSettings } = props;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const friends = useFriends();
   const [addingGroup, setAddingGroup] = useState(false);
   const [invitingTo, setInvitingTo] = useState<Group | null>(null);
   const [quickRoomOpen, setQuickRoomOpen] = useState(false);
@@ -73,7 +82,15 @@ export default function AppFrame(props: AppFrameProps) {
 
   const actions: FrameActions = {
     openPalette: () => setPaletteOpen(true),
-    toggleMembers: () => setMembersOpen((open) => !open),
+    toggleMembers: () => {
+      setFriendsOpen(false);
+      setMembersOpen((open) => !open);
+    },
+    toggleFriends: () => {
+      if (!friends.enabled) return;
+      setMembersOpen(false);
+      setFriendsOpen((open) => !open);
+    },
     openQuickRoom: () => setQuickRoomOpen(true),
     openAddGroup: () => setAddingGroup(true),
   };
@@ -83,21 +100,35 @@ export default function AppFrame(props: AppFrameProps) {
 
   // O canal do chat aberto, com o grupo dele. Se o canal sumiu (apagado, ou saí do grupo), o chat fecha.
   const chatChannel = useMemo(() => {
-    if (!openChannelId || !groups) return null;
+    if (!openChannelId || !groups || isDirectChannel(openChannelId)) return null;
     for (const group of groups) {
       const channel = group.channels.find((c) => c.id === openChannelId);
       if (channel) return { group, channel };
     }
     return null;
   }, [openChannelId, groups]);
-  const chatGone = openChannelId !== null && groups !== null && chatChannel === null;
+  // Conversa direta: o amigo vem da lista de amigos. Se deixou de ser amigo (removido ou bloqueado), o chat fecha.
+  const directId = openChannelId !== null && isDirectChannel(openChannelId) ? openChannelId : null;
+  const directFriend = directId ? friends.friendOfChannel(directId) : null;
+  const chatGone =
+    openChannelId !== null &&
+    (directId ? friends.overview !== null && directFriend === null : groups !== null && chatChannel === null);
   useEffect(() => {
     if (chatGone) closeChat();
   }, [chatGone, closeChat]);
 
   const chat: ChatSlot = {
     layout: chatLayout,
-    panel: chatChannel ? (
+    panel: directFriend ? (
+      <DirectChat
+        key={directFriend.dm.channelId}
+        friend={directFriend}
+        selfId={user.id}
+        onClose={closeChat}
+        closeLabel={props.chatCloseLabel ?? "Fechar chat"}
+        layout={chatLayout}
+      />
+    ) : chatChannel ? (
       <ChatPanel
         key={chatChannel.channel.id}
         channelId={chatChannel.channel.id}
@@ -126,10 +157,25 @@ export default function AppFrame(props: AppFrameProps) {
         openAddGroup: () => setAddingGroup(true),
         openQuickRoom: () => setQuickRoomOpen(true),
         inviteTo: setInvitingTo,
-        toggleMembers: () => setMembersOpen((open) => !open),
+        toggleMembers: () => {
+          setFriendsOpen(false);
+          setMembersOpen((open) => !open);
+        },
+        openFriends: friends.enabled
+          ? () => {
+              setMembersOpen(false);
+              setFriendsOpen(true);
+            }
+          : undefined,
+        friends: (friends.overview?.friends ?? []).map((f) => ({
+          id: f.id,
+          name: f.name,
+          subtitle: `Mensagem direta · ${STATUS_LABEL[f.status]}${f.dm.unread > 0 ? ` · ${f.dm.unread} não lidas` : ""}`,
+          open: () => openChat(f.dm.channelId),
+        })),
         logout: onLogout,
       }),
-    [groups, viewed, currentRoom, onJoinChannel, openChat, onView, onOpenSettings, onLogout]
+    [groups, viewed, currentRoom, onJoinChannel, openChat, onView, onOpenSettings, onLogout, friends.enabled, friends.overview]
   );
 
   return (
@@ -158,6 +204,22 @@ export default function AppFrame(props: AppFrameProps) {
       {props.dock(actions)}
 
       {membersOpen && <MembersPanel group={viewed} onClose={() => setMembersOpen(false)} />}
+
+      {friendsOpen && friends.enabled && (
+        <FriendsPanel
+          groups={groups}
+          busy={props.busy}
+          onClose={() => setFriendsOpen(false)}
+          onOpenDirect={(friend) => {
+            openChat(friend.dm.channelId);
+            setFriendsOpen(false);
+          }}
+          onJoinChannel={(channel) => {
+            setFriendsOpen(false);
+            onJoinChannel(channel);
+          }}
+        />
+      )}
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
 

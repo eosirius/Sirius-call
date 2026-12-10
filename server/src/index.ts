@@ -5,8 +5,9 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { env } from "./config/env.js";
 import { createAccessCodeGuard } from "./middleware/accessCode.js";
 import { createInviteOrCodeGuard } from "./middleware/inviteOrCode.js";
-import { requireSession } from "./middleware/requireSession.js";
+import { requireAccount, requireSession } from "./middleware/requireSession.js";
 import { createAuthRouter } from "./routes/auth.js";
+import { friendsRouter } from "./routes/friends.js";
 import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
 import { avatarsRouter } from "./routes/avatars.js";
@@ -94,6 +95,7 @@ app.use("/api/invites", invitesRouter);
 app.use("/api/avatars", avatarsRouter);
 app.use("/api/profile", requireSession, profileRouter);
 app.use("/api/activity", requireSession, activityRouter);
+app.use("/api/friends", requireSession, requireAccount, friendsRouter);
 app.use("/api/groups", requireSession, groupsRouter);
 app.use("/api/chat", requireSession, chatRouter);
 app.use("/api/token", requireSession, tokenRouter);
