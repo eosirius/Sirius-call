@@ -16,13 +16,17 @@ import { clearPendingInvite, getPendingInvite } from "../lib/invites/pending";
 interface JoinPageProps {
   user: AuthUser;
   onJoin: (session: Session) => void;
+  /** Aviso a mostrar ao abrir (ex.: você foi removido da chamada). */
+  notice?: string | null;
+  /** Chamado depois de mostrar o aviso, para ele não voltar a aparecer. */
+  onNoticeShown?: () => void;
 }
 
 /**
  * Lobby em tela cheia: o horizonte no alto (constelações e canais), a tela de boas-vindas no meio
  * (com os canais da constelação em cartões) e o dock flutuante embaixo.
  */
-export default function JoinPage({ user, onJoin }: JoinPageProps) {
+export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPageProps) {
   const { logout } = useAuth();
   const { groups, refresh } = useGroups();
   const { loading, error, run } = useAsyncAction();
@@ -30,6 +34,13 @@ export default function JoinPage({ user, onJoin }: JoinPageProps) {
   const { viewed, setViewGroupId, acceptInvite } = useGroupView(groups, refresh, show);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("audio-video");
+
+  // Aviso que veio da chamada (removido por alguém da tripulação).
+  useEffect(() => {
+    if (!notice) return;
+    show(notice, "error");
+    onNoticeShown?.();
+  }, [notice, onNoticeShown, show]);
 
   // Erros de entrada na sala aparecem como aviso passageiro.
   useEffect(() => {

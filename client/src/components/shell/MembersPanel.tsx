@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import type { Group } from "../../lib/api";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { disconnectMember, type Group } from "../../lib/api";
+import { can, roleRank } from "../../lib/roles";
 import Avatar from "../Avatar";
 import FriendAction, { accountIdOf } from "../friends/FriendAction";
+import ConfirmButton from "../groups/ConfirmButton";
 import ProfileCard from "../profile/ProfileCard";
 import RoleTag from "../RoleTag";
 import ConstellationGlyph from "./ConstellationGlyph";
@@ -21,6 +24,7 @@ interface MembersPanelProps {
  */
 export default function MembersPanel({ group, onClose, onChanged }: MembersPanelProps) {
   const [tab, setTab] = useState<"call" | "all">("call");
+  const disconnect = useAsyncAction();
   // Quem está com o cartão de perfil aberto (clique no nome).
   const [openIdentity, setOpenIdentity] = useState<string | null>(null);
   useEffect(() => {
@@ -88,6 +92,11 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
       ) : (
         <>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Em chamada agora · {total}</h3>
+          {disconnect.error && (
+            <p role="alert" className="mb-2 rounded bg-red-500/10 px-2 py-1 text-xs text-red-400">
+              {disconnect.error}
+            </p>
+          )}
           <ul className="space-y-3">
             {withPeople.map((channel) => (
               <li key={channel.id}>
@@ -109,6 +118,20 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
                         <div className="mt-1">
                           <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} badge={p.badge} role={p.role} subtitle={`em # ${channel.name}`} />
                           {accountIdOf(p.identity) && <FriendAction userId={accountIdOf(p.identity)!} />}
+                          {group && can(group, "calls.disconnect") && roleRank(group.role) > roleRank(p.role ?? "member") && (
+                            <div className="mt-1.5 flex justify-end">
+                              <ConfirmButton
+                                label="Tirar da chamada"
+                                confirmLabel="Tirar da chamada?"
+                                onConfirm={() =>
+                                  void disconnect.run(async () => {
+                                    await disconnectMember(group.id, p.identity.split(".")[0]);
+                                    await onChanged();
+                                  }, "Não foi possível tirar da chamada.")
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
                     </li>

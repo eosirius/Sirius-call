@@ -2,7 +2,7 @@ import { isGuestId } from "../auth/sessions.js";
 import { getPublicProfile } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import { fail, ok, type GroupResult } from "./result.js";
-import { outranks, rankOf, roleOf, type Role } from "./roles.js";
+import { can, outranks, rankOf, roleOf, type Role } from "./roles.js";
 
 /** Uma pessoa da tripulação, para a lista completa (quem está ou não numa chamada). */
 export interface MemberView {
@@ -15,8 +15,10 @@ export interface MemberView {
   banner: string | null;
   frame: string | null;
   badge: string | null;
-  /** Quem pediu pode expulsar esta pessoa (tem a permissão e nível maior). */
+  /** Quem pediu pode expulsar esta pessoa DA CONSTELAÇÃO (tem a permissão e nível maior). */
   canKick: boolean;
+  /** Quem pediu pode tirar esta pessoa DA CHAMADA (ela continua na constelação). */
+  canDisconnect: boolean;
   /** Quem pediu pode mudar o cargo desta pessoa (só o Comandante, e só de contas). */
   canSetRole: boolean;
 }
@@ -45,7 +47,8 @@ export function listMembers(db: DbStore, actorId: string, groupId: string): Grou
       guest,
       role,
       ...profile,
-      canKick: below && (actorRole === "owner" || actorRole === "moderator"),
+      canKick: below && can(actorRole, "members.kick"),
+      canDisconnect: below && can(actorRole, "calls.disconnect"),
       canSetRole: below && actorRole === "owner" && !guest,
     });
   }

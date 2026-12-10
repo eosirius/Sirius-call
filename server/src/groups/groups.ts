@@ -175,8 +175,30 @@ export async function leaveGroup(db: DbStore, subjectId: string, groupId: string
 }
 
 /**
- * Expulsa alguém do grupo. Exige a permissão de expulsar E nível estritamente maior que o do alvo
- * (ninguém expulsa igual ou superior, nem a si mesmo: para sair existe `leaveGroup`).
+ * A regra comum de toda moderação sobre uma pessoa: quem pede precisa da permissão, o alvo precisa ser do grupo,
+ * não pode ser o próprio ator e precisa ter nível estritamente menor.
+ */
+function moderationTarget(
+  groups: GroupRecord[],
+  actorId: string,
+  groupId: string,
+  targetId: string,
+  permission: Permission
+): GroupResult<GroupRecord> {
+  const found = authorizedGroup(groups, actorId, groupId, permission);
+  if (!found.ok) return found;
+  const { group, role } = found.value;
+
+  const targetRole = roleOf(group, targetId);
+  if (!targetRole) return fail("not-found");
+  if (targetId === actorId) return fail("self");
+  if (!outranks(role, targetRole)) return fail("hierarchy");
+  return ok(group);
+}
+
+/**
+ * EXPULSAR DA CONSTELAÇÃO: tira a pessoa do grupo (ela perde o acesso aos canais e ao chat e o cargo, se tinha).
+ * Só volta com um convite válido. Exige "members.kick" e nível estritamente maior que o do alvo.
  * Devolve as salas dos canais, para o servidor desconectar a pessoa se ela estiver numa chamada.
  */
 export async function kickMember(
@@ -186,18 +208,28 @@ export async function kickMember(
   targetId: string
 ): Promise<GroupResult<{ roomNames: string[] }>> {
   return db.update((data) => {
-    const found = authorizedGroup(data.groups, actorId, groupId, "members.kick");
+    const found = moderationTarget(data.groups, actorId, groupId, targetId, "members.kick");
     if (!found.ok) return found;
-    const { group, role } = found.value;
 
-    const targetRole = roleOf(group, targetId);
-    if (!targetRole) return fail("not-found");
-    if (targetId === actorId) return fail("self");
-    if (!outranks(role, targetRole)) return fail("hierarchy");
-
-    removeMember(group, targetId);
-    return ok({ roomNames: group.channels.map((c) => channelRoomName(c.id)) });
+    removeMember(found.value, targetId);
+    return ok({ roomNames: found.value.channels.map((c) => channelRoomName(c.id)) });
   });
+}
+
+/**
+ * EXPULSAR DA CHAMADA: só confere a permissão ("calls.disconnect") e o nível, sem alterar nada nos dados:
+ * a pessoa continua na constelação e pode entrar de novo quando quiser. Devolve as salas do grupo, onde o
+ * servidor procura e desconecta a pessoa.
+ */
+export function disconnectFromCall(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  targetId: string
+): GroupResult<{ roomNames: string[] }> {
+  const found = moderationTarget(db.get().groups, actorId, groupId, targetId, "calls.disconnect");
+  if (!found.ok) return found;
+  return ok({ roomNames: found.value.channels.map((c) => channelRoomName(c.id)) });
 }
 
 /**

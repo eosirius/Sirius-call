@@ -7,6 +7,7 @@ import {
   createGroup,
   deleteChannel,
   deleteGroup,
+  disconnectFromCall,
   GROUP_LIMITS,
   kickMember,
   leaveGroup,
@@ -196,7 +197,7 @@ groupsRouter.delete("/:groupId/invites/:code", requireAccount, async (req, res, 
 
 // ---- Tripulação e cargos ------------------------------------------------------------------------
 
-// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canSetRole }] }
+// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canDisconnect, canSetRole }] }
 // Qualquer membro do grupo (inclusive convidado) vê a lista; os campos canKick/canSetRole dizem o que ELE pode fazer com cada pessoa.
 groupsRouter.get("/:groupId/members", (req, res, next) => {
   try {
@@ -224,13 +225,34 @@ groupsRouter.put("/:groupId/members/:userId/role", requireAccount, async (req, r
   }
 });
 
+// POST /api/groups/:groupId/members/:userId/disconnect   (Comandante e Oficiais, só em quem tem nível menor)
+// EXPULSAR DA CHAMADA: desconecta a pessoa da sala em que estiver; ela continua na constelação e pode entrar de novo.
+groupsRouter.post("/:groupId/members/:userId/disconnect", requireAccount, async (req, res, next) => {
+  try {
+    const result = disconnectFromCall(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
+    if (!result.ok) return sendGroupError(res, result.error);
+
+    const { removed, failed } = await removeSubjectFromRooms(result.value.roomNames, req.params.userId);
+    if (removed === 0) {
+      if (failed) res.status(502).json({ error: "Não consegui falar com o servidor de chamadas. Tente de novo." });
+      else res.status(409).json({ error: "Essa pessoa não está em nenhuma chamada desta constelação." });
+      return;
+    }
+    res.json({ ok: true, disconnected: removed });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // DELETE /api/groups/:groupId/members/:userId   (Comandante e Oficiais, só em quem tem nível menor)
+// EXPULSAR DA CONSTELAÇÃO: tira do grupo (e da chamada); só volta com um convite válido.
 groupsRouter.delete("/:groupId/members/:userId", requireAccount, async (req, res, next) => {
   try {
     const result = await kickMember(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
     if (!result.ok) return sendGroupError(res, result.error);
 
-    // Se a pessoa estava numa chamada de um canal do grupo, sai dela agora (melhor esforço; os dados já mudaram).
+    // Se a pessoa estava numa chamada de um canal do grupo, sai dela agora (melhor esforço: os dados já mudaram e ela
+    // já não consegue pegar token novo para este grupo).
     await removeSubjectFromRooms(result.value.roomNames, req.params.userId);
     res.json({ ok: true });
   } catch (err) {

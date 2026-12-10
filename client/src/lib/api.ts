@@ -70,6 +70,7 @@ export type Permission =
   | "roles.manage"
   | "invites.manage"
   | "members.kick"
+  | "calls.disconnect"
   | "messages.moderate";
 
 export interface Channel {
@@ -119,8 +120,10 @@ export interface GroupMember {
   banner: string | null;
   frame: string | null;
   badge: string | null;
-  /** Você pode expulsar esta pessoa. */
+  /** Você pode expulsar esta pessoa DA CONSTELAÇÃO (ela perde o acesso e só volta com convite). */
   canKick: boolean;
+  /** Você pode tirar esta pessoa DA CHAMADA (ela continua na constelação e pode entrar de novo). */
+  canDisconnect: boolean;
   /** Você pode dar ou tirar o cargo de Oficial desta pessoa. */
   canSetRole: boolean;
 }
@@ -330,7 +333,12 @@ export async function setMemberRole(groupId: string, userId: string, role: "mode
   });
 }
 
-/** Comandante e Oficiais, só em quem tem nível menor. */
+/** Tira a pessoa da chamada em que estiver (ela continua na constelação). Comandante e Oficiais, só em quem tem nível menor. */
+export function disconnectMember(groupId: string, userId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/disconnect`, {});
+}
+
+/** Expulsa da CONSTELAÇÃO: perde o acesso aos canais e ao chat, e só volta com um convite válido. Comandante e Oficiais, só em quem tem nível menor. */
 export function kickMember(groupId: string, userId: string): Promise<void> {
   return request<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
 }

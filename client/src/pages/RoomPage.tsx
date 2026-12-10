@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
+import { DisconnectReason } from "livekit-client";
 import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
 import CallSounds from "../components/CallSounds";
 import ControlBar from "../components/ControlBar";
@@ -21,8 +22,8 @@ interface RoomPageProps {
   user: AuthUser;
   /** O usuário clicou em sair. */
   onLeave: () => void;
-  /** A conexão com a sala caiu ou foi encerrada. */
-  onDisconnected: (room: string) => void;
+  /** A conexão com a sala caiu ou foi encerrada. `removed`: alguém com cargo tirou você da chamada. */
+  onDisconnected: (room: string, removed: boolean) => void;
   /** Troca de sala ou de canal sem passar pelo lobby. */
   onSwitch: (target: JoinTarget) => Promise<void>;
 }
@@ -66,7 +67,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       connect
       audio
       video={false}
-      onDisconnected={() => onDisconnected(session.room)}
+      onDisconnected={(reason) => onDisconnected(session.room, reason === DisconnectReason.PARTICIPANT_REMOVED)}
       onError={(err) => setError(err.message)}
       onMediaDeviceFailure={(_failure, kind) => {
         // O compartilhamento de tela trata os próprios erros (e cancelar a escolha não é erro),

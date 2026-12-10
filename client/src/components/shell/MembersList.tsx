@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
-import { fetchMembers, kickMember, setMemberRole, type Group, type GroupMember } from "../../lib/api";
+import { disconnectMember, fetchMembers, kickMember, setMemberRole, type Group, type GroupMember } from "../../lib/api";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import FriendAction from "../friends/FriendAction";
@@ -17,6 +17,11 @@ interface MembersListProps {
 
 const actionButton =
   "rounded-lg bg-surface-600 px-2.5 py-1 text-xs font-medium outline-none transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-60";
+
+/** A pessoa está numa chamada de algum canal desta constelação agora (a lista de presença do grupo). */
+function inCall(group: Group, subjectId: string): boolean {
+  return group.channels.some((c) => c.participants.some((p) => p.identity.split(".")[0] === subjectId));
+}
 
 /**
  * A tripulação completa (esteja ou não em chamada), do cargo mais alto para o mais baixo. Quem tem permissão vê, em cada
@@ -106,7 +111,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                     subtitle={m.guest ? "Convidado" : undefined}
                   />
                   {!m.guest && !isMe && <FriendAction userId={m.id} />}
-                  {(m.canSetRole || m.canKick) && (
+                  {(m.canSetRole || (m.canDisconnect && inCall(group, m.id)) || m.canKick) && (
                     <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
                       {m.canSetRole && (
                         <button
@@ -118,10 +123,17 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                           {m.role === "moderator" ? "Tirar cargo de Oficial" : "Tornar Oficial"}
                         </button>
                       )}
+                      {m.canDisconnect && inCall(group, m.id) && (
+                        <ConfirmButton
+                          label="Tirar da chamada"
+                          confirmLabel="Tirar da chamada?"
+                          onConfirm={() => change(() => disconnectMember(group.id, m.id), "Não foi possível tirar da chamada.")}
+                        />
+                      )}
                       {m.canKick && (
                         <ConfirmButton
-                          label="Expulsar"
-                          confirmLabel="Expulsar mesmo?"
+                          label="Expulsar da constelação"
+                          confirmLabel="Expulsar da constelação?"
                           onConfirm={() => change(() => kickMember(group.id, m.id), "Não foi possível expulsar.")}
                         />
                       )}

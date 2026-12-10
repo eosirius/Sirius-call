@@ -121,23 +121,45 @@ export async function closeRoom(name: string): Promise<void> {
   }
 }
 
+/** O que aconteceu ao tentar tirar alguém das salas: quantas conexões saíram e se alguma consulta ao LiveKit falhou. */
+export interface RemoveResult {
+  removed: number;
+  /** Alguma sala não pôde ser consultada ou alguma conexão não pôde ser removida (LiveKit fora do ar, por exemplo). */
+  failed: boolean;
+}
+
 /**
- * Desconecta uma pessoa de todas as salas dadas (ao ser expulsa de um grupo). Consulta cada sala na hora (sem o cache)
- * e tira todas as conexões dela. "Melhor esforço": sala vazia ou LiveKit fora do ar não impede a expulsão, que já valeu nos dados.
+ * Desconecta uma pessoa de todas as salas dadas (todas as abas dela). Consulta cada sala na hora (sem o cache).
+ * Sala que não existe (ninguém nela) não é falha. Quem chama decide o que fazer com `failed`:
+ * ao expulsar da constelação é "melhor esforço" (os dados já mudaram); ao tirar da chamada é o que avisa o erro.
  */
-export async function removeSubjectFromRooms(roomNames: string[], subjectId: string): Promise<void> {
+export async function removeSubjectFromRooms(roomNames: string[], subjectId: string): Promise<RemoveResult> {
+  const result: RemoveResult = { removed: 0, failed: false };
   await Promise.all(
     roomNames.map(async (room) => {
+      let participants: Awaited<ReturnType<typeof roomService.listParticipants>>;
       try {
-        const participants = await roomService.listParticipants(room);
-        await Promise.all(
-          participants.filter((p) => belongsTo(p.identity, subjectId)).map((p) => roomService.removeParticipant(room, p.identity).catch(() => undefined))
-        );
-      } catch {
-        // Sala inexistente (ninguém nela) ou LiveKit indisponível.
+        participants = await roomService.listParticipants(room);
+      } catch (err) {
+        // Sala sem ninguém deixa de existir no LiveKit (404): não é falha.
+        if ((err as { status?: number }).status !== 404) result.failed = true;
+        return;
       }
+      await Promise.all(
+        participants
+          .filter((p) => belongsTo(p.identity, subjectId))
+          .map(async (p) => {
+            try {
+              await roomService.removeParticipant(room, p.identity);
+              result.removed += 1;
+            } catch {
+              result.failed = true;
+            }
+          })
+      );
     })
   );
+  return result;
 }
 
 /**

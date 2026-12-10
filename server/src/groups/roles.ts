@@ -20,6 +20,7 @@ export type Permission =
   | "roles.manage"
   | "invites.manage"
   | "members.kick"
+  | "calls.disconnect"
   | "messages.moderate";
 
 export const PERMISSIONS: readonly Permission[] = [
@@ -29,12 +30,13 @@ export const PERMISSIONS: readonly Permission[] = [
   "roles.manage",
   "invites.manage",
   "members.kick",
+  "calls.disconnect",
   "messages.moderate",
 ];
 
 const GRANTS: Record<Role, ReadonlySet<Permission>> = {
   owner: new Set(PERMISSIONS),
-  moderator: new Set<Permission>(["channels.create", "invites.manage", "members.kick", "messages.moderate"]),
+  moderator: new Set<Permission>(["channels.create", "invites.manage", "members.kick", "calls.disconnect", "messages.moderate"]),
   member: new Set<Permission>(),
 };
 

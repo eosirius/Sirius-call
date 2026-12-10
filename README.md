@@ -96,14 +96,16 @@ Cada constelação tem três cargos, guardados no próprio grupo (`moderatorIds`
 | Cargo | Quem é | O que pode |
 | --- | --- | --- |
 | **Comandante** | Quem criou a constelação (só um) | Tudo: apagar a constelação e canais, promover e rebaixar Oficiais, e o que o Oficial faz |
-| **Oficial** | Contas escolhidas pelo Comandante (até 5) | Criar canais, criar e revogar convites, apagar mensagens e expulsar Tripulantes |
+| **Oficial** | Contas escolhidas pelo Comandante (até 5) | Criar canais, criar e revogar convites, apagar mensagens, tirar Tripulantes da chamada e expulsá-los da constelação |
 | **Tripulante** | Todos os outros, inclusive convidados | Entrar, conversar, escrever e apagar as próprias mensagens |
 
 - **Regra de nível (sempre conferida no servidor):** ninguém expulsa, modera ou muda o cargo de quem tem nível **igual ou superior** ao seu, nem o de si mesmo. Na prática: Oficial não apaga mensagem de outro Oficial nem do Comandante; só revoga convites **que ele criou** (ou de quem já está abaixo dele); o Comandante apaga e expulsa qualquer um, menos a si mesmo.
 - **Convidados** são sempre Tripulantes: não podem ser promovidos, e continuam sem criar grupos nem gerenciar nada. O Comandante não pode sair (só apagar a constelação); a transferência do comando fica para uma próxima etapa.
 - **Onde aparece:** a tag do cargo é um texto pequeno, sem fundo e sem animação: na lista da Tripulação (aba "Em chamada" e aba "Todos", só para Comandante e Oficial) e na linha de baixo do cartão de perfil (aí também o "Tripulante"). Fica separada dos selos de conquista e não mexe em banners, molduras, DMs nem no modo desempenho.
 - **Gestão:** o painel da Tripulação tem a aba **Todos**, com todos os membros (em chamada ou não). Clicar numa pessoa abre o cartão; o Comandante vê "Tornar Oficial / Tirar cargo de Oficial" e quem tem permissão vê "Expulsar" (nas pessoas de nível menor).
-- **Expulsar** tira a pessoa do grupo na hora (ela deixa de ver os canais e o chat e é desconectada da chamada). Não é banimento: ela pode voltar com um convite válido, como Tripulante. Detalhe técnico: o token de acesso do LiveKit já emitido vale por até 6 h; o app não o reutiliza, mas um cliente modificado poderia reentrar na chamada nesse prazo.
+- **Dois tipos de expulsão, separados** (as duas seguem a regra de nível acima):
+  - **Tirar da chamada**: desconecta a pessoa da sala em que estiver (todas as abas dela). Ela **continua na constelação**, com o mesmo cargo, e pode entrar na chamada de novo quando quiser. Quem foi removido vê o aviso "Você foi removido da chamada por alguém da tripulação". Se a pessoa não está em nenhuma chamada da constelação, o servidor responde que não há o que fazer (`409`); se o servidor de chamadas não responde, avisa (`502`) em vez de dizer que deu certo. O botão aparece no cartão de quem está em chamada (aba "Em chamada") e na aba "Todos".
+  - **Expulsar da constelação**: tira a pessoa do grupo na hora (ela perde o acesso aos canais e ao chat, perde o cargo e é desconectada da chamada, se estiver numa). Não é banimento: ela pode voltar com um convite válido, como Tripulante. Detalhe técnico: o token de acesso do LiveKit já emitido vale por até 6 h; o app não o reutiliza, mas um cliente modificado poderia reentrar na chamada nesse prazo.
 - Como o app decide o que mostrar: `GET /api/groups` devolve `role`, `permissions` e `staff` (Comandante e Oficiais) de cada constelação; o app só esconde botões a partir disso, e toda ação é validada de novo no servidor (`server/src/groups/roles.ts`, o único lugar da matriz de permissões).
 
 ## Convites
@@ -195,9 +197,10 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | GET | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. Lista os convites ativos, cada um com `canRevoke` |
 | POST | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
 | DELETE | `/api/groups/:groupId/invites/:code` | Só conta, Comandante ou Oficial (Oficial só os próprios ou de quem está abaixo). `403` se o nível não permite |
-| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canSetRole }] }` |
+| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canDisconnect, canSetRole }] }` |
 | PUT | `/api/groups/:groupId/members/:userId/role` | Só o Comandante. `{ role: "moderator"\|"member" }`; `403` hierarquia, `409` si mesmo ou convidado ou teto de 5 Oficiais |
-| DELETE | `/api/groups/:groupId/members/:userId` | Comandante e Oficiais, só em quem tem nível menor. Expulsa e desconecta da chamada |
+| POST | `/api/groups/:groupId/members/:userId/disconnect` | Comandante e Oficiais, só em quem tem nível menor. **Tira da chamada** (a pessoa segue na constelação). `409` se não está em chamada, `502` se o servidor de chamadas não responde |
+| DELETE | `/api/groups/:groupId/members/:userId` | Comandante e Oficiais, só em quem tem nível menor. **Expulsa da constelação** e desconecta da chamada |
 | POST | `/api/groups/:groupId/leave` | Membro (não Comandante). Sai do grupo |
 | GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`), `banner`, `frame` e `badge` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |

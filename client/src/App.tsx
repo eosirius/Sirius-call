@@ -53,6 +53,8 @@ export default function App() {
 /** O app para quem já está logado. Ao sair da conta ele é desmontado, então a sala atual é descartada junto. */
 function SignedInApp({ user }: { user: AuthUser }) {
   const [session, setSession] = useState<Session | null>(null);
+  // Aviso para o lobby (ex.: alguém tirou você da chamada); some depois de mostrado.
+  const [notice, setNotice] = useState<string | null>(null);
   const { openChannelId, closeChat } = useChat();
 
   // Com o app já na tela, baixa o código da chamada nos tempos ociosos: entrar numa sala fica instantâneo.
@@ -86,12 +88,13 @@ function SignedInApp({ user }: { user: AuthUser }) {
 
   // Só volta para o lobby se a sala que caiu ainda é a sala atual.
   // Ao trocar de sala, a antiga desconecta depois que a nova já virou a atual.
-  const handleDisconnected = useCallback((room: string) => {
+  const handleDisconnected = useCallback((room: string, removed: boolean) => {
+    if (removed) setNotice("Você foi removido da chamada por alguém da tripulação.");
     setSession((current) => (current && current.room === room ? null : current));
   }, []);
 
   if (!session) {
-    return <JoinPage user={user} onJoin={setSession} />;
+    return <JoinPage user={user} onJoin={setSession} notice={notice} onNoticeShown={() => setNotice(null)} />;
   }
 
   return (
