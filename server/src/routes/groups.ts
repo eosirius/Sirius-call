@@ -8,8 +8,10 @@ import {
   deleteChannel,
   deleteGroup,
   GROUP_LIMITS,
+  kickMember,
   leaveGroup,
   listGroupsFor,
+  setMemberRole,
   type GroupError,
 } from "../groups/groups.js";
 import {
@@ -20,24 +22,29 @@ import {
   revokeInvite,
   normalizeInviteCode,
 } from "../groups/invites.js";
+import { listMembers } from "../groups/members.js";
+import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { requireAccount } from "../middleware/requireSession.js";
-import { closeRoom, getRoomSnapshot } from "../services/livekit.js";
+import { closeRoom, getRoomSnapshot, removeSubjectFromRooms } from "../services/livekit.js";
 import { getDb } from "../storage/database.js";
 
 export const groupsRouter = Router();
 
 const ERRORS: Record<GroupError, { status: number; message: string }> = {
   "not-found": { status: 404, message: "Grupo ou canal não encontrado." },
-  forbidden: { status: 403, message: "Só quem criou o grupo pode fazer isso." },
+  forbidden: { status: 403, message: "Seu cargo nesta constelação não permite isso." },
   limit: {
     status: 409,
-    message: `Limite atingido (até ${GROUP_LIMITS.groupsPerOwner} grupos por conta, ${GROUP_LIMITS.channelsPerGroup} canais por grupo e ${INVITE_LIMITS.activePerGroup} convites ativos por grupo).`,
+    message: `Limite atingido (até ${GROUP_LIMITS.groupsPerOwner} grupos por conta, ${GROUP_LIMITS.channelsPerGroup} canais por grupo e ${INVITE_LIMITS.activePerGroup} convites ativos por grupo e ${MAX_MODERATORS} oficiais por grupo).`,
   },
   "last-channel": { status: 409, message: "Um grupo precisa ter pelo menos um canal." },
   full: { status: 409, message: `Este grupo está cheio (até ${GROUP_LIMITS.membersPerGroup} pessoas).` },
-  "owner-leave": { status: 409, message: "Quem criou o grupo não pode sair dele. Apague o grupo, se quiser encerrá-lo." },
+  "owner-leave": { status: 409, message: "O Comandante não pode sair da constelação. Apague-a, se quiser encerrá-la." },
+  hierarchy: { status: 403, message: "Você não pode fazer isso com alguém de cargo igual ou superior ao seu." },
+  self: { status: 409, message: "Isso não vale para você mesmo (para sair da constelação, use \"Sair\")." },
+  guest: { status: 409, message: "Convidados não podem ter cargo. Peça para a pessoa criar uma conta." },
 };
 
 export function sendGroupError(res: Response, error: GroupError): void {
@@ -90,7 +97,7 @@ groupsRouter.post("/", requireAccount, async (req, res, next) => {
   }
 });
 
-// DELETE /api/groups/:groupId   (só o dono)
+// DELETE /api/groups/:groupId   (só o Comandante)
 groupsRouter.delete("/:groupId", requireAccount, async (req, res, next) => {
   try {
     const result = await deleteGroup(getDb(), req.auth!.subjectId, req.params.groupId);
@@ -106,7 +113,7 @@ groupsRouter.delete("/:groupId", requireAccount, async (req, res, next) => {
   }
 });
 
-// POST /api/groups/:groupId/channels  { name }   (só o dono)
+// POST /api/groups/:groupId/channels  { name }   (Comandante e Oficiais)
 groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) => {
   try {
     const name = sanitizeLabel(req.body?.name);
@@ -123,7 +130,7 @@ groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) =
   }
 });
 
-// DELETE /api/groups/:groupId/channels/:channelId   (só o dono)
+// DELETE /api/groups/:groupId/channels/:channelId   (só o Comandante)
 groupsRouter.delete("/:groupId/channels/:channelId", requireAccount, async (req, res, next) => {
   try {
     const result = await deleteChannel(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId);
@@ -137,19 +144,19 @@ groupsRouter.delete("/:groupId/channels/:channelId", requireAccount, async (req,
   }
 });
 
-// ---- Convites (só o dono) -----------------------------------------------------------------------
+// ---- Convites (Comandante e Oficiais) -----------------------------------------------------------------------
 
 function publicInvite(invite: { code: string; createdAt: number; expiresAt: number | null; maxUses: number | null; uses: number }) {
   const { code, createdAt, expiresAt, maxUses, uses } = invite;
   return { code, createdAt, expiresAt, maxUses, uses };
 }
 
-// GET /api/groups/:groupId/invites
+// GET /api/groups/:groupId/invites  -> { invites: [{ code, createdAt, expiresAt, maxUses, uses, canRevoke }] }
 groupsRouter.get("/:groupId/invites", requireAccount, (req, res, next) => {
   try {
     const result = listInvites(getDb(), req.auth!.subjectId, req.params.groupId);
     if (!result.ok) return sendGroupError(res, result.error);
-    res.json({ invites: result.value.map(publicInvite) });
+    res.json({ invites: result.value.map((i) => ({ ...publicInvite(i), canRevoke: i.canRevoke })) });
   } catch (err) {
     next(err);
   }
@@ -187,7 +194,51 @@ groupsRouter.delete("/:groupId/invites/:code", requireAccount, async (req, res, 
   }
 });
 
-// POST /api/groups/:groupId/leave   (qualquer membro, inclusive convidado; o dono não pode)
+// ---- Tripulação e cargos ------------------------------------------------------------------------
+
+// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canSetRole }] }
+// Qualquer membro do grupo (inclusive convidado) vê a lista; os campos canKick/canSetRole dizem o que ELE pode fazer com cada pessoa.
+groupsRouter.get("/:groupId/members", (req, res, next) => {
+  try {
+    const result = listMembers(getDb(), req.auth!.subjectId, req.params.groupId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ members: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/groups/:groupId/members/:userId/role  { role: "moderator" | "member" }   (só o Comandante)
+groupsRouter.put("/:groupId/members/:userId/role", requireAccount, async (req, res, next) => {
+  try {
+    const role = req.body?.role;
+    if (!isAssignableRole(role)) {
+      res.status(400).json({ error: 'Cargo inválido (use "moderator" ou "member").' });
+      return;
+    }
+    const result = await setMemberRole(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId, role);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ role: result.value.role });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/groups/:groupId/members/:userId   (Comandante e Oficiais, só em quem tem nível menor)
+groupsRouter.delete("/:groupId/members/:userId", requireAccount, async (req, res, next) => {
+  try {
+    const result = await kickMember(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
+    if (!result.ok) return sendGroupError(res, result.error);
+
+    // Se a pessoa estava numa chamada de um canal do grupo, sai dela agora (melhor esforço; os dados já mudaram).
+    await removeSubjectFromRooms(result.value.roomNames, req.params.userId);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/leave   (qualquer membro, inclusive convidado; o Comandante não pode)
 groupsRouter.post("/:groupId/leave", async (req, res, next) => {
   try {
     const result = await leaveGroup(getDb(), req.auth!.subjectId, req.params.groupId);

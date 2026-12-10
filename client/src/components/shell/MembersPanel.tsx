@@ -1,70 +1,26 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../../hooks/useAuth";
-import { useFriends } from "../../hooks/useFriends";
 import type { Group } from "../../lib/api";
 import Avatar from "../Avatar";
+import FriendAction, { accountIdOf } from "../friends/FriendAction";
 import ProfileCard from "../profile/ProfileCard";
+import RoleTag from "../RoleTag";
 import ConstellationGlyph from "./ConstellationGlyph";
-
-/** O id da conta dentro da identidade do LiveKit ("usr_...<sufixo>"); convidados (gst_) não têm conta. */
-function accountIdOf(identity: string): string | null {
-  const id = identity.split(".")[0];
-  return id.startsWith("usr_") ? id : null;
-}
-
-/** Botão do cartão de alguém da tripulação: pedir amizade, aceitar o pedido dele, ou mostrar em que pé está. */
-function FriendAction({ userId }: { userId: string }) {
-  const { state } = useAuth();
-  const friends = useFriends();
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  if (!friends.enabled || !friends.overview || state.status !== "authenticated" || state.user.id === userId) return null;
-  const { overview } = friends;
-
-  const base = "mt-1 w-full rounded-lg px-3 py-1.5 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
-  if (overview.friends.some((f) => f.id === userId)) return <p className="mt-1 text-center text-xs text-gray-400">Vocês são amigos</p>;
-  if (overview.outgoing.some((p) => p.id === userId)) return <p className="mt-1 text-center text-xs text-gray-400">Pedido de amizade enviado</p>;
-  if (overview.blocked.some((p) => p.id === userId)) return <p className="mt-1 text-center text-xs text-gray-400">Você bloqueou esta pessoa</p>;
-  const incoming = overview.incoming.some((p) => p.id === userId);
-
-  async function act() {
-    setSending(true);
-    setError(null);
-    try {
-      if (incoming) await friends.accept(userId);
-      else await friends.request({ userId });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível enviar o pedido.");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  return (
-    <>
-      <button type="button" disabled={sending} onClick={() => void act()} className={`${base} bg-accent text-surface-900 hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60`}>
-        {incoming ? "Aceitar pedido de amizade" : "Adicionar amigo"}
-      </button>
-      {error && (
-        <p role="alert" className="mt-1 text-xs text-red-400">
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
+import MembersList from "./MembersList";
 
 interface MembersPanelProps {
   /** Constelação vista agora. */
   group: Group | null;
   onClose: () => void;
+  /** Consulta a lista de grupos de novo (depois de mudar um cargo ou expulsar alguém). */
+  onChanged: () => Promise<void>;
 }
 
 /**
  * A tripulação, num painel flutuante que abre pelo botão do topo (não é uma coluna fixa).
- * Por enquanto mostra quem está em chamada em cada canal; a lista completa de membros e os perfis vêm depois.
+ * Duas abas: quem está em chamada agora (por canal) e a lista completa, com cargos e, para quem pode, gestão.
  */
-export default function MembersPanel({ group, onClose }: MembersPanelProps) {
+export default function MembersPanel({ group, onClose, onChanged }: MembersPanelProps) {
+  const [tab, setTab] = useState<"call" | "all">("call");
   // Quem está com o cartão de perfil aberto (clique no nome).
   const [openIdentity, setOpenIdentity] = useState<string | null>(null);
   useEffect(() => {
@@ -81,7 +37,7 @@ export default function MembersPanel({ group, onClose }: MembersPanelProps) {
   return (
     <aside
       aria-label="Tripulação"
-      className="absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:right-3 md:top-20 md:w-80"
+      className="absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:right-3 md:top-20 md:w-96"
     >
       <header className="mb-3 flex items-center gap-3">
         {group && <ConstellationGlyph seed={group.id} className="h-8 w-8 shrink-0 text-accent-hover" />}
@@ -99,8 +55,34 @@ export default function MembersPanel({ group, onClose }: MembersPanelProps) {
         </button>
       </header>
 
+      {group && (
+        <div role="tablist" aria-label="Seções da tripulação" className="mb-3 flex gap-1 text-sm">
+          {(
+            [
+              ["call", "Em chamada"],
+              ["all", "Todos"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`rounded-lg px-2.5 py-1 outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
+                tab === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!group ? (
         <p className="text-sm text-gray-400">Escolha uma constelação para ver a tripulação.</p>
+      ) : tab === "all" ? (
+        <MembersList key={group.id} group={group} onChanged={onChanged} />
       ) : total === 0 ? (
         <p className="text-sm text-gray-400">Ninguém em chamada agora. Entre num canal para chamar o pessoal.</p>
       ) : (
@@ -120,11 +102,12 @@ export default function MembersPanel({ group, onClose }: MembersPanelProps) {
                         className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         <Avatar avatar={p.avatar} name={p.name} frame={p.frame} animateFrame className="h-7 w-7 text-xs" />
-                        <span className="truncate">{p.name}</span>
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                        <RoleTag role={p.role} />
                       </button>
                       {openIdentity === p.identity && (
                         <div className="mt-1">
-                          <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} badge={p.badge} subtitle={`em # ${channel.name}`} />
+                          <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} badge={p.badge} role={p.role} subtitle={`em # ${channel.name}`} />
                           {accountIdOf(p.identity) && <FriendAction userId={accountIdOf(p.identity)!} />}
                         </div>
                       )}

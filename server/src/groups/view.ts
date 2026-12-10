@@ -1,5 +1,7 @@
 import type { GroupRecord } from "../storage/types.js";
+import { subjectOfIdentity } from "../profile/activity.js";
 import { channelRoomName } from "./groups.js";
+import { permissionsOf, roleOf, staffOf, type Permission, type Role } from "./roles.js";
 
 /** Uma pessoa conectada numa sala agora. `avatar` é o texto descrito em profile/avatars.ts, `banner` o id de profile/banners.ts `frame` o de profile/frames.ts e `badge` o de profile/badges.ts (ou null). */
 export interface PresenceParticipant {
@@ -17,19 +19,30 @@ export interface RoomPresence {
   participants: PresenceParticipant[];
 }
 
+/** Quem está numa sala, já com o cargo que a pessoa tem NESTE grupo (calculado agora, não o que ela tinha ao entrar). */
+export interface ParticipantView extends PresenceParticipant {
+  role: Role;
+}
+
 export interface ChannelView {
   id: string;
   name: string;
   /** Nome da sala de chamada no LiveKit (é com ele que o app compara "em que canal estou"). */
   room: string;
-  participants: PresenceParticipant[];
+  participants: ParticipantView[];
 }
 
 export interface GroupView {
   id: string;
   name: string;
-  /** True se quem pediu é o dono e pode criar/apagar canais. */
+  /** True se quem pediu é o Comandante (dono). Continua aqui por compatibilidade; o app usa `role` e `permissions`. */
   isOwner: boolean;
+  /** O cargo de quem pediu neste grupo. */
+  role: Role;
+  /** O que o cargo de quem pediu permite (groups/roles.ts). O app só mostra botões a partir disto; quem decide é o servidor. */
+  permissions: Permission[];
+  /** Comandante e Oficiais (poucos ids), para o app saber o nível de quem escreveu uma mensagem. */
+  staff: { id: string; role: Role }[];
   memberCount: number;
   channels: ChannelView[];
 }
@@ -38,14 +51,21 @@ export interface GroupView {
 export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], subjectId: string): GroupView[] {
   const byName = new Map(rooms.map((r) => [r.name, r.participants]));
 
-  return groups.map((group) => ({
-    id: group.id,
-    name: group.name,
-    isOwner: group.ownerId === subjectId,
-    memberCount: group.memberIds.length,
-    channels: group.channels.map((channel) => {
-      const room = channelRoomName(channel.id);
-      return { id: channel.id, name: channel.name, room, participants: byName.get(room) ?? [] };
-    }),
-  }));
+  return groups.map((group) => {
+    const role = roleOf(group, subjectId) ?? "member";
+    return {
+      id: group.id,
+      name: group.name,
+      isOwner: role === "owner",
+      role,
+      permissions: permissionsOf(role),
+      staff: staffOf(group),
+      memberCount: group.memberIds.length,
+      channels: group.channels.map((channel) => {
+        const room = channelRoomName(channel.id);
+        const participants = (byName.get(room) ?? []).map((p) => ({ ...p, role: roleOf(group, subjectOfIdentity(p.identity)) ?? ("member" as const) }));
+        return { id: channel.id, name: channel.name, room, participants };
+      }),
+    };
+  });
 }

@@ -4,6 +4,7 @@ import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
 import { isDirectChannel } from "../../lib/chat/direct";
+import { canModerateMessage } from "../../lib/roles";
 import { buildCommands } from "../../lib/commands";
 import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
@@ -134,7 +135,7 @@ export default function AppFrame(props: AppFrameProps) {
         channelId={chatChannel.channel.id}
         channelName={chatChannel.channel.name}
         groupName={chatChannel.group.name}
-        isOwner={chatChannel.group.isOwner}
+        canModerate={(authorId) => canModerateMessage(chatChannel.group, user.id, authorId)}
         selfId={user.id}
         onClose={closeChat}
         closeLabel={props.chatCloseLabel ?? "Fechar chat"}
@@ -203,7 +204,7 @@ export default function AppFrame(props: AppFrameProps) {
 
       {props.dock(actions)}
 
-      {membersOpen && <MembersPanel group={viewed} onClose={() => setMembersOpen(false)} />}
+      {membersOpen && <MembersPanel group={viewed} onClose={() => setMembersOpen(false)} onChanged={props.refresh} />}
 
       {friendsOpen && friends.enabled && (
         <FriendsPanel

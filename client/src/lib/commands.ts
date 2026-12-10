@@ -1,4 +1,5 @@
 import type { Channel, Group } from "./api";
+import { can } from "./roles";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
 
 /** Um item da paleta de comandos (Ctrl+K). */
@@ -169,7 +170,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
   }
 
   const invitable = ctx.viewed;
-  if (invitable?.isOwner) {
+  if (invitable && can(invitable, "invites.manage")) {
     commands.push({
       id: "action:invite",
       kind: "action",

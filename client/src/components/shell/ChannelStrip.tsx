@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { createChannel, type Channel, type Group, type Participant } from "../../lib/api";
+import { can } from "../../lib/roles";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
 import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon } from "../icons";
@@ -123,7 +124,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
         })}
       </ul>
 
-      {group?.isOwner && (
+      {group && can(group, "channels.create") && (
         <div className="relative shrink-0">
           <button
             type="button"

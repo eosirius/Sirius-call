@@ -1,6 +1,7 @@
 import { isGuestId } from "../auth/sessions.js";
 import { dmPeer, recordDmMessage, recordDmRemoval } from "../friends/dm.js";
 import { findChannelForMember } from "../groups/groups.js";
+import { can, outranks, roleOf } from "../groups/roles.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import { recordMessage } from "../profile/activity.js";
@@ -64,14 +65,15 @@ interface Actor {
 }
 
 /**
- * Quem pode usar um canal e o que isso permite. Canal de grupo: os membros do grupo (o dono apaga mensagens de qualquer um).
- * Conversa direta (`dm:...`): só os dois amigos, e cada um apaga só as próprias.
+ * Quem pode usar um canal e o que isso permite. Canal de grupo: os membros do grupo; quem tem a permissão de moderar
+ * apaga mensagens de quem tem nível MENOR que o seu (groups/roles.ts). Conversa direta (`dm:...`): só os dois amigos,
+ * e cada um apaga só as próprias.
  */
 export interface ChannelAccess {
   /** Quem recebe o que acontece neste canal (os eventos de tempo real). */
   recipients: string[];
-  /** Quem pode apagar mensagens dos outros (null = ninguém). */
-  ownerId: string | null;
+  /** Esta pessoa pode apagar uma mensagem escrita por `authorId` (sem contar o caso de ser a própria autora)? */
+  canModerate: (authorId: string) => boolean;
   /** Só nas conversas diretas: o outro lado. */
   peerId: string | null;
 }
@@ -79,9 +81,17 @@ export interface ChannelAccess {
 /** O acesso de `subjectId` ao canal, ou null se o canal "não existe" para ele. */
 export function accessFor(db: DbStore, subjectId: string, channelId: string): ChannelAccess | null {
   const peerId = dmPeer(db, subjectId, channelId);
-  if (peerId) return { recipients: [subjectId, peerId], ownerId: null, peerId };
+  if (peerId) return { recipients: [subjectId, peerId], canModerate: () => false, peerId };
   const found = findChannelForMember(db, subjectId, channelId);
-  return found ? { recipients: found.group.memberIds, ownerId: found.group.ownerId, peerId: null } : null;
+  if (!found) return null;
+  const { group } = found;
+  const role = roleOf(group, subjectId);
+  return {
+    recipients: group.memberIds,
+    // Lê o grupo no momento da pergunta; quem já saiu do grupo tem nível 0 (qualquer moderador apaga as mensagens dele).
+    canModerate: (authorId) => can(role, "messages.moderate") && outranks(role, roleOf(group, authorId)),
+    peerId: null,
+  };
 }
 
 /** Escreve uma mensagem num canal. Só membros do grupo escrevem; para quem não é, o canal "não existe". */
@@ -130,7 +140,7 @@ export async function readMessages(
   return ok({ messages: page.messages.map((m) => toMessageView(db, m)), hasMore: page.hasMore });
 }
 
-/** Apaga uma mensagem: quem escreveu ou o dono do grupo. */
+/** Apaga uma mensagem: quem escreveu, ou um Comandante/Oficial com nível maior que o de quem escreveu. */
 export async function removeMessage(
   db: DbStore,
   store: MessageStore,
@@ -142,7 +152,7 @@ export async function removeMessage(
   if (!access) return fail("not-found");
   const message = await store.get(channelId, messageId);
   if (!message) return fail("not-found");
-  if (message.authorId !== subjectId && access.ownerId !== subjectId) return fail("forbidden");
+  if (message.authorId !== subjectId && !access.canModerate(message.authorId)) return fail("forbidden");
   await store.remove(channelId, messageId);
   if (access.peerId) {
     const [latest] = (await store.list(channelId, { limit: 1 })).messages.slice(-1);

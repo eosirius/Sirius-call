@@ -41,7 +41,7 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 
 - Uma **conta** cria grupos (até 10) e, dentro deles, canais de voz (até 20 por grupo). Todo grupo nasce com o canal "Geral".
 - Na lista de cada canal aparece **quem está conectado** agora. A lista atualiza a cada 5 segundos, e o servidor consulta o LiveKit no máximo uma vez a cada 3 segundos, não importa quantas pessoas estejam com o app aberto.
-- Só o dono cria e apaga canais e o grupo. Apagar um canal ou grupo desconecta quem estava dentro.
+- O **Comandante** (dono) apaga canais e o grupo; Comandante e **Oficiais** criam canais (veja "Cargos e hierarquia"). Apagar um canal ou grupo desconecta quem estava dentro.
 - Só **membros** veem e entram nos canais de um grupo. Os convites (veja abaixo) são o jeito de virar membro.
 - **Salas rápidas** continuam existindo: qualquer pessoa logada, inclusive convidado, entra digitando o nome da sala.
 - Os canais de grupo usam nomes internos que ninguém consegue digitar numa sala rápida, e não aparecem na lista pública de salas.
@@ -73,7 +73,7 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 
 - Todo canal de uma constelação tem **voz e texto**. O ícone de balão ao lado do nome do canal (no alto) e nos cartões do início abre o chat sem entrar na chamada; dentro da chamada, o botão de balão no dock abre o chat ao lado da sala. Também dá para abrir pela busca (Ctrl+K → "Chat de ...").
 - Dá para ler e escrever em outro canal **sem sair da chamada**: o chat toma o lugar da sala e o botão "Voltar à chamada" traz tudo de volta (microfone, fones e câmera continuam funcionando).
-- Mensagens chegam em tempo real e ficam salvas no Postgres: as **500 mais recentes de cada canal** (as mais antigas são apagadas), com "Mostrar mensagens mais antigas" para o histórico. Cada mensagem tem até **2000 caracteres**; Enter envia, Shift+Enter quebra a linha; links http/https ficam clicáveis. Quem escreveu ou o dono da constelação pode apagar uma mensagem. Há um limite de 8 mensagens a cada 10 segundos por pessoa.
+- Mensagens chegam em tempo real e ficam salvas no Postgres: as **500 mais recentes de cada canal** (as mais antigas são apagadas), com "Mostrar mensagens mais antigas" para o histórico. Cada mensagem tem até **2000 caracteres**; Enter envia, Shift+Enter quebra a linha; links http/https ficam clicáveis. Quem escreveu pode apagar a própria mensagem; Comandante e Oficiais também apagam as de quem tem nível menor. Há um limite de 8 mensagens a cada 10 segundos por pessoa.
 - Convidados leem e escrevem nos grupos em que entraram por convite. Salas rápidas não têm chat. Apagar um canal ou grupo apaga as mensagens dele.
 - O número vermelho mostra o que chegou nos canais enquanto o app estava aberto (ainda não guardamos "lido até aqui" no servidor, então ao reabrir o app a contagem começa do zero).
 - Como funciona: o app mantém uma conexão HTTP aberta (SSE, `/api/chat/stream`) que recebe as mensagens novas dos seus grupos; se ela cair, reconecta sozinha e busca o que perdeu. Enviar é um `POST`. Sem Socket.io. A tabela `messages` é criada sozinha no próximo deploy; nada a configurar. Sem `DATABASE_URL` (modo local) as mensagens ficam em `server/data/messages.json`.
@@ -89,12 +89,29 @@ Só **contas** têm amigos (convidados não). Tudo fica no mesmo armazenamento d
 - Ainda não há "ausente" automático nem chamada de voz direta.
 - Como funciona: o app recebe o evento SSE `friends` (amizade, status ou mensagem direta mudou) e também consulta `/api/friends` a cada 5 s com a aba visível.
 
+## Cargos e hierarquia
+
+Cada constelação tem três cargos, guardados no próprio grupo (`moderatorIds`; grupos antigos funcionam sem migração: ninguém é Oficial até o Comandante promover):
+
+| Cargo | Quem é | O que pode |
+| --- | --- | --- |
+| **Comandante** | Quem criou a constelação (só um) | Tudo: apagar a constelação e canais, promover e rebaixar Oficiais, e o que o Oficial faz |
+| **Oficial** | Contas escolhidas pelo Comandante (até 5) | Criar canais, criar e revogar convites, apagar mensagens e expulsar Tripulantes |
+| **Tripulante** | Todos os outros, inclusive convidados | Entrar, conversar, escrever e apagar as próprias mensagens |
+
+- **Regra de nível (sempre conferida no servidor):** ninguém expulsa, modera ou muda o cargo de quem tem nível **igual ou superior** ao seu, nem o de si mesmo. Na prática: Oficial não apaga mensagem de outro Oficial nem do Comandante; só revoga convites **que ele criou** (ou de quem já está abaixo dele); o Comandante apaga e expulsa qualquer um, menos a si mesmo.
+- **Convidados** são sempre Tripulantes: não podem ser promovidos, e continuam sem criar grupos nem gerenciar nada. O Comandante não pode sair (só apagar a constelação); a transferência do comando fica para uma próxima etapa.
+- **Onde aparece:** a tag do cargo é um texto pequeno, sem fundo e sem animação: na lista da Tripulação (aba "Em chamada" e aba "Todos", só para Comandante e Oficial) e na linha de baixo do cartão de perfil (aí também o "Tripulante"). Fica separada dos selos de conquista e não mexe em banners, molduras, DMs nem no modo desempenho.
+- **Gestão:** o painel da Tripulação tem a aba **Todos**, com todos os membros (em chamada ou não). Clicar numa pessoa abre o cartão; o Comandante vê "Tornar Oficial / Tirar cargo de Oficial" e quem tem permissão vê "Expulsar" (nas pessoas de nível menor).
+- **Expulsar** tira a pessoa do grupo na hora (ela deixa de ver os canais e o chat e é desconectada da chamada). Não é banimento: ela pode voltar com um convite válido, como Tripulante. Detalhe técnico: o token de acesso do LiveKit já emitido vale por até 6 h; o app não o reutiliza, mas um cliente modificado poderia reentrar na chamada nesse prazo.
+- Como o app decide o que mostrar: `GET /api/groups` devolve `role`, `permissions` e `staff` (Comandante e Oficiais) de cada constelação; o app só esconde botões a partir disso, e toda ação é validada de novo no servidor (`server/src/groups/roles.ts`, o único lugar da matriz de permissões).
+
 ## Convites
 
-- O **dono** do grupo abre o seletor de constelações no alto (ou usa Ctrl+K → "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
-- Cada convite tem um **código de 8 letras e números** (ex.: `K7QM-3XPD`) e um **link** (`https://seu-site/?convite=K7QM3XPD`). O dono pode copiar os dois e **revogar** o convite a qualquer momento.
+- O **Comandante ou um Oficial** abre o seletor de constelações no alto (ou usa Ctrl+K → "Convidar amigos") e cria um convite escolhendo a validade (1 hora, 1 dia, 7 dias ou sem validade) e o número de usos (ilimitado, 1, 5 ou 10). Até 10 convites ativos por grupo; um grupo tem no máximo 25 membros.
+- Cada convite tem um **código de 8 letras e números** (ex.: `K7QM-3XPD`) e um **link** (`https://seu-site/?convite=K7QM3XPD`). Quem gerencia convites pode copiar os dois e **revogar** o convite (o Oficial só revoga os que criou).
 - Quem recebe o link e ainda não tem login vê "Você foi convidado para o grupo X" na tela de entrada, cria a conta (ou entra como convidado) e já cai no grupo. Quem já tem login entra direto; quem tem só o código usa o seletor de constelações → **Nova constelação ou convite**.
-- Convidados (sem conta) entram em grupos por convite, mas não criam grupos nem convites. Quem não é dono pode **Sair da constelação** pelo mesmo seletor; o dono só pode apagar o grupo.
+- Convidados (sem conta) entram em grupos por convite, mas não criam grupos nem convites. Quem não é o Comandante pode **Sair da constelação** pelo mesmo seletor; o Comandante só pode apagar o grupo.
 - Segurança: o código tem mais de 800 bilhões de combinações, a consulta é limitada por IP e o servidor responde igual para convite inexistente, expirado, revogado ou esgotado.
 - O app não tem barra lateral fixa. No alto fica o "horizonte": o seletor de **constelações** (seus grupos, cada um com uma figura de estrelas própria), a **faixa de canais de voz** (com quem está em cada um) e os botões de tripulação e busca. Embaixo fica o **dock flutuante** (perfil, atalhos e, na chamada, microfone, fones, câmera, tela, configurações e sair).
 - **Ctrl+K** (Cmd+K no Mac) abre a busca: digite parte do nome de um canal, constelação ou ação (ex.: "jogos", "perfil", "convidar") e aperte Enter. Dá para trocar de canal sem tirar as mãos do teclado, inclusive dentro da chamada.
@@ -172,13 +189,16 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | GET | `/api/rooms` | Logado. Lista as salas rápidas ativas e quem está em cada uma (canais de grupo ficam de fora) |
 | GET | `/api/groups` | Logado. Seus grupos, com os canais e quem está conectado em cada um |
 | POST | `/api/groups` | Só conta. `{ name }`: cria um grupo (com o canal "Geral") |
-| DELETE | `/api/groups/:groupId` | Só o dono. Apaga o grupo |
-| POST | `/api/groups/:groupId/channels` | Só o dono. `{ name }`: cria um canal |
-| DELETE | `/api/groups/:groupId/channels/:channelId` | Só o dono. Apaga um canal (o último não pode) |
-| GET | `/api/groups/:groupId/invites` | Só conta, dono. Lista os convites ativos do grupo |
-| POST | `/api/groups/:groupId/invites` | Só conta, dono. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
-| DELETE | `/api/groups/:groupId/invites/:code` | Só conta, dono. Revoga o convite |
-| POST | `/api/groups/:groupId/leave` | Membro (não dono). Sai do grupo |
+| DELETE | `/api/groups/:groupId` | Só o Comandante. Apaga o grupo |
+| POST | `/api/groups/:groupId/channels` | Comandante e Oficiais. `{ name }`: cria um canal |
+| DELETE | `/api/groups/:groupId/channels/:channelId` | Só o Comandante. Apaga um canal (o último não pode) |
+| GET | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. Lista os convites ativos, cada um com `canRevoke` |
+| POST | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
+| DELETE | `/api/groups/:groupId/invites/:code` | Só conta, Comandante ou Oficial (Oficial só os próprios ou de quem está abaixo). `403` se o nível não permite |
+| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canSetRole }] }` |
+| PUT | `/api/groups/:groupId/members/:userId/role` | Só o Comandante. `{ role: "moderator"\|"member" }`; `403` hierarquia, `409` si mesmo ou convidado ou teto de 5 Oficiais |
+| DELETE | `/api/groups/:groupId/members/:userId` | Comandante e Oficiais, só em quem tem nível menor. Expulsa e desconecta da chamada |
+| POST | `/api/groups/:groupId/leave` | Membro (não Comandante). Sai do grupo |
 | GET | `/api/auth/me` (e login/cadastro/convidado) | Também devolvem `avatar` (`p:rigel`, `u:<chave>` ou `null`), `banner`, `frame` e `badge` (id ou `null`). Cadastro e convidado aceitam `avatar` opcional (um id de boneco, ex.: `rigel`) |
 | PUT | `/api/profile/avatar` | Logado. `{ preset: "rigel" }`: escolhe um boneco de Órion |
 | DELETE | `/api/profile/avatar` | Logado. Remove o avatar (apaga a foto, se havia) |
@@ -193,7 +213,7 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | GET | `/api/chat/stream` | Logado. Conexão SSE: eventos `ready`, `message` (`{ message }`), `removed` (`{ channelId, id }`) e `friends` (`{ reason }`), dos canais dos seus grupos e das suas conversas diretas |
 | GET | `/api/chat/:canal/messages` | Logado, membro do grupo (ou, numa conversa `dm:...`, um dos dois amigos). `?before=<id>` (histórico), `?after=<id>` (recuperar), `?limit=` (até 100). Devolve `{ messages, hasMore }` |
 | POST | `/api/chat/:canal/messages` | Logado, membro. `{ body }` (até 2000 caracteres). `429` se mandar rápido demais |
-| DELETE | `/api/chat/:canal/messages/:id` | Quem escreveu ou o dono do grupo |
+| DELETE | `/api/chat/:canal/messages/:id` | Quem escreveu, ou Comandante/Oficial com nível maior que o de quem escreveu (DMs: só quem escreveu) |
 | GET | `/api/profile/banners` | Só conta. `{ banner, photoKey, ageDays, items: [{ id, kind, requiredDays, unlocked, daysLeft, animated }], next }` |
 | GET | `/api/profile/frames` | Só conta. `{ frame, ageDays, items: [{ id, requiredDays, animated, unlocked, daysLeft }], next }` |
 | GET | `/api/profile/collection` | Só conta. `{ now, createdAt, ageDays, banners, frames, badges: { badge, items }, achievements, stats }` (o que a aba Coleção mostra; `now` é o relógio do servidor para os prazos) |

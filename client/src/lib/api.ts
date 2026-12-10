@@ -55,7 +55,22 @@ export interface Participant {
   frame?: string | null;
   /** Id do selo (veja lib/badges/catalog.ts) ou null. */
   badge?: string | null;
+  /** O cargo desta pessoa NESTE grupo (o servidor calcula na hora). Ausente em salas rápidas. */
+  role?: Role;
 }
+
+/** Cargo numa constelação: Comandante (dono), Oficial (moderador) ou Tripulante. */
+export type Role = "owner" | "moderator" | "member";
+
+/** O que um cargo pode fazer. O servidor manda a lista pronta; o app só decide o que mostrar. */
+export type Permission =
+  | "channels.create"
+  | "channels.delete"
+  | "group.delete"
+  | "roles.manage"
+  | "invites.manage"
+  | "members.kick"
+  | "messages.moderate";
 
 export interface Channel {
   id: string;
@@ -69,8 +84,14 @@ export interface Channel {
 export interface Group {
   id: string;
   name: string;
-  /** Só o dono cria e apaga canais e convites. */
+  /** True se você é o Comandante (dono). Para decidir o que mostrar, use `permissions` (lib/roles.ts `can`). */
   isOwner: boolean;
+  /** Seu cargo nesta constelação. */
+  role: Role;
+  /** O que o seu cargo permite. */
+  permissions: Permission[];
+  /** Comandante e Oficiais (quem não está aqui é Tripulante). */
+  staff: { id: string; role: Role }[];
   memberCount: number;
   channels: Channel[];
 }
@@ -84,6 +105,24 @@ export interface Invite {
   /** null = sem limite de usos. */
   maxUses: number | null;
   uses: number;
+  /** Você pode revogar este convite (Oficial só revoga os próprios). */
+  canRevoke?: boolean;
+}
+
+/** Uma pessoa da tripulação (a lista completa, esteja ou não numa chamada). */
+export interface GroupMember {
+  id: string;
+  name: string;
+  guest: boolean;
+  role: Role;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  /** Você pode expulsar esta pessoa. */
+  canKick: boolean;
+  /** Você pode dar ou tirar o cargo de Oficial desta pessoa. */
+  canSetRole: boolean;
 }
 
 /** Resposta de login, cadastro e convidado. */
@@ -273,6 +312,27 @@ export function revokeInvite(groupId: string, code: string): Promise<void> {
   return request<void>(`/api/groups/${encodeURIComponent(groupId)}/invites/${encodeURIComponent(code)}`, {
     method: "DELETE",
   });
+}
+
+// ---- Tripulação e cargos ------------------------------------------------------------------------
+
+export async function fetchMembers(groupId: string): Promise<GroupMember[]> {
+  const data = await request<{ members: GroupMember[] }>(`/api/groups/${encodeURIComponent(groupId)}/members`);
+  return data.members;
+}
+
+/** Só o Comandante: dá ("moderator") ou tira ("member") o cargo de Oficial. */
+export async function setMemberRole(groupId: string, userId: string, role: "moderator" | "member"): Promise<void> {
+  await request<{ role: string }>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/role`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+}
+
+/** Comandante e Oficiais, só em quem tem nível menor. */
+export function kickMember(groupId: string, userId: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
 }
 
 export function leaveGroup(groupId: string): Promise<void> {

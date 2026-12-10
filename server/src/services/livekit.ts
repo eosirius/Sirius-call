@@ -122,6 +122,25 @@ export async function closeRoom(name: string): Promise<void> {
 }
 
 /**
+ * Desconecta uma pessoa de todas as salas dadas (ao ser expulsa de um grupo). Consulta cada sala na hora (sem o cache)
+ * e tira todas as conexões dela. "Melhor esforço": sala vazia ou LiveKit fora do ar não impede a expulsão, que já valeu nos dados.
+ */
+export async function removeSubjectFromRooms(roomNames: string[], subjectId: string): Promise<void> {
+  await Promise.all(
+    roomNames.map(async (room) => {
+      try {
+        const participants = await roomService.listParticipants(room);
+        await Promise.all(
+          participants.filter((p) => belongsTo(p.identity, subjectId)).map((p) => roomService.removeParticipant(room, p.identity).catch(() => undefined))
+        );
+      } catch {
+        // Sala inexistente (ninguém nela) ou LiveKit indisponível.
+      }
+    })
+  );
+}
+
+/**
  * Confere as credenciais do LiveKit ao iniciar e escreve o resultado no log, sem revelar o segredo:
  * só o tamanho e uma "impressão digital" curta, que dá para comparar entre o seu PC e o Render
  * (se forem iguais nos dois, o segredo é o mesmo).

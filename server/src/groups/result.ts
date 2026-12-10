@@ -6,7 +6,10 @@ export type GroupError =
   | "limit"
   | "last-channel"
   | "full"
-  | "owner-leave";
+  | "owner-leave"
+  | "hierarchy"
+  | "self"
+  | "guest";
 
 export type GroupResult<T> = { ok: true; value: T } | { ok: false; error: GroupError };
 

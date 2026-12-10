@@ -103,6 +103,11 @@ export interface GroupRecord {
   ownerId: string;
   /** Quem pode ver e entrar nos canais (inclui o dono). Os convites da Etapa 4 acrescentam gente aqui. */
   memberIds: string[];
+  /**
+   * Os Oficiais (moderadores) do grupo. Sem o campo = nenhum (grupos antigos continuam valendo, sem migração).
+   * Quem manda é groups/roles.ts: dono, convidado e quem saiu do grupo nunca contam como Oficial, mesmo que o id esteja aqui.
+   */
+  moderatorIds?: string[];
   channels: ChannelRecord[];
   createdAt: number;
 }

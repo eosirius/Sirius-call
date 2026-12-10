@@ -17,8 +17,8 @@ interface ChatPanelProps {
   groupName: string;
   /** "#" nos canais, "@" nas mensagens diretas. */
   prefix?: "#" | "@";
-  /** Eu sou o dono do grupo (posso apagar mensagens de qualquer pessoa). */
-  isOwner: boolean;
+  /** Pode apagar a mensagem de `authorId` (Comandante/Oficial com nível maior; o servidor confere). Sem isto, só as próprias. */
+  canModerate?: (authorId: string) => boolean;
   selfId: string;
   onClose: () => void;
   closeLabel: string;
@@ -70,7 +70,7 @@ function Row({
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
-export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", isOwner, selfId, onClose, closeLabel, layout }: ChatPanelProps) {
+export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, selfId, onClose, closeLabel, layout }: ChatPanelProps) {
   const { store, ensureLoaded, loadMore, send, remove } = useChat();
   const chat = useChannelChat(channelId);
   const connection = useChatConnection();
@@ -215,7 +215,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   message={message}
                   grouped={continuesGroup(messages[i - 1], message)}
                   mine={message.authorId === selfId}
-                  canDelete={isOwner || message.authorId === selfId}
+                  canDelete={message.authorId === selfId || (canModerate?.(message.authorId) ?? false)}
                   onDelete={() => void remove(channelId, message.id).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível apagar."))}
                 />
               ))}

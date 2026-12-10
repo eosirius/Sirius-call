@@ -24,7 +24,7 @@ const selectClass =
 const smallButton =
   "rounded bg-surface-600 px-2 py-1 text-xs font-medium transition hover:bg-accent hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-white outline-none";
 
-/** Janela do dono do grupo: cria convites (link ou código), copia e revoga. */
+/** Janela de quem gerencia convites (Comandante e Oficiais): cria convites (link ou código), copia e revoga (Oficial só os próprios). */
 export default function InviteDialog({ group, onClose }: InviteDialogProps) {
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [expiresIn, setExpiresIn] = useState<InviteExpiry>("7d");
@@ -139,7 +139,7 @@ export default function InviteDialog({ group, onClose }: InviteDialogProps) {
             <li key={invite.code} className="rounded bg-surface-800 p-3">
               <div className="flex items-center justify-between gap-2">
                 <code className="text-base font-semibold tracking-wider">{formatInviteCode(invite.code)}</code>
-                <ConfirmButton label="Revogar" confirmLabel="Revogar?" onConfirm={() => handleRevoke(invite.code)} />
+                {invite.canRevoke !== false && <ConfirmButton label="Revogar" confirmLabel="Revogar?" onConfirm={() => handleRevoke(invite.code)} />}
               </div>
               <p className="mt-0.5 text-xs text-gray-400">
                 {describeExpiry(invite.expiresAt)} · {describeUses(invite.uses, invite.maxUses)}

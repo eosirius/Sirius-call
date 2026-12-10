@@ -2,6 +2,7 @@ import type { DbStore } from "../storage/database.js";
 import type { ChannelRecord, GroupRecord } from "../storage/types.js";
 import { isGuestId, newId } from "../auth/sessions.js";
 import { fail, ok, type GroupResult } from "./result.js";
+import { can, isAssignableRole, MAX_MODERATORS, outranks, roleOf, type AssignableRole, type Permission, type Role } from "./roles.js";
 
 export type { GroupError, GroupResult } from "./result.js";
 
@@ -82,28 +83,44 @@ export async function createGroup(
   });
 }
 
-/** Procura o grupo e confere se quem pede é o dono. Quem nem é membro recebe "not-found". */
-export function ownedGroup(groups: GroupRecord[], ownerId: string, groupId: string): GroupResult<GroupRecord> {
-  const group = groups.find((g) => g.id === groupId && g.memberIds.includes(ownerId));
-  if (!group) return fail("not-found");
-  if (group.ownerId !== ownerId) return fail("forbidden");
-  return ok(group);
+/**
+ * Procura o grupo e confere se o cargo de quem pede tem a permissão. Quem nem é membro recebe "not-found"
+ * (o grupo "não existe" para ele); membro sem a permissão recebe "forbidden". Devolve também o cargo, para
+ * quem chama poder aplicar a regra de hierarquia sobre o alvo.
+ */
+export function authorizedGroup(
+  groups: GroupRecord[],
+  actorId: string,
+  groupId: string,
+  permission: Permission
+): GroupResult<{ group: GroupRecord; role: Role }> {
+  const group = groups.find((g) => g.id === groupId);
+  const role = group ? roleOf(group, actorId) : null;
+  if (!group || !role) return fail("not-found");
+  if (!can(role, permission)) return fail("forbidden");
+  return ok({ group, role });
+}
+
+/** Tira uma pessoa do grupo (membro e Oficial). Quem chama já conferiu tudo. */
+function removeMember(group: GroupRecord, subjectId: string): void {
+  group.memberIds = group.memberIds.filter((id) => id !== subjectId);
+  if (group.moderatorIds) group.moderatorIds = group.moderatorIds.filter((id) => id !== subjectId);
 }
 
 export async function createChannel(
   db: DbStore,
-  ownerId: string,
+  actorId: string,
   groupId: string,
   name: string,
   now: number = Date.now()
 ): Promise<GroupResult<ChannelRecord>> {
   return db.update((data) => {
-    const found = ownedGroup(data.groups, ownerId, groupId);
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.create");
     if (!found.ok) return found;
-    if (found.value.channels.length >= GROUP_LIMITS.channelsPerGroup) return fail("limit");
+    if (found.value.group.channels.length >= GROUP_LIMITS.channelsPerGroup) return fail("limit");
 
     const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now };
-    found.value.channels.push(channel);
+    found.value.group.channels.push(channel);
     return ok(channel);
   });
 }
@@ -111,15 +128,15 @@ export async function createChannel(
 /** Remove um canal. Devolve o nome da sala dele, para o servidor poder desconectar quem estiver dentro. */
 export async function deleteChannel(
   db: DbStore,
-  ownerId: string,
+  actorId: string,
   groupId: string,
   channelId: string
 ): Promise<GroupResult<{ roomName: string }>> {
   return db.update((data) => {
-    const found = ownedGroup(data.groups, ownerId, groupId);
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.delete");
     if (!found.ok) return found;
 
-    const group = found.value;
+    const group = found.value.group;
     if (!group.channels.some((c) => c.id === channelId)) return fail("not-found");
     if (group.channels.length <= 1) return fail("last-channel");
 
@@ -131,14 +148,14 @@ export async function deleteChannel(
 /** Apaga o grupo. Devolve as salas dos canais para desconectar quem estiver dentro. */
 export async function deleteGroup(
   db: DbStore,
-  ownerId: string,
+  actorId: string,
   groupId: string
 ): Promise<GroupResult<{ roomNames: string[] }>> {
   return db.update((data) => {
-    const found = ownedGroup(data.groups, ownerId, groupId);
+    const found = authorizedGroup(data.groups, actorId, groupId, "group.delete");
     if (!found.ok) return found;
 
-    const roomNames = found.value.channels.map((c) => channelRoomName(c.id));
+    const roomNames = found.value.group.channels.map((c) => channelRoomName(c.id));
     data.groups = data.groups.filter((g) => g.id !== groupId);
     data.invites = data.invites.filter((i) => i.groupId !== groupId); // convites do grupo apagado morrem junto
     return ok({ roomNames });
@@ -152,8 +169,71 @@ export async function leaveGroup(db: DbStore, subjectId: string, groupId: string
     if (!group) return fail("not-found");
     if (group.ownerId === subjectId) return fail("owner-leave");
 
-    group.memberIds = group.memberIds.filter((id) => id !== subjectId);
+    removeMember(group, subjectId);
     return ok(true as const);
+  });
+}
+
+/**
+ * Expulsa alguém do grupo. Exige a permissão de expulsar E nível estritamente maior que o do alvo
+ * (ninguém expulsa igual ou superior, nem a si mesmo: para sair existe `leaveGroup`).
+ * Devolve as salas dos canais, para o servidor desconectar a pessoa se ela estiver numa chamada.
+ */
+export async function kickMember(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  targetId: string
+): Promise<GroupResult<{ roomNames: string[] }>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "members.kick");
+    if (!found.ok) return found;
+    const { group, role } = found.value;
+
+    const targetRole = roleOf(group, targetId);
+    if (!targetRole) return fail("not-found");
+    if (targetId === actorId) return fail("self");
+    if (!outranks(role, targetRole)) return fail("hierarchy");
+
+    removeMember(group, targetId);
+    return ok({ roomNames: group.channels.map((c) => channelRoomName(c.id)) });
+  });
+}
+
+/**
+ * Dá ou tira o cargo de Oficial. Só quem tem "roles.manage" (o Comandante), só em quem ele supera em nível,
+ * nunca em convidados e com um teto de Oficiais por constelação. Repetir o mesmo cargo não muda nada.
+ */
+export async function setMemberRole(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  targetId: string,
+  newRole: AssignableRole
+): Promise<GroupResult<{ role: AssignableRole }>> {
+  if (!isAssignableRole(newRole)) return fail("forbidden");
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "roles.manage");
+    if (!found.ok) return found;
+    const { group, role } = found.value;
+
+    const targetRole = roleOf(group, targetId);
+    if (!targetRole) return fail("not-found");
+    if (targetId === actorId) return fail("self");
+    if (!outranks(role, targetRole)) return fail("hierarchy");
+    if (newRole === "moderator" && isGuestId(targetId)) return fail("guest");
+
+    const moderators = [...new Set(group.moderatorIds ?? [])].filter((id) => roleOf(group, id) === "moderator"); // sem repetidos nem ids que já não valem
+    if (newRole === "moderator") {
+      if (!moderators.includes(targetId)) {
+        if (moderators.length >= MAX_MODERATORS) return fail("limit");
+        moderators.push(targetId);
+      }
+    } else {
+      moderators.splice(0, moderators.length, ...moderators.filter((id) => id !== targetId));
+    }
+    group.moderatorIds = moderators; // também faxina ids que já não valiam (saíram, etc.)
+    return ok({ role: newRole });
   });
 }
 
@@ -177,7 +257,7 @@ export async function pruneGuestMembers(db: DbStore, now: number = Date.now()): 
     let removed = 0;
     for (const group of data.groups) {
       const before = group.memberIds.length;
-      group.memberIds = group.memberIds.filter((id) => !isStale(id));
+      for (const id of group.memberIds.filter(isStale)) removeMember(group, id);
       removed += before - group.memberIds.length;
     }
     return removed;

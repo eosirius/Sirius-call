@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useState } from "react";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { useAuth } from "../../hooks/useAuth";
+import { fetchMembers, kickMember, setMemberRole, type Group, type GroupMember } from "../../lib/api";
+import Avatar from "../Avatar";
+import Badge from "../Badge";
+import FriendAction from "../friends/FriendAction";
+import ConfirmButton from "../groups/ConfirmButton";
+import ProfileCard from "../profile/ProfileCard";
+import RoleTag from "../RoleTag";
+
+interface MembersListProps {
+  group: Group;
+  /** Consulta a lista de grupos de novo (cargo ou expulsão mudam o que o resto do app mostra). */
+  onChanged: () => Promise<void>;
+}
+
+const actionButton =
+  "rounded-lg bg-surface-600 px-2.5 py-1 text-xs font-medium outline-none transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-60";
+
+/**
+ * A tripulação completa (esteja ou não em chamada), do cargo mais alto para o mais baixo. Quem tem permissão vê, em cada
+ * pessoa de nível menor, os botões de cargo e de expulsão; o servidor confere tudo de novo, então estes botões são só comodidade.
+ */
+export default function MembersList({ group, onChanged }: MembersListProps) {
+  const { state } = useAuth();
+  const selfId = state.status === "authenticated" ? state.user.id : null;
+  const [members, setMembers] = useState<GroupMember[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const load = useAsyncAction();
+  const act = useAsyncAction();
+  const { run: runLoad } = load;
+  const groupId = group.id;
+
+  const reload = useCallback(
+    () =>
+      runLoad(async () => {
+        setMembers(await fetchMembers(groupId));
+      }, "Não foi possível carregar a tripulação."),
+    [groupId, runLoad]
+  );
+
+  // Carrega ao abrir e atualiza de vez em quando enquanto a aba está à vista (cargos mudam, gente entra e sai).
+  useEffect(() => {
+    void reload();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void reload();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [reload]);
+
+  function change(action: () => Promise<void>, fallback: string) {
+    void act.run(async () => {
+      await action();
+      await Promise.all([reload(), onChanged()]);
+    }, fallback);
+  }
+
+  if (members === null) {
+    return load.error ? (
+      <p role="alert" className="text-sm text-red-400">
+        {load.error}
+      </p>
+    ) : (
+      <p className="text-sm text-gray-400">Carregando a tripulação...</p>
+    );
+  }
+
+  return (
+    <>
+      {(act.error || load.error) && (
+        <p role="alert" className="mb-2 rounded bg-red-500/10 px-2 py-1 text-xs text-red-400">
+          {act.error ?? load.error}
+        </p>
+      )}
+      <ul className="space-y-1" aria-label="Tripulação">
+        {members.map((m) => {
+          const isMe = m.id === selfId;
+          const open = openId === m.id;
+          return (
+            <li key={m.id}>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpenId(open ? null : m.id)}
+                className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Avatar avatar={m.avatar} name={m.name} frame={m.frame} className="h-7 w-7 text-xs" />
+                <span className="min-w-0 flex-1 truncate">
+                  {m.name}
+                  {isMe && <span className="text-gray-400"> (você)</span>}
+                </span>
+                <Badge badge={m.badge} compact />
+                <RoleTag role={m.role} />
+              </button>
+
+              {open && (
+                <div className="mt-1">
+                  <ProfileCard
+                    name={m.name}
+                    avatar={m.avatar}
+                    banner={m.banner}
+                    frame={m.frame}
+                    badge={m.badge}
+                    role={m.role}
+                    subtitle={m.guest ? "Convidado" : undefined}
+                  />
+                  {!m.guest && !isMe && <FriendAction userId={m.id} />}
+                  {(m.canSetRole || m.canKick) && (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
+                      {m.canSetRole && (
+                        <button
+                          type="button"
+                          disabled={act.loading}
+                          className={actionButton}
+                          onClick={() => change(() => setMemberRole(group.id, m.id, m.role === "moderator" ? "member" : "moderator"), "Não foi possível mudar o cargo.")}
+                        >
+                          {m.role === "moderator" ? "Tirar cargo de Oficial" : "Tornar Oficial"}
+                        </button>
+                      )}
+                      {m.canKick && (
+                        <ConfirmButton
+                          label="Expulsar"
+                          confirmLabel="Expulsar mesmo?"
+                          onConfirm={() => change(() => kickMember(group.id, m.id), "Não foi possível expulsar.")}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}

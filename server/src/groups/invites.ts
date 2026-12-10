@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
 import type { DbStore } from "../storage/database.js";
 import type { GroupRecord, InviteRecord } from "../storage/types.js";
-import { GROUP_LIMITS, ownedGroup } from "./groups.js";
+import { authorizedGroup, GROUP_LIMITS } from "./groups.js";
 import { fail, ok, type GroupResult } from "./result.js";
+import { outranks, roleOf } from "./roles.js";
 
 export const INVITE_LIMITS = {
   /** Convites ativos ao mesmo tempo, por grupo. */
@@ -70,17 +71,17 @@ export function isInviteUsable(invite: InviteRecord, now: number): boolean {
   return (invite.expiresAt === null || invite.expiresAt > now) && (invite.maxUses === null || invite.uses < invite.maxUses);
 }
 
-// ---- Gestão (só o dono) -------------------------------------------------------------------------
+// ---- Gestão (Comandante e Oficiais) -------------------------------------------------------------------------
 
 export async function createInvite(
   db: DbStore,
-  ownerId: string,
+  actorId: string,
   groupId: string,
   options: InviteOptions,
   now: number = Date.now()
 ): Promise<GroupResult<InviteRecord>> {
   return db.update((data) => {
-    const found = ownedGroup(data.groups, ownerId, groupId);
+    const found = authorizedGroup(data.groups, actorId, groupId, "invites.manage");
     if (!found.ok) return found;
 
     // Aproveita para limpar convites vencidos ou esgotados.
@@ -93,7 +94,7 @@ export async function createInvite(
     const invite: InviteRecord = {
       code,
       groupId,
-      createdBy: ownerId,
+      createdBy: actorId,
       createdAt: now,
       expiresAt: options.ttlMs === null ? null : now + options.ttlMs,
       maxUses: options.maxUses,
@@ -105,23 +106,44 @@ export async function createInvite(
 }
 
 /** Convites ativos de um grupo, do mais novo para o mais antigo. */
-export function listInvites(db: DbStore, ownerId: string, groupId: string, now: number = Date.now()): GroupResult<InviteRecord[]> {
-  const found = ownedGroup(db.get().groups, ownerId, groupId);
+/**
+ * Quem pode revogar este convite: o Comandante (qualquer um), ou quem o criou, ou quem tem nível maior que o de quem o criou
+ * (se o criador já saiu do grupo ou foi rebaixado, ele conta como nível menor). Um Oficial não revoga convite de outro Oficial.
+ */
+export function canRevokeInvite(group: GroupRecord, actorId: string, invite: InviteRecord): boolean {
+  const actorRole = roleOf(group, actorId);
+  if (actorRole === "owner") return true;
+  if (invite.createdBy === actorId) return actorRole !== null;
+  return outranks(actorRole, roleOf(group, invite.createdBy));
+}
+
+/** Convites ativos de um grupo, do mais novo para o mais antigo, cada um dizendo se `actorId` pode revogá-lo. */
+export function listInvites(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  now: number = Date.now()
+): GroupResult<(InviteRecord & { canRevoke: boolean })[]> {
+  const found = authorizedGroup(db.get().groups, actorId, groupId, "invites.manage");
   if (!found.ok) return found;
+  const { group } = found.value;
 
   return ok(
     db
       .get()
       .invites.filter((i) => i.groupId === groupId && isInviteUsable(i, now))
       .sort((a, b) => b.createdAt - a.createdAt)
+      .map((i) => ({ ...i, canRevoke: canRevokeInvite(group, actorId, i) }))
   );
 }
 
-export async function revokeInvite(db: DbStore, ownerId: string, groupId: string, code: string): Promise<GroupResult<true>> {
+export async function revokeInvite(db: DbStore, actorId: string, groupId: string, code: string): Promise<GroupResult<true>> {
   return db.update((data) => {
-    const found = ownedGroup(data.groups, ownerId, groupId);
+    const found = authorizedGroup(data.groups, actorId, groupId, "invites.manage");
     if (!found.ok) return found;
-    if (!data.invites.some((i) => i.groupId === groupId && i.code === code)) return fail("not-found");
+    const invite = data.invites.find((i) => i.groupId === groupId && i.code === code);
+    if (!invite) return fail("not-found");
+    if (!canRevokeInvite(found.value.group, actorId, invite)) return fail("hierarchy");
 
     data.invites = data.invites.filter((i) => !(i.groupId === groupId && i.code === code));
     return ok(true as const);

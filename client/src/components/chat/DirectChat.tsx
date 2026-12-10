@@ -45,7 +45,6 @@ export default function DirectChat({ friend, selfId, onClose, closeLabel, layout
       channelName={friend.name}
       groupName="Mensagem direta"
       prefix="@"
-      isOwner={false}
       selfId={selfId}
       onClose={onClose}
       closeLabel={closeLabel}

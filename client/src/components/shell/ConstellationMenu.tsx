@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { deleteChannel, deleteGroup, leaveGroup, type AuthUser, type Group } from "../../lib/api";
+import { can } from "../../lib/roles";
 import ConfirmButton from "../groups/ConfirmButton";
 import { BoltIcon, CheckIcon, ChevronDownIcon, PlusIcon, UsersIcon } from "../icons";
 import ConstellationGlyph from "./ConstellationGlyph";
@@ -155,48 +156,50 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
                 <div className="my-2 h-px bg-surface-600" />
                 <h2 className="truncate px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">{viewed.name}</h2>
 
-                {viewed.isOwner ? (
+                {can(viewed, "invites.manage") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      onInvite(viewed);
+                    }}
+                    className={item}
+                  >
+                    <UsersIcon className="h-5 w-5 shrink-0 text-gray-300" />
+                    <span>Convidar amigos</span>
+                  </button>
+                )}
+
+                {can(viewed, "channels.delete") && viewed.channels.length > 1 && (
                   <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        close();
-                        onInvite(viewed);
-                      }}
-                      className={item}
-                    >
-                      <UsersIcon className="h-5 w-5 shrink-0 text-gray-300" />
-                      <span>Convidar amigos</span>
-                    </button>
-
-                    {viewed.channels.length > 1 && (
-                      <>
-                        <p className="px-2.5 pt-2 text-xs text-gray-400">Apagar canais</p>
-                        <ul className="px-2.5 py-1" aria-label="Canais da constelação">
-                          {viewed.channels.map((channel) => (
-                            <li key={channel.id} className="flex items-center justify-between gap-2 py-0.5 text-sm text-gray-300">
-                              <span className="truncate">{channel.name}</span>
-                              <ConfirmButton
-                                label="Apagar"
-                                confirmLabel="Apagar?"
-                                onConfirm={() => void attempt(() => deleteChannel(viewed.id, channel.id))}
-                              />
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    )}
-
-                    <div className="px-2.5 py-1">
-                      <ConfirmButton
-                        label="Apagar constelação"
-                        confirmLabel="Clique de novo para apagar"
-                        onConfirm={() => void attempt(() => deleteGroup(viewed.id), true)}
-                      />
-                    </div>
+                    <p className="px-2.5 pt-2 text-xs text-gray-400">Apagar canais</p>
+                    <ul className="px-2.5 py-1" aria-label="Canais da constelação">
+                      {viewed.channels.map((channel) => (
+                        <li key={channel.id} className="flex items-center justify-between gap-2 py-0.5 text-sm text-gray-300">
+                          <span className="truncate">{channel.name}</span>
+                          <ConfirmButton
+                            label="Apagar"
+                            confirmLabel="Apagar?"
+                            onConfirm={() => void attempt(() => deleteChannel(viewed.id, channel.id))}
+                          />
+                        </li>
+                      ))}
+                    </ul>
                   </>
-                ) : (
+                )}
+
+                {can(viewed, "group.delete") && (
+                  <div className="px-2.5 py-1">
+                    <ConfirmButton
+                      label="Apagar constelação"
+                      confirmLabel="Clique de novo para apagar"
+                      onConfirm={() => void attempt(() => deleteGroup(viewed.id), true)}
+                    />
+                  </div>
+                )}
+
+                {viewed.role !== "owner" && (
                   <div className="px-2.5 py-1">
                     <ConfirmButton
                       label="Sair da constelação"
