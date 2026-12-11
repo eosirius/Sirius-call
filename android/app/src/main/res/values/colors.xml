@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sirius_background">#060913</color>
+    <!-- O fundo do app antes do site abrir: o preto do tema Escuro, que é o tema inicial. -->
+    <color name="sirius_background">#09090B</color>
     <color name="ic_launcher_background">#060913</color>
+    <color name="splash_text">#FFFFFF</color>
+    <color name="splash_muted">#A5A2BB</color>
+    <color name="splash_accent">#38BDF8</color>
 </resources>

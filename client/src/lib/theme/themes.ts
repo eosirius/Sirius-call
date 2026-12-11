@@ -5,26 +5,49 @@ export const THEME_IDS = ["escuro", "azul", "nebulosa"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
 /** O tema de quem nunca escolheu (e o de quem não tem armazenamento no navegador). */
-export const DEFAULT_THEME: ThemeId = "azul";
+export const DEFAULT_THEME: ThemeId = "escuro";
 
 /** Chave no navegador. O prefixo "discord-lite:" continua o mesmo de todas as outras chaves do app. */
 export const THEME_STORAGE_KEY = "discord-lite:theme";
+
+/** Marca que a pessoa já passou pela tela de escolha do tema (ela aparece uma vez, antes do login). */
+export const THEME_CHOSEN_KEY = "discord-lite:theme-chosen";
 
 export interface ThemeInfo {
   id: ThemeId;
   name: string;
   description: string;
+  /** O detalhe exclusivo do tema (o fundo desenhado), em uma frase. */
+  special: string;
   /** Cor da barra do navegador no celular (a mesma do fundo mais fundo do tema). */
   chrome: string;
 }
 
 export const THEMES: readonly ThemeInfo[] = [
-  { id: "escuro", name: "Escuro", description: "Uma experiência minimalista e discreta, em preto e grafite.", chrome: "#09090b" },
-  { id: "azul", name: "Azul (padrão)", description: "A identidade espacial original do Sirius-call, em azul-marinho e ciano.", chrome: "#060913" },
-  { id: "nebulosa", name: "Nebulosa", description: "Uma atmosfera cósmica em tons de vinho, vermelho e rosa neon.", chrome: "#0e0309" },
+  {
+    id: "escuro",
+    name: "Escuro",
+    description: "Uma experiência minimalista e discreta, em preto e grafite.",
+    special: "Especial: um buraco negro com disco de luz ao fundo (ou a Via Láctea).",
+    chrome: "#09090b",
+  },
+  {
+    id: "azul",
+    name: "Azul",
+    description: "A identidade espacial original do Sirius-call, em azul-marinho e ciano.",
+    special: "Especial: a estrela Sirius brilhando, com a constelação do Cão Maior.",
+    chrome: "#060913",
+  },
+  {
+    id: "nebulosa",
+    name: "Nebulosa",
+    description: "Uma atmosfera cósmica em tons de vinho, vermelho e rosa neon.",
+    special: "Especial: uma nebulosa de gás rosa com pilares de poeira e estrelas nascendo.",
+    chrome: "#0e0309",
+  },
 ];
 
-/** O fundo do tema Escuro (só ele tem fundo desenhado): o buraco negro ou a Via Láctea. */
+/** O fundo do tema Escuro (ele tem dois à escolha): o buraco negro ou a Via Láctea. Azul e Nebulosa têm um fundo fixo cada. */
 export const BACKDROP_IDS = ["buraco-negro", "galaxia"] as const;
 export type BackdropId = (typeof BACKDROP_IDS)[number];
 export const DEFAULT_BACKDROP: BackdropId = "buraco-negro";
@@ -62,7 +85,7 @@ export function isThemeId(value: unknown): value is ThemeId {
 }
 
 export function themeInfo(id: ThemeId): ThemeInfo {
-  return THEMES.find((t) => t.id === id) ?? THEMES[1];
+  return THEMES.find((t) => t.id === id) ?? THEMES[0];
 }
 
 /** O tema salvo neste navegador; valor desconhecido ou sem armazenamento = o padrão. */
@@ -77,10 +100,22 @@ export function loadTheme(): ThemeId {
 
 export function saveTheme(id: ThemeId): void {
   try {
-    if (id === DEFAULT_THEME) localStorage.removeItem(THEME_STORAGE_KEY);
-    else localStorage.setItem(THEME_STORAGE_KEY, id);
+    localStorage.setItem(THEME_STORAGE_KEY, id);
+    localStorage.setItem(THEME_CHOSEN_KEY, "1");
   } catch {
     // Sem armazenamento: tudo bem, só não lembramos da escolha.
+  }
+}
+
+/**
+ * A pessoa já escolheu um tema neste navegador (ou app)? Quem escolheu Escuro ou Nebulosa antes desta tela existir
+ * já tem o tema salvo e não precisa escolher de novo; só quem nunca escolheu (ou usava o Azul sem salvar) vê a tela.
+ */
+export function hasChosenTheme(): boolean {
+  try {
+    return localStorage.getItem(THEME_CHOSEN_KEY) === "1" || isThemeId(localStorage.getItem(THEME_STORAGE_KEY));
+  } catch {
+    return true; // sem armazenamento a escolha não ficaria salva: pedir toda vez só atrapalharia
   }
 }
 

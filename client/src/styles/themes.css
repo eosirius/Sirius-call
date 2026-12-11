@@ -3,10 +3,10 @@
  *
  * Cada tema é uma lista de variáveis num elemento com data-theme. O <html> recebe o tema escolhido; as prévias da
  * aba Aparência colocam o data-theme no próprio cartão, por isso o seletor vale para QUALQUER elemento.
- * Sem data-theme (ou com um valor desconhecido) vale o Azul, o tema padrão.
+ * Sem data-theme (ou com um valor desconhecido) vale o Escuro, o tema padrão.
  *
  * Variáveis de cor guardam só "R G B" (o Tailwind e o CSS acrescentam a opacidade).
- * Os valores do Azul são exatamente os que o app já usava antes dos temas.
+ * Os valores do Azul são exatamente os que o app já usava antes dos temas (hoje o padrão é o Escuro).
  */
 
 /* Cores do céu registradas como <color>: assim o fundo (gradientes) também muda com transição suave. */
@@ -36,8 +36,7 @@
   initial-value: #070b18;
 }
 
-/* ---- Azul (padrão): azul-marinho e azul elétrico, com ciano e roxo ------------------------------------- */
-:root,
+/* ---- Azul: azul-marinho e azul elétrico, com ciano e roxo ----------------------------------------------- */
 [data-theme="azul"] {
   --surface-900: 6 9 19;
   --surface-800: 11 18 33;
@@ -69,7 +68,8 @@
   --glow-b: 99 102 241; /* brilho de quem fala, longe */
 }
 
-/* ---- Escuro: preto e grafite com um fundo de violeta quase imperceptível, como o buraco negro --------------- */
+/* ---- Escuro (padrão): preto e grafite com um fundo de violeta quase imperceptível, como o buraco negro ------ */
+:where(:root), /* sem especificidade: nunca vence um data-theme escolhido */
 [data-theme="escuro"] {
   --surface-900: 6 6 10;
   --surface-800: 12 12 18;

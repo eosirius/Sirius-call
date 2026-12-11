@@ -7,4 +7,10 @@
     <string name="share_notification_stop">Parar</string>
     <string name="share_error">Não foi possível transmitir a tela.</string>
     <string name="share_invalid">Dados de transmissão inválidos.</string>
+    <string name="splash_name_start">Sirius</string>
+    <string name="splash_name_end">-call</string>
+    <string name="splash_loading">Carregando...</string>
+    <string name="splash_slow">Acordando o servidor, isso pode levar até um minuto...</string>
+    <string name="splash_offline">Não foi possível conectar. Confira a internet.</string>
+    <string name="splash_retry">Tentar de novo</string>
 </resources>

@@ -3,18 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#060913" />
+    <meta name="theme-color" content="#09090b" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Sirius-call</title>
     <script>
-      // Aplica o tema salvo antes do primeiro desenho (sem piscar o tema errado). Mesma chave de lib/theme/themes.ts.
+      // Aplica o tema salvo antes do primeiro desenho (sem piscar o tema errado). Mesma chave e mesma lista de
+      // lib/theme/themes.ts (THEME_STORAGE_KEY, THEMES e DEFAULT_THEME: o padrão é o escuro).
       try {
+        var chrome = { escuro: "#09090b", azul: "#060913", nebulosa: "#0e0309" };
         var t = localStorage.getItem("discord-lite:theme");
-        if (t === "escuro" || t === "nebulosa") {
-          document.documentElement.setAttribute("data-theme", t);
-          document.querySelector('meta[name="theme-color"]').setAttribute("content", t === "escuro" ? "#09090b" : "#0e0309");
-        }
+        if (!Object.prototype.hasOwnProperty.call(chrome, t)) t = "escuro";
+        document.documentElement.setAttribute("data-theme", t);
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", chrome[t]);
       } catch (e) {}
     </script>
   </head>

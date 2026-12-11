@@ -1,11 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./hooks/useAuth";
+import { useSettings } from "./hooks/useSettings";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
 import ChatProvider from "./components/ChatProvider";
 import FriendsProvider from "./components/FriendsProvider";
 import { useChat } from "./hooks/useChat";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
+import ThemeChoicePage from "./pages/ThemeChoicePage";
+import SplashScreen from "./components/SplashScreen";
 
 // A chamada (LiveKit, grade de vídeo, filtro de ruído) é a parte mais pesada do app. Só baixa depois do login.
 const loadRoomPage = () => import("./pages/RoomPage");
@@ -15,13 +18,17 @@ function Message({ children }: { children: ReactNode }) {
   return <main className="flex min-h-full items-center justify-center p-4 text-center text-gray-300">{children}</main>;
 }
 
-/** Porteiro do app: decide entre carregando, tela de entrada ou o app em si, conforme o login. */
+/** Porteiro do app: escolha do tema (primeira vez), carregando, tela de entrada ou o app em si, conforme o login. */
 export default function App() {
   const { state, retry } = useAuth();
+  const { themeChosen } = useSettings();
+
+  // A primeira tela de todas: escolher o tema (uma vez só), antes do login.
+  if (!themeChosen) return <ThemeChoicePage />;
 
   switch (state.status) {
     case "loading":
-      return <Message>Carregando...</Message>;
+      return <SplashScreen />;
     case "unreachable":
       return (
         <Message>

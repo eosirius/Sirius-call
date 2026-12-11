@@ -18,7 +18,9 @@ export interface SettingsContextValue {
   /** O tema visual do app (cores de tudo). Vale na hora e fica salvo neste navegador. */
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;
-  /** O fundo do tema Escuro (buraco negro ou Via Láctea). */
+  /** false = a pessoa ainda não escolheu o tema (a tela de escolha vem antes de tudo). `setTheme` marca como escolhido. */
+  themeChosen: boolean;
+  /** O fundo do tema Escuro (buraco negro ou Via Láctea). Azul e Nebulosa têm um fundo fixo cada. */
   backdrop: BackdropId;
   setBackdrop: (backdrop: BackdropId) => void;
 }

@@ -13,7 +13,7 @@ export default function SettingsProvider({ children }: { children: ReactNode }) 
   const [devices, setDevices] = useDevicePrefs();
   const [sounds, setSounds] = useSoundSettings();
   const [reduceBannerMotion, setReduceBannerMotion] = useBannerMotion();
-  const [theme, setTheme] = useTheme();
+  const [theme, setTheme, themeChosen] = useTheme();
   const [backdrop, setBackdrop] = useBackdrop();
 
   // Os efeitos sonoros saem pelo mesmo fone/caixa escolhido para a chamada.
@@ -33,10 +33,11 @@ export default function SettingsProvider({ children }: { children: ReactNode }) 
       setReduceBannerMotion,
       theme,
       setTheme,
+      themeChosen,
       backdrop,
       setBackdrop,
     }),
-    [screenShare, setScreenShare, devices, setDevices, sounds, setSounds, reduceBannerMotion, setReduceBannerMotion, theme, setTheme, backdrop, setBackdrop]
+    [screenShare, setScreenShare, devices, setDevices, sounds, setSounds, reduceBannerMotion, setReduceBannerMotion, theme, setTheme, themeChosen, backdrop, setBackdrop]
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

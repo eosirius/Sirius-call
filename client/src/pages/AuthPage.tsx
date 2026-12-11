@@ -69,7 +69,7 @@ export default function AuthPage() {
 
   return (
     <main className="flex min-h-full items-center justify-center p-4">
-      <div className="panel w-full max-w-md rounded-2xl bg-surface-800/85 p-8">
+      <div className="panel w-full max-w-md rounded-2xl bg-surface-800/85 p-5 sm:p-8">
         <h1 className="flex justify-center">
           <Logo size="lg" />
         </h1>
@@ -77,7 +77,7 @@ export default function AuthPage() {
 
         {inviteCode && <InviteBanner preview={preview} />}
 
-        <div role="tablist" aria-label="Como entrar" className="mt-6 grid grid-cols-3 gap-1 rounded bg-surface-900 p-1">
+        <div role="tablist" aria-label="Como entrar" className="mt-6 flex gap-1 rounded bg-surface-900 p-1">
           {TABS.map(({ id, label }) => (
             <button
               key={id}
@@ -89,7 +89,7 @@ export default function AuthPage() {
                 setForgot(false);
                 setNotice(null);
               }}
-              className={`rounded px-2 py-1.5 text-sm font-medium transition ${
+              className={`min-w-0 flex-1 whitespace-nowrap rounded px-1 py-1.5 text-[13px] font-medium transition sm:px-2 sm:text-sm ${
                 tab === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
               }`}
             >

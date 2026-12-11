@@ -18,7 +18,7 @@ import { loadWindowState, trackWindowState } from "./windowState";
 const isDev = process.argv.includes("--dev");
 /** Em `--dev` o app abre o site do Vite (npm run dev na raiz do projeto). */
 const DEV_ORIGIN = "http://localhost:5173";
-const BACKGROUND = "#060913";
+const BACKGROUND = "#09090b";
 
 let mainWindow: BrowserWindow | null = null;
 let serverOrigin: string | null = null;

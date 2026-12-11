@@ -75,7 +75,7 @@ body::after {
   z-index: 1;
 }
 
-/* Fundo desenhado do tema Escuro (components/ThemeBackdrop.tsx): parado, atrás de tudo, não recebe clique. */
+/* Fundo desenhado de cada tema (components/ThemeBackdrop.tsx): parado, atrás de tudo, não recebe clique. */
 .theme-backdrop {
   position: fixed;
   inset: 0;
@@ -92,7 +92,8 @@ body::after {
   transform: translate(-50%, -50%);
   opacity: 0.95;
 }
-.theme-backdrop-galaxy {
+.theme-backdrop-galaxy,
+.theme-backdrop-full {
   position: absolute;
   inset: 0;
   width: 100%;

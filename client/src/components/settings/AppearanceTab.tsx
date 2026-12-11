@@ -2,7 +2,7 @@ import { useSettings } from "../../hooks/useSettings";
 import { BACKDROPS, THEMES } from "../../lib/theme/themes";
 import ThemePreview from "./ThemePreview";
 
-/** Configurações → Aparência: os três temas, cada um num cartão com prévia. A troca vale na hora, em todo o app. */
+/** Configurações → Aparência: os três temas, cada um num cartão com prévia e o seu fundo especial. A troca vale na hora, em todo o app. */
 export default function AppearanceTab() {
   const { theme, setTheme, backdrop, setBackdrop } = useSettings();
 
@@ -47,6 +47,7 @@ export default function AppearanceTab() {
                     {active && <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">Selecionado</span>}
                   </span>
                   <span className="block text-sm text-gray-400">{t.description}</span>
+                  <span className="mt-0.5 block text-xs text-gray-500">{t.special}</span>
                 </span>
               </div>
             </button>

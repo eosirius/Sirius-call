@@ -16,6 +16,25 @@ export default function ThemePreview({ theme }: { theme: ThemeId }) {
           <circle cx="60" cy="40" r="17" fill="#000" stroke="#c4bfe8" strokeWidth="0.5" />
         </svg>
       )}
+      {theme === "azul" && (
+        <svg viewBox="0 0 120 80" className="absolute -right-2 -top-3 h-28 w-44 opacity-90" preserveAspectRatio="xMidYMid meet">
+          <circle cx="60" cy="40" r="24" fill="#38bdf8" opacity="0.16" />
+          <path d="M60 6L61.8 40L60 74L58.2 40Z" fill="#e0f2fe" />
+          <path d="M20 40L60 38.2L100 40L60 41.8Z" fill="#e0f2fe" />
+          <ellipse cx="60" cy="40" rx="30" ry="10" fill="none" stroke="#e0f2fe" strokeWidth="0.5" strokeDasharray="1.5 3" opacity="0.6" transform="rotate(-22 60 40)" />
+          <circle cx="60" cy="40" r="3" fill="#fff" />
+        </svg>
+      )}
+      {theme === "nebulosa" && (
+        <svg viewBox="0 0 120 80" className="absolute -right-2 -top-3 h-28 w-44 opacity-90" preserveAspectRatio="xMidYMid meet">
+          <ellipse cx="60" cy="38" rx="52" ry="26" fill="#ff4fa3" opacity="0.18" />
+          <ellipse cx="78" cy="44" rx="34" ry="18" fill="#d946ef" opacity="0.2" />
+          <path d="M70 80C71 62 73 52 76 44C78 40 82 38 84 44C86 52 88 62 90 80Z" fill="#2a0719" />
+          <path d="M92 80C93 68 96 62 99 58C102 56 105 59 106 66C107 72 108 76 110 80Z" fill="#2a0719" />
+          <circle cx="80" cy="41" r="2.2" fill="#fff" />
+          <circle cx="101" cy="57" r="1.8" fill="#fff" />
+        </svg>
+      )}
       {/* faixa de constelações */}
       <div className="relative flex w-9 shrink-0 flex-col items-center gap-1.5 rounded-lg bg-surface-800/80 py-2">
         <span className="h-5 w-5 rounded-full bg-star-gradient" />
