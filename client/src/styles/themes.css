@@ -1,0 +1,143 @@
+/*
+ * Temas do Sirius-call (lib/theme/themes.ts tem os nomes e a lógica).
+ *
+ * Cada tema é uma lista de variáveis num elemento com data-theme. O <html> recebe o tema escolhido; as prévias da
+ * aba Aparência colocam o data-theme no próprio cartão, por isso o seletor vale para QUALQUER elemento.
+ * Sem data-theme (ou com um valor desconhecido) vale o Azul, o tema padrão.
+ *
+ * Variáveis de cor guardam só "R G B" (o Tailwind e o CSS acrescentam a opacidade).
+ * Os valores do Azul são exatamente os que o app já usava antes dos temas.
+ */
+
+/* Cores do céu registradas como <color>: assim o fundo (gradientes) também muda com transição suave. */
+@property --sky-a {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(99, 102, 241, 0.2);
+}
+@property --sky-b {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(56, 189, 248, 0.13);
+}
+@property --sky-c {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(139, 92, 246, 0.07);
+}
+@property --sky-base-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #060913;
+}
+@property --sky-base-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #070b18;
+}
+
+/* ---- Azul (padrão): azul-marinho e azul elétrico, com ciano e roxo ------------------------------------- */
+:root,
+[data-theme="azul"] {
+  --surface-900: 6 9 19;
+  --surface-800: 11 18 33;
+  --surface-700: 17 26 46;
+  --surface-600: 27 39 66;
+  --accent: 56 189 248;
+  --accent-hover: 125 211 252;
+  --nebula: 99 102 241;
+  --speaking: 94 234 212;
+  --gray-100: 241 245 249;
+  --gray-200: 226 232 240;
+  --gray-300: 203 213 225;
+  --gray-400: 148 163 184;
+  --gray-500: 100 116 139;
+  --grad-a: 14 165 233;
+  --grad-b: 99 102 241;
+  --edge: 125 211 252; /* borda dos painéis */
+  --edge-hi: 186 230 253; /* filete de luz no topo */
+  --logo-a: 224 242 254;
+  --sky-a: rgba(99, 102, 241, 0.2);
+  --sky-b: rgba(56, 189, 248, 0.13);
+  --sky-c: rgba(139, 92, 246, 0.07);
+  --sky-base-1: #060913;
+  --sky-base-2: #070b18;
+  --stars-opacity: 1;
+  --scrollbar: 27 39 66;
+  --glow-ring: 125 211 252; /* aro de quem fala */
+  --glow-a: 56 189 248; /* brilho de quem fala, perto */
+  --glow-b: 99 102 241; /* brilho de quem fala, longe */
+}
+
+/* ---- Escuro: preto e grafite com um fundo de violeta quase imperceptível, como o buraco negro --------------- */
+[data-theme="escuro"] {
+  --surface-900: 6 6 10;
+  --surface-800: 12 12 18;
+  --surface-700: 19 19 28;
+  --surface-600: 30 30 43;
+  --accent: 224 220 250;
+  --accent-hover: 255 255 255;
+  --nebula: 139 124 255;
+  --speaking: 134 239 172;
+  --gray-100: 245 244 251;
+  --gray-200: 228 226 240;
+  --gray-300: 203 200 220;
+  --gray-400: 165 162 187;
+  --gray-500: 138 135 160;
+  --grad-a: 70 66 102;
+  --grad-b: 31 29 50;
+  --edge: 200 196 235;
+  --edge-hi: 230 226 255;
+  --logo-a: 255 255 255;
+  --sky-a: rgba(120, 100, 210, 0.07);
+  --sky-b: rgba(255, 255, 255, 0.025);
+  --sky-c: rgba(120, 110, 200, 0.045);
+  --sky-base-1: #05050a;
+  --sky-base-2: #08080e;
+  --stars-opacity: 0.7;
+  --scrollbar: 48 46 70;
+  --glow-ring: 150 134 255;
+  --glow-a: 124 108 255;
+  --glow-b: 80 62 200;
+}
+
+/* ---- Nebulosa: vermelho escuro, vinho, rosa neon e magenta --------------------------------------------- */
+[data-theme="nebulosa"] {
+  --surface-900: 14 3 9;
+  --surface-800: 26 6 18;
+  --surface-700: 42 10 28;
+  --surface-600: 67 16 43;
+  --accent: 255 79 163;
+  --accent-hover: 255 140 198;
+  --nebula: 217 70 239;
+  --speaking: 110 231 183;
+  --gray-100: 252 238 245;
+  --gray-200: 243 220 232;
+  --gray-300: 228 201 216;
+  --gray-400: 196 163 181;
+  --gray-500: 165 132 154;
+  --grad-a: 190 24 93;
+  --grad-b: 126 34 206;
+  --edge: 244 114 182;
+  --edge-hi: 251 207 232;
+  --logo-a: 252 231 243;
+  --sky-a: rgba(217, 70, 239, 0.2);
+  --sky-b: rgba(225, 29, 72, 0.18);
+  --sky-c: rgba(244, 63, 94, 0.08);
+  --sky-base-1: #0e0309;
+  --sky-base-2: #14040d;
+  --stars-opacity: 0.9;
+  --scrollbar: 67 16 43;
+  --glow-ring: 255 140 198;
+  --glow-a: 255 79 163;
+  --glow-b: 217 70 239;
+}
+
+/* O céu (nebulosa + fundo) que o <body> e as prévias da aba Aparência usam. */
+.sky-bg {
+  background:
+    radial-gradient(60rem 38rem at 12% -8%, var(--sky-a), transparent 62%),
+    radial-gradient(52rem 34rem at 96% 108%, var(--sky-b), transparent 62%),
+    radial-gradient(34rem 26rem at 72% 28%, var(--sky-c), transparent 66%),
+    linear-gradient(180deg, var(--sky-base-1) 0%, var(--sky-base-2) 100%);
+}

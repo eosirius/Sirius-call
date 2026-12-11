@@ -10,8 +10,8 @@ import { isPhotoKey } from "./photoKey.js";
 
 export { isPhotoKey };
 
-/** Os sete bonecos, um para cada estrela principal da constelação de Órion. */
-export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph"] as const;
+/** Os bonecos: as sete estrelas principais da constelação de Órion e a "Estrela escura" (metade homem, metade mulher). */
+export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph", "escura"] as const;
 export type OrionId = (typeof ORION_IDS)[number];
 
 export function isOrionId(value: unknown): value is OrionId {

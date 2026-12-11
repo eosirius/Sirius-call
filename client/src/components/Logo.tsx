@@ -9,9 +9,9 @@ export function StarMark({ className = "h-8 w-8", glow = true }: { className?: s
     <svg viewBox="0 0 24 24" className={`${glow ? "logo-glow " : ""}${className}`} aria-hidden="true">
       <defs>
         <linearGradient id={gradientId} x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#E0F2FE" />
-          <stop offset="0.5" stopColor="#38BDF8" />
-          <stop offset="1" stopColor="#6366F1" />
+          <stop offset="0" style={{ stopColor: "rgb(var(--logo-a))" }} />
+          <stop offset="0.5" style={{ stopColor: "rgb(var(--accent))" }} />
+          <stop offset="1" style={{ stopColor: "rgb(var(--nebula))" }} />
         </linearGradient>
       </defs>
       <path

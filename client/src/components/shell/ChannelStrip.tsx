@@ -71,7 +71,7 @@ function ChatButton({ channelId, name }: { channelId: string; name: string }) {
 const pillBase =
   "flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-white";
 const pillIdle = "bg-surface-700/80 text-gray-200 hover:bg-surface-600 disabled:cursor-wait disabled:opacity-60";
-const pillCurrent = "bg-star-gradient font-semibold text-white shadow-[0_0_16px_rgba(56,189,248,0.4)]";
+const pillCurrent = "bg-star-gradient pill-glow font-semibold text-white";
 
 /**
  * A faixa de canais de voz, no alto: uma pílula por canal, com quem está dentro.

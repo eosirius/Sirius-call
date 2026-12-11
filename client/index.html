@@ -6,6 +6,16 @@
     <meta name="theme-color" content="#060913" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Sirius-call</title>
+    <script>
+      // Aplica o tema salvo antes do primeiro desenho (sem piscar o tema errado). Mesma chave de lib/theme/themes.ts.
+      try {
+        var t = localStorage.getItem("discord-lite:theme");
+        if (t === "escuro" || t === "nebulosa") {
+          document.documentElement.setAttribute("data-theme", t);
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", t === "escuro" ? "#09090b" : "#0e0309");
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body class="bg-surface-900 text-white">
     <div id="root"></div>

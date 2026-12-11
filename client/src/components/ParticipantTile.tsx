@@ -35,7 +35,7 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
   return (
     <div
       className={`relative aspect-video overflow-hidden rounded-xl bg-surface-800 transition-shadow duration-150 ${
-        isSpeaking ? "speaking-glow" : "shadow-[0_0_0_1px_rgba(125,211,252,0.1)]"
+        isSpeaking ? "speaking-glow" : "tile-rim"
       }`}
     >
       {isTrackReference(trackRef) && trackRef.publication.isSubscribed && !trackRef.publication.isMuted ? (

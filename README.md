@@ -46,9 +46,23 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 - **Salas rápidas** continuam existindo: qualquer pessoa logada, inclusive convidado, entra digitando o nome da sala.
 - Os canais de grupo usam nomes internos que ninguém consegue digitar numa sala rápida, e não aparecem na lista pública de salas.
 
+## Temas e aparência
+
+Configurações → **Aparência** (ou Ctrl+K → "Aparência e temas") troca as cores do app inteiro na hora, com uma transição suave de ~0,4 s (sem transição para quem pediu "menos movimento" no sistema). A escolha fica salva **neste navegador (ou app)** e vale também na próxima vez; outras abas abertas acompanham.
+
+| Tema | Como é |
+| --- | --- |
+| **Escuro** | Preto e grafite com um toque de violeta, destaque lilás-branco, alto contraste e poucas luzes. Tem **fundo desenhado**, à escolha: **Buraco negro** (com disco de luz e anel de lente gravitacional) ou **Via Láctea**. O fundo é um SVG parado (sem animação) atrás de tudo e aparece através dos painéis translúcidos. |
+| **Azul (padrão)** | A identidade espacial original, em azul-marinho e azul elétrico, com detalhes em ciano e roxo. Os valores são exatamente os de antes dos temas. |
+| **Nebulosa** | Vinho e vermelho escuro com rosa neon e magenta, textos claros rosados para manter a leitura. |
+
+- Como funciona: cada tema é uma lista de variáveis CSS em `client/src/styles/themes.css` (`[data-theme="escuro|azul|nebulosa"]`). `tailwind.config.js` lê essas variáveis, então todas as classes (`bg-surface-700`, `text-gray-400`, `bg-accent/20`...) mudam de tema sozinhas. Para criar um tema novo: copie um bloco de `themes.css`, acrescente o id em `lib/theme/themes.ts` e escreva o nome e a descrição.
+- Chaves no navegador: `discord-lite:theme` (só existe se não for o Azul) e `discord-lite:theme-backdrop` (só se não for o buraco negro). Um script curto no `index.html` aplica o tema salvo antes do primeiro desenho, sem piscar. Sem armazenamento no navegador, vale o Azul.
+- Nada de servidor: o tema não é guardado na conta. Banners, molduras, selos e os bonecos têm as próprias cores e não mudam com o tema.
+
 ## Perfil e avatares
 
-- Todo mundo (conta ou convidado) pode escolher um dos **7 bonecos de Órion**, cada um uma estrela da constelação com cores e personalidade próprias: Betelgeuse (vermelha e flamejante), Rigel (azul-gelo), Bellatrix (a guerreira), Alnilam (pérolas, no centro do Cinturão), Alnitak (a mística de capuz), Mintaka (a exploradora) e Saiph (a travessa ultravioleta).
+- Todo mundo (conta ou convidado) pode escolher um dos **8 bonecos**, todos em **estilo anime**. Sete são as estrelas de Órion, cada uma com cores e personalidade próprias: Betelgeuse (vermelha e flamejante), Rigel (azul-gelo), Bellatrix (a guerreira), Alnilam (pérolas, no centro do Cinturão), Alnitak (a mística de capuz), Mintaka (a exploradora) e Saiph (a travessa ultravioleta). O oitavo é a **Estrela escura** (`escura`): metade homem, metade mulher, de cabelo e roupa pretos, com um buraco negro às costas. Quem já tinha um boneco continua com ele (só o desenho mudou).
 - **Contas** também podem enviar uma **foto de perfil**. O app recorta um quadrado do centro, reduz para 160 px e recodifica em WebP (ou JPEG), então a foto fica com poucos KB. O servidor só aceita JPEG/WebP de até 64 KB, confere os bytes do arquivo e limita a 20 trocas por hora. Convidados usam só os bonecos (assim nada fica guardado de quem some em 12 horas).
 - Para trocar: clique no seu nome no rodapé, ou abra Configurações → **Perfil**. Lá também dá para **remover** o avatar (volta a mostrar a inicial) ou voltar a um boneco. Na tela de entrada, criar conta e convidado têm uma escolha opcional de boneco.
 - O avatar aparece no rodapé, na lista de quem está em cada canal, na lista da sala rápida e no quadro da chamada quando a câmera está desligada. Quem troca de avatar durante uma chamada é atualizado ao vivo para todos.

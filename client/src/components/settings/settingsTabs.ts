@@ -1,2 +1,2 @@
 /** Abas da janela de Configurações. */
-export type SettingsTabId = "profile" | "collection" | "audio-video" | "screen";
+export type SettingsTabId = "profile" | "appearance" | "collection" | "audio-video" | "screen";

@@ -1,3 +1,0 @@
-Arquivos que a Etapa 5 deixou de usar (pode apagar quando quiser; nada quebra se ficarem):
-
-client/src/hooks/useBannerOverview.ts   (agora é só um re-export de useCollection)

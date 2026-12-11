@@ -18,7 +18,7 @@ body,
 body {
   margin: 0;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background-color: #060913;
+  background-color: rgb(var(--surface-900));
   color-scheme: dark;
 }
 
@@ -36,12 +36,13 @@ body::after {
   pointer-events: none;
 }
 
+/* As cores do céu vêm do tema (styles/themes.css); `.sky-bg` tem o mesmo desenho, usado nas prévias da Aparência. */
 body::before {
   background:
-    radial-gradient(60rem 38rem at 12% -8%, rgba(99, 102, 241, 0.2), transparent 62%),
-    radial-gradient(52rem 34rem at 96% 108%, rgba(56, 189, 248, 0.13), transparent 62%),
-    radial-gradient(34rem 26rem at 72% 28%, rgba(139, 92, 246, 0.07), transparent 66%),
-    linear-gradient(180deg, #060913 0%, #070b18 100%);
+    radial-gradient(60rem 38rem at 12% -8%, var(--sky-a), transparent 62%),
+    radial-gradient(52rem 34rem at 96% 108%, var(--sky-b), transparent 62%),
+    radial-gradient(34rem 26rem at 72% 28%, var(--sky-c), transparent 66%),
+    linear-gradient(180deg, var(--sky-base-1) 0%, var(--sky-base-2) 100%);
 }
 
 /* Dois ladrilhos de estrelas com tamanhos diferentes: o encaixe nunca repete de forma óbvia. */
@@ -66,7 +67,7 @@ body::after {
   background-size:
     400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px,
     400px 400px, 400px 400px, 700px 520px, 700px 520px, 700px 520px, 700px 520px, 700px 520px, 700px 520px;
-  opacity: 1;
+  opacity: var(--stars-opacity);
 }
 
 #root {
@@ -74,44 +75,78 @@ body::after {
   z-index: 1;
 }
 
+/* Fundo desenhado do tema Escuro (components/ThemeBackdrop.tsx): parado, atrás de tudo, não recebe clique. */
+.theme-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1; /* dentro do #root: atrás de todo o conteúdo dele, mas na frente do céu do <body> */
+  overflow: hidden;
+  pointer-events: none;
+}
+.theme-backdrop-hole {
+  position: absolute;
+  left: 58%;
+  top: 42%;
+  width: min(1100px, 92vw);
+  height: auto;
+  transform: translate(-50%, -50%);
+  opacity: 0.95;
+}
+.theme-backdrop-galaxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 /* Barras de rolagem discretas, na cor do tema. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #1b2742 transparent;
+  scrollbar-color: rgb(var(--scrollbar)) transparent;
 }
 
 ::selection {
-  background: rgba(56, 189, 248, 0.35);
+  background: rgb(var(--accent) / 0.35);
 }
 
 @layer components {
   /* Painel flutuante: borda fina com um brilho azulado e sombra funda. (O fundo vem das classes bg-surface-*.) */
   .panel {
-    border: 1px solid rgba(125, 211, 252, 0.1);
+    border: 1px solid rgb(var(--edge) / 0.1);
     box-shadow:
       0 10px 40px rgba(0, 0, 0, 0.35),
-      inset 0 1px 0 rgba(186, 230, 253, 0.06);
+      inset 0 1px 0 rgb(var(--edge-hi) / 0.06);
   }
 
   /* Brilho em volta de quem está falando: núcleo ciano claro, halo ciano e um véu índigo de nebulosa. */
   .speaking-glow {
     box-shadow:
-      0 0 0 2px #7dd3fc,
-      0 0 18px 2px rgba(56, 189, 248, 0.55),
-      0 0 42px 8px rgba(99, 102, 241, 0.3);
+      0 0 0 2px rgb(var(--glow-ring)),
+      0 0 18px 2px rgb(var(--glow-a) / 0.55),
+      0 0 42px 8px rgb(var(--glow-b) / 0.3);
   }
 
   /* Dock flutuante de baixo: um halo ciano bem suave por baixo, como a luz de um horizonte. */
   .dock-glow {
     box-shadow:
       0 10px 40px rgba(0, 0, 0, 0.45),
-      0 0 28px rgba(56, 189, 248, 0.1),
-      inset 0 1px 0 rgba(186, 230, 253, 0.08);
+      0 0 28px rgb(var(--accent) / 0.1),
+      inset 0 1px 0 rgb(var(--edge-hi) / 0.08);
+  }
+
+  /* Aro fino das telas de quem não está falando (no Azul, o mesmo de antes). */
+  .tile-rim {
+    box-shadow: 0 0 0 1px rgb(var(--edge) / 0.1);
+  }
+
+  /* O canal atual na faixa do alto: gradiente do tema e um halo na cor de destaque. */
+  .pill-glow {
+    box-shadow: 0 0 16px rgb(var(--accent) / 0.4);
   }
 
   /* Estrela da logo ganha um halo suave. */
   .logo-glow {
-    filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
+    filter: drop-shadow(0 0 6px rgb(var(--accent) / 0.55));
   }
 }
 
@@ -323,5 +358,30 @@ html[data-banner-motion="off"] .fx-anim {
   .bn-anim,
   .fx-anim {
     animation: none !important;
+  }
+}
+
+/* ---- Troca de tema ------------------------------------------------------------------------------------------
+   Durante ~0,4 s depois de trocar (a classe é posta e tirada por lib/theme/themes.ts) as cores deslizam de um tema
+   para o outro. Fora disso nenhuma transição extra existe, então não pesa nas chamadas. Quem pediu menos movimento
+   no sistema vê a troca na hora. Só entram cores: nada de tamanho ou posição, para não mexer no layout. */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition-property: color, background-color, border-color, outline-color, box-shadow, fill, stroke, stop-color !important;
+  transition-duration: 0.4s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+/* As cores do céu (variáveis registradas) deslizam só no <html>; os filhos herdam o valor intermediário a cada quadro. */
+html.theme-switching {
+  transition: --sky-a 0.4s ease, --sky-b 0.4s ease, --sky-c 0.4s ease, --sky-base-1 0.4s ease, --sky-base-2 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition: none !important;
   }
 }

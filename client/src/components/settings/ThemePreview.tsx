@@ -1,0 +1,56 @@
+import { THEMES, type ThemeId } from "../../lib/theme/themes";
+
+/**
+ * Uma telinha de exemplo já pintada no tema pedido (as variáveis do tema valem dentro do próprio elemento:
+ * veja styles/themes.css). É só desenho: nada aqui é clicável nem se mexe.
+ */
+export default function ThemePreview({ theme }: { theme: ThemeId }) {
+  const name = THEMES.find((t) => t.id === theme)?.name ?? theme;
+
+  return (
+    <div data-theme={theme} aria-hidden="true" className="sky-bg relative flex h-36 gap-2 overflow-hidden rounded-xl p-2.5 text-white">
+      {theme === "escuro" && (
+        <svg viewBox="0 0 120 80" className="absolute -right-2 -top-3 h-28 w-44 opacity-90" preserveAspectRatio="xMidYMid meet">
+          <ellipse cx="60" cy="40" rx="56" ry="11" fill="none" stroke="#c9c4ec" strokeWidth="1.200" transform="rotate(-14 60 40)" opacity="0.7" />
+          <path d="M42 40a18 18 0 0 1 36 0" fill="none" stroke="#fff" strokeWidth="1" opacity="0.8" />
+          <circle cx="60" cy="40" r="17" fill="#000" stroke="#c4bfe8" strokeWidth="0.5" />
+        </svg>
+      )}
+      {/* faixa de constelações */}
+      <div className="relative flex w-9 shrink-0 flex-col items-center gap-1.5 rounded-lg bg-surface-800/80 py-2">
+        <span className="h-5 w-5 rounded-full bg-star-gradient" />
+        <span className="h-5 w-5 rounded-full bg-surface-600" />
+        <span className="h-5 w-5 rounded-full bg-surface-600" />
+      </div>
+
+      {/* chat */}
+      <div className="panel relative flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg bg-surface-700/90 p-2">
+        <span className="text-[11px] font-semibold text-gray-100"># Geral</span>
+        <div className="flex items-center gap-1.5">
+          <span className="h-4 w-4 shrink-0 rounded-full bg-star-gradient" />
+          <span className="h-2 w-16 rounded bg-gray-300/80" />
+          <span className="h-2 w-8 rounded bg-surface-600" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="h-4 w-4 shrink-0 rounded-full bg-surface-600" />
+          <span className="h-2 w-24 rounded bg-gray-400/70" />
+        </div>
+        <div className="mt-auto flex items-center gap-1.5">
+          <span className="h-5 flex-1 rounded bg-surface-800" />
+          <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-surface-900">Enviar</span>
+        </div>
+      </div>
+
+      {/* chamada */}
+      <div className="relative flex w-20 shrink-0 flex-col gap-1.5">
+        <div className="speaking-glow flex flex-1 items-center justify-center rounded-lg bg-surface-700">
+          <span className="h-6 w-6 rounded-full bg-star-gradient" />
+        </div>
+        <div className="tile-rim flex flex-1 items-center justify-center rounded-lg bg-surface-700">
+          <span className="h-6 w-6 rounded-full bg-surface-600" />
+        </div>
+      </div>
+      <span className="sr-only">Prévia do tema {name}</span>
+    </div>
+  );
+}

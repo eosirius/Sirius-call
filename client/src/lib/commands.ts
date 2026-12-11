@@ -119,8 +119,16 @@ export function buildCommands(ctx: CommandContext): Command[] {
       kind: "action",
       title: "Editar perfil",
       subtitle: "Avatar e foto",
-      keywords: "avatar foto orion nome",
+      keywords: "avatar foto orion boneco estrela escura nome",
       run: () => ctx.openSettings("profile"),
+    },
+    {
+      id: "action:appearance",
+      kind: "action",
+      title: "Aparência e temas",
+      subtitle: "Escuro, Azul ou Nebulosa",
+      keywords: "tema cores escuro azul nebulosa visual aparencia",
+      run: () => ctx.openSettings("appearance"),
     },
     {
       id: "action:add-group",

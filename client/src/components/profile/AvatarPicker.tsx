@@ -10,12 +10,12 @@ interface AvatarPickerProps {
   size?: "md" | "sm";
 }
 
-/** Os sete bonecos de Órion para escolher. */
+/** Os bonecos (sete estrelas de Órion e a Estrela escura) para escolher. */
 export default function AvatarPicker({ selected, onSelect, disabled = false, size = "md" }: AvatarPickerProps) {
   const small = size === "sm";
 
   return (
-    <div role="radiogroup" aria-label="Bonecos de Órion" className={`flex flex-wrap ${small ? "gap-2" : "gap-3"}`}>
+    <div role="radiogroup" aria-label="Bonecos" className={`flex flex-wrap ${small ? "gap-2" : "gap-3"}`}>
       {ORION.map((star) => {
         const active = star.id === selected;
         return (

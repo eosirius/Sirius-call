@@ -1,9 +1,11 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { SettingsContext, type SettingsContextValue } from "../contexts/settingsContext";
+import { useBackdrop } from "../hooks/useBackdrop";
 import { useBannerMotion } from "../hooks/useBannerMotion";
 import { useDevicePrefs } from "../hooks/useDevicePrefs";
 import { useScreenShareSettings } from "../hooks/useScreenShareSettings";
 import { useSoundSettings } from "../hooks/useSoundSettings";
+import { useTheme } from "../hooks/useTheme";
 import { setSoundOutputDevice } from "../lib/sounds/engine";
 
 export default function SettingsProvider({ children }: { children: ReactNode }) {
@@ -11,6 +13,8 @@ export default function SettingsProvider({ children }: { children: ReactNode }) 
   const [devices, setDevices] = useDevicePrefs();
   const [sounds, setSounds] = useSoundSettings();
   const [reduceBannerMotion, setReduceBannerMotion] = useBannerMotion();
+  const [theme, setTheme] = useTheme();
+  const [backdrop, setBackdrop] = useBackdrop();
 
   // Os efeitos sonoros saem pelo mesmo fone/caixa escolhido para a chamada.
   useEffect(() => {
@@ -27,8 +31,12 @@ export default function SettingsProvider({ children }: { children: ReactNode }) 
       setSounds,
       reduceBannerMotion,
       setReduceBannerMotion,
+      theme,
+      setTheme,
+      backdrop,
+      setBackdrop,
     }),
-    [screenShare, setScreenShare, devices, setDevices, sounds, setSounds, reduceBannerMotion, setReduceBannerMotion]
+    [screenShare, setScreenShare, devices, setDevices, sounds, setSounds, reduceBannerMotion, setReduceBannerMotion, theme, setTheme, backdrop, setBackdrop]
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

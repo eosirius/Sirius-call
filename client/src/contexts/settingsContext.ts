@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import type { DevicePrefs } from "../lib/devices/prefs";
+import type { BackdropId, ThemeId } from "../lib/theme/themes";
 import type { ScreenShareSettings } from "../lib/screenShare/settings";
 import type { SoundSettings } from "../lib/sounds/settings";
 
@@ -14,6 +15,12 @@ export interface SettingsContextValue {
   /** true = os banners de perfil ficam parados (visual estático). */
   reduceBannerMotion: boolean;
   setReduceBannerMotion: (reduce: boolean) => void;
+  /** O tema visual do app (cores de tudo). Vale na hora e fica salvo neste navegador. */
+  theme: ThemeId;
+  setTheme: (theme: ThemeId) => void;
+  /** O fundo do tema Escuro (buraco negro ou Via Láctea). */
+  backdrop: BackdropId;
+  setBackdrop: (backdrop: BackdropId) => void;
 }
 
 export const SettingsContext = createContext<SettingsContextValue | null>(null);

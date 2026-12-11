@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import AppearanceTab from "./AppearanceTab";
 import AudioVideoTab from "./AudioVideoTab";
 import CollectionTab from "./CollectionTab";
 import ProfileTab from "./ProfileTab";
@@ -7,6 +8,7 @@ import type { SettingsTabId } from "./settingsTabs";
 
 const TABS: { id: SettingsTabId; label: string }[] = [
   { id: "profile", label: "Perfil" },
+  { id: "appearance", label: "Aparência" },
   { id: "collection", label: "Coleção" },
   { id: "audio-video", label: "Áudio e vídeo" },
   { id: "screen", label: "Compartilhamento de tela" },
@@ -59,7 +61,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
           </button>
         </header>
 
-        <div role="tablist" aria-label="Seções" className="flex gap-1 border-b border-surface-600 px-3 pt-2">
+        <div role="tablist" aria-label="Seções" className="flex gap-1 overflow-x-auto border-b border-surface-600 px-3 pt-2">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -79,6 +81,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
         <div role="tabpanel" className="flex-1 overflow-y-auto p-4">
           {tab === "profile" ? (
             <ProfileTab />
+          ) : tab === "appearance" ? (
+            <AppearanceTab />
           ) : tab === "collection" ? (
             <CollectionTab />
           ) : tab === "audio-video" ? (
