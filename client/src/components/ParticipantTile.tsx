@@ -47,14 +47,14 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center">
-          <Avatar avatar={avatar} name={name} frame={frame} animateFrame className="h-20 w-20 text-3xl sm:h-24 sm:w-24" />
+          <Avatar avatar={avatar} name={name} frame={frame} animateFrame className="h-20 w-20 text-3xl max-sm:group-data-[dense=true]:h-11 max-sm:group-data-[dense=true]:w-11 max-sm:group-data-[dense=true]:text-lg sm:h-24 sm:w-24" />
         </div>
       )}
 
       {/* Estrelinha que pulsa enquanto a pessoa fala. */}
       {isSpeaking && <StarMark className="absolute right-2 top-2 h-6 w-6 animate-star-pulse" />}
 
-      <div className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-md bg-surface-900/70 px-2 py-0.5 text-sm">
+      <div className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1.5 rounded-md bg-surface-900/70 px-2 py-0.5 text-sm sm:bottom-2 sm:left-2 sm:max-w-[calc(100%-1rem)]">
         {isMicMuted && <MicOffIcon className="h-4 w-4 shrink-0 text-red-400" />}
         <span className="truncate">
           {name}

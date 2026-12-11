@@ -15,10 +15,10 @@ export default function ParticipantGrid({ compact = false, panel = false }: Part
 
   if (compact) {
     return (
-      <section className="shrink-0 overflow-x-auto p-2">
+      <section className="shrink-0 overflow-x-auto p-1.5 sm:p-2">
         <div className="flex gap-2">
           {tracks.map((trackRef) => (
-            <div key={trackRef.participant.identity} className="w-44 shrink-0">
+            <div key={trackRef.participant.identity} className="w-32 shrink-0 sm:w-44">
               <ParticipantTile trackRef={trackRef} />
             </div>
           ))}
@@ -39,12 +39,16 @@ export default function ParticipantGrid({ compact = false, panel = false }: Part
     );
   }
 
+  // No celular: 1 ou 2 pessoas ocupam uma coluna cada linha; de 3 em diante, duas colunas com avatares menores,
+  // para caber mais gente na tela sem rolar. A partir de `sm` as colunas se ajustam sozinhas, como antes.
+  const dense = tracks.length >= 3;
   return (
-    <section className="flex-1 overflow-y-auto p-4">
+    <section className="flex-1 overflow-y-auto p-1.5 sm:p-4">
       <div
-        className="mx-auto grid max-w-6xl gap-3"
-        // Colunas se ajustam sozinhas: 1 pessoa ocupa tudo, mais pessoas dividem o espaço
-        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))" }}
+        data-dense={dense}
+        className={`group mx-auto grid max-w-6xl gap-2 sm:gap-3 ${
+          dense ? "grid-cols-2" : "grid-cols-1"
+        } sm:[grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))]`}
       >
         {tracks.map((trackRef) => (
           <ParticipantTile key={trackRef.participant.identity} trackRef={trackRef} />

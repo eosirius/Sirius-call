@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface ToastMessage {
   message: string;
-  tone: "error" | "success";
+  tone: "error" | "success" | "info";
 }
 
 /** Aviso passageiro: aparece e some sozinho depois de alguns segundos. */

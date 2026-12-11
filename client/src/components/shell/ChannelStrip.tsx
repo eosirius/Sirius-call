@@ -80,9 +80,8 @@ const pillCurrent = "bg-star-gradient pill-glow font-semibold text-white";
 export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, onJoinChannel, onChanged, className = "" }: ChannelStripProps) {
   const [creating, setCreating] = useState(false);
 
-  if (!group && !quickRoom) {
-    return <p className={`truncate text-sm text-gray-400 ${className}`}>Escolha ou crie uma constelação para ver os canais de voz.</p>;
-  }
+  // Sem constelação não há canais: a tela inicial já explica o que fazer, então a faixa some em vez de repetir o aviso.
+  if (!group && !quickRoom) return null;
 
   return (
     <nav aria-label="Canais de voz" className={`flex min-w-0 items-center gap-2 ${className}`}>

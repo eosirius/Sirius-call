@@ -218,6 +218,12 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 - **Tela Membros** (só o Comandante; menu da constelação → "Membros (gestão)" ou o item "Membros" na barra lateral): tabela com Membro (avatar, nome, @usuário), Membro desde, Ingressou no Sirius-call, Forma de entrada (Criador ou o código do convite usado), Cargo e Ações (tornar/tirar Oficial, expulsar, banir). Tem busca por nome ou @usuário e ordenação por mais recentes / mais antigos. Todas as ações são validadas de novo no servidor.
 - **Membros antigos**: a data de entrada e o convite só passam a ser registrados a partir desta versão. Quem já estava aparece com "Antes do registro" e "Não registrada"; o Comandante original aparece como "Criador" (a menos que o comando tenha sido transferido). Não há migração de banco.
 
+## No celular (Etapa 10)
+
+- **Barra da chamada**: uma linha só, com microfone, fones, câmera, compartilhar tela, chat, "Mais" (Amigos, Configurações da chamada, Meu perfil) e Sair. Os botões têm de 36 a 44 px conforme a largura da tela e a barra respeita a área segura do aparelho (barra de gestos). Fora da chamada, a barra mostra só o que não se repete no topo, e o Sair fica na mesma linha.
+- **Topo mais baixo**: duas linhas (constelações e atalhos de membros/busca; menu da constelação e canais), cerca de metade da altura de antes. Na grade da chamada, 1 ou 2 pessoas ocupam uma coluna e 3 ou mais usam duas colunas.
+- **Transmitir a tela no celular**: o botão de compartilhar tela sempre aparece. **Hoje nenhum navegador de celular grande (Chrome e Firefox no Android, Safari e Chrome no iPhone/iPad) permite capturar a tela**, então nesses aparelhos o botão fica apagado e, ao tocar, o app explica o motivo ("O navegador do Android não permite compartilhar a tela. Para transmitir, use o Sirius-call no computador."), sem erro e sem travar. Se algum navegador de celular passar a suportar, a transmissão funciona com as mesmas configurações de qualidade do computador. **Assistir** a transmissão de alguém funciona normalmente no celular. Em páginas sem https o aviso pede conexão segura.
+
 ## Rotas do backend
 
 | Método | Rota | Descrição |

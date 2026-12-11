@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useLocalParticipant } from "@livekit/components-react";
 import { useChat, useTotalUnread } from "../hooks/useChat";
+import { useToast } from "../hooks/useToast";
 import { useFriends } from "../hooks/useFriends";
 import { useScreenShare } from "../hooks/useScreenShare";
 import { useSettings } from "../hooks/useSettings";
@@ -19,15 +20,18 @@ import {
   ScreenShareIcon,
   ScreenShareOffIcon,
   SearchIcon,
+  UserIcon,
   UserPlusIcon,
   VideoIcon,
   VideoOffIcon,
 } from "./icons";
 import ParticipantElapsed from "./ParticipantElapsed";
+import Toast from "./Toast";
 import ScreenShareStatsMenu from "./ScreenShareStatsMenu";
 import ScreenSourcePicker from "./ScreenSourcePicker";
 import type { SettingsTabId } from "./settings/settingsTabs";
 import { DockButton, DockDivider, DockIdentity, DockShell } from "./shell/Dock";
+import DockMore from "./shell/DockMore";
 
 interface ControlBarProps {
   user: AuthUser;
@@ -52,7 +56,9 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   const friends = useFriends();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const { screenShare: shareSettings, devices } = useSettings();
-  const screen = useScreenShare({ preset: resolvePreset(shareSettings), onError });
+  // Aviso neutro (não é erro): explica, por exemplo, que o celular não consegue compartilhar a tela. Dura um pouco mais, é texto longo.
+  const { toast, show: showNotice } = useToast(8000);
+  const screen = useScreenShare({ preset: resolvePreset(shareSettings), onError, onNotice: (message) => showNotice(message, "info") });
   // Ao abrir o microfone, usa os ajustes de ruído, eco e volume das Configurações.
   const micOptions = toAudioProcessing(devices);
   // Lembra se o microfone estava aberto antes de ensurdecer, para restaurar depois
@@ -106,6 +112,7 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   return (
     <DockShell label="Controles da chamada">
       <DockIdentity
+        hideOnPhone
         user={user}
         onClick={() => onOpenSettings("profile")}
         subtitle={
@@ -140,18 +147,27 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
         {isCameraEnabled ? <VideoIcon /> : <VideoOffIcon />}
       </DockButton>
 
-      {screen.isSupported && (
-        <>
-          <DockButton
-            label={screen.isSharing ? "Parar compartilhamento" : "Compartilhar tela"}
-            tone={screen.isSharing ? "active" : "normal"}
-            onClick={() => void screen.toggle()}
-            disabled={screen.isPending}
-          >
-            {screen.isSharing ? <ScreenShareOffIcon /> : <ScreenShareIcon />}
-          </DockButton>
-          {screen.isSharing && <ScreenShareStatsMenu onOpenQualitySettings={() => onOpenSettings("screen")} />}
-        </>
+      {/* O botão sempre existe. Onde o aparelho não consegue capturar a tela (celulares, em geral), ele fica apagado e o toque explica o motivo. */}
+      <DockButton
+        label={
+          screen.isSharing
+            ? "Parar compartilhamento"
+            : screen.isSupported
+              ? "Compartilhar tela"
+              : "Compartilhar tela (não disponível neste aparelho)"
+        }
+        tone={screen.isSharing ? "active" : "normal"}
+        dimmed={!screen.isSupported && !screen.isSharing}
+        onClick={() => void screen.toggle()}
+        disabled={screen.isPending}
+      >
+        {screen.isSharing ? <ScreenShareOffIcon /> : <ScreenShareIcon />}
+      </DockButton>
+      {/* O painel "Ao vivo" é para quem ajusta a transmissão no computador: no celular o dock não tem lugar para ele. */}
+      {screen.isSharing && (
+        <span className="hidden sm:contents">
+          <ScreenShareStatsMenu onOpenQualitySettings={() => onOpenSettings("screen")} />
+        </span>
       )}
 
       {chatChannelId && (
@@ -172,15 +188,26 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
       </DockButton>
 
       {friends.enabled && (
-        <DockButton label="Amigos" tone="ghost" badge={friends.overview?.attention ?? 0} onClick={onToggleFriends}>
+        <DockButton label="Amigos" tone="ghost" hideOnPhone badge={friends.overview?.attention ?? 0} onClick={onToggleFriends}>
           <UserPlusIcon />
         </DockButton>
       )}
 
       {/* Só chamada e transmissão (áudio, vídeo, tela). As configurações gerais ficam na engrenagem da barra lateral. */}
-      <DockButton label="Configurações da chamada" tone="ghost" onClick={() => onOpenSettings("audio-video")}>
+      <DockButton label="Configurações da chamada" tone="ghost" hideOnPhone onClick={() => onOpenSettings("audio-video")}>
         <GearIcon />
       </DockButton>
+
+      {/* No celular, o que não cabe na linha do dock mora aqui. */}
+      <DockMore
+        items={[
+          ...(friends.enabled
+            ? [{ label: "Amigos", icon: <UserPlusIcon />, badge: friends.overview?.attention ?? 0, onClick: onToggleFriends }]
+            : []),
+          { label: "Configurações da chamada", icon: <GearIcon />, onClick: () => onOpenSettings("audio-video") },
+          { label: "Meu perfil", icon: <UserIcon />, onClick: () => onOpenSettings("profile") },
+        ]}
+      />
 
       {screen.pickerOpen && <ScreenSourcePicker onPick={(s) => void screen.confirmSource(s)} onClose={screen.closePicker} />}
 
@@ -194,6 +221,7 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
       >
         <LeaveIcon />
       </DockButton>
+      <Toast toast={toast} />
     </DockShell>
   );
 }

@@ -34,7 +34,7 @@ export default function ScreenShareStage({ tracks, mode, watching, onLeave, onWa
   // Nada de vídeo nem de áudio da tela é baixado enquanto isso (a prévia é só o aviso).
   if (watched.length === 0) {
     return (
-      <div className="flex shrink-0 flex-col gap-2 px-4 pb-1 pt-3">
+      <div className="flex shrink-0 flex-col gap-2 px-1.5 pb-1 pt-1.5 sm:px-4 sm:pt-3">
         {stopped.map((t) => (
           <div
             key={t.participant.identity}
@@ -75,7 +75,7 @@ export default function ScreenShareStage({ tracks, mode, watching, onLeave, onWa
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-4 pb-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 p-1.5 pb-1.5 sm:p-4 sm:pb-2">
       {(watched.length > 1 || stopped.length > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           {watched.length > 1 &&

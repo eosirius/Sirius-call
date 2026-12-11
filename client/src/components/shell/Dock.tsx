@@ -5,11 +5,13 @@ import Avatar from "../Avatar";
 /** A barra flutuante de baixo: uma pílula com os controles. Ocupa seu próprio espaço, então nada fica escondido atrás dela. */
 export function DockShell({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className={`pointer-events-none flex shrink-0 justify-center px-2 pb-3 pt-2 md:pb-4 ${className}`}>
+    // No celular a barra ocupa a largura toda, numa linha só, com os botões bem distribuídos (nada cai sozinho na linha de baixo)
+    // e respeitando a área segura do aparelho (barra de gestos). Daí em diante é a pílula centralizada de sempre.
+    <div className={`pointer-events-none flex shrink-0 justify-center px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 sm:pb-3 sm:pt-2 md:pb-4 ${className}`}>
       <div
         role="toolbar"
         aria-label={label}
-        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[2rem] bg-surface-800/90 px-2.5 py-2 panel dock-glow sm:gap-2 sm:px-3"
+        className="pointer-events-auto flex w-full max-w-full items-center justify-between gap-1 rounded-[2rem] bg-surface-800/90 px-2.5 py-1.5 panel dock-glow sm:w-auto sm:flex-wrap sm:justify-center sm:gap-2 sm:px-3 sm:py-2"
       >
         {children}
       </div>
@@ -37,11 +39,13 @@ interface DockButtonProps {
   hideOnPhone?: boolean;
   /** Número vermelho no canto (ex.: mensagens não lidas). Some quando é 0. */
   badge?: number;
+  /** Aparência apagada, mas ainda tocável (usado quando o aparelho não consegue a função e o toque explica por quê). */
+  dimmed?: boolean;
   children: ReactNode;
 }
 
 /** Botão redondo do dock. */
-export function DockButton({ label, tone = "normal", onClick, disabled, shortcut, hideOnPhone = false, badge = 0, children }: DockButtonProps) {
+export function DockButton({ label, tone = "normal", onClick, disabled, shortcut, hideOnPhone = false, badge = 0, dimmed = false, children }: DockButtonProps) {
   const text = shortcut ? `${label} (${shortcut})` : label;
   const spoken = badge > 0 ? `${label} (${badge} ${badge === 1 ? "nova" : "novas"})` : label;
   return (
@@ -51,7 +55,8 @@ export function DockButton({ label, tone = "normal", onClick, disabled, shortcut
       disabled={disabled}
       aria-label={spoken}
       title={text}
-      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} relative h-10 w-10 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-60 sm:h-12 sm:w-12 ${toneClasses[tone]}`}
+      aria-disabled={dimmed || undefined}
+      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} relative h-9 w-9 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-60 min-[340px]:h-10 min-[340px]:w-10 min-[380px]:h-11 min-[380px]:w-11 sm:h-12 sm:w-12 ${toneClasses[tone]} ${dimmed ? "opacity-50" : ""}`}
     >
       {children}
       {badge > 0 && (
@@ -71,14 +76,14 @@ export function DockDivider() {
 }
 
 /** Quem sou eu: o avatar e o nome. Clicar abre a aba Perfil das Configurações. */
-export function DockIdentity({ user, onClick, subtitle }: { user: AuthUser; onClick: () => void; subtitle?: ReactNode }) {
+export function DockIdentity({ user, onClick, subtitle, hideOnPhone = false }: { user: AuthUser; onClick: () => void; subtitle?: ReactNode; hideOnPhone?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       title="Editar perfil e avatar"
       aria-label={`Editar perfil de ${user.displayName}`}
-      className="flex min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-white sm:pr-3"
+      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-white sm:pr-3`}
     >
       <Avatar avatar={user.avatar} name={user.displayName} frame={user.frame} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
       <span className="hidden min-w-0 text-left sm:block">

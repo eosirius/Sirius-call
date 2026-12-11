@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalParticipant, useRoomContext } from "@livekit/components-react";
 import { RoomEvent, Track, type LocalTrackPublication } from "livekit-client";
 import { getDesktopBridge, type ScreenSelection } from "../lib/desktop";
+import { looksLikeInstantRefusal, readSupportEnv, screenShareSupport, unsupportedMessage } from "../lib/screenShare/support";
 import { buildScreenShareOptions } from "../lib/screenShare/options";
 import { playSound } from "../lib/sounds/engine";
 import { DEFAULT_SCREEN_SHARE_PRESET, type ScreenSharePreset } from "../lib/screenShare/presets";
@@ -9,11 +10,8 @@ import { DEFAULT_SCREEN_SHARE_PRESET, type ScreenSharePreset } from "../lib/scre
 interface UseScreenShareParams {
   preset?: ScreenSharePreset;
   onError?: (message: string | null) => void;
-}
-
-/** Celulares e alguns navegadores não conseguem compartilhar tela. */
-export function isScreenShareSupported(): boolean {
-  return typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  /** Aviso neutro (não é erro): usado para explicar que este aparelho não consegue compartilhar a tela. */
+  onNotice?: (message: string) => void;
 }
 
 /** Fechar a janela de escolha do navegador sem selecionar nada não é um erro de verdade. */
@@ -24,13 +22,15 @@ function isUserCancel(err: unknown): boolean {
   return err instanceof Error && /permission denied|cancel/i.test(err.message);
 }
 
-export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError }: UseScreenShareParams = {}) {
+export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, onNotice }: UseScreenShareParams = {}) {
   const room = useRoomContext();
   const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
   const [pending, setPending] = useState(false);
   // No app desktop não existe o seletor do Chrome: o Sirius-call mostra o dele antes de capturar.
   const [pickerOpen, setPickerOpen] = useState(false);
   const desktop = getDesktopBridge();
+  // Celulares e alguns navegadores não conseguem compartilhar tela: o botão continua lá e explica o motivo.
+  const support = useMemo(() => screenShareSupport(readSupportEnv()), []);
 
   // Som ao começar e ao encerrar a transmissão (inclusive quando ela acaba por fora, como
   // o botão "Parar compartilhamento" do sistema). O primeiro valor lido não toca nada.
@@ -73,7 +73,13 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError }
 
   const toggle = useCallback(async () => {
     if (pending) return;
+    if (!support.supported && !isScreenShareEnabled) {
+      onError?.(null);
+      onNotice?.(support.message);
+      return;
+    }
     setPending(true);
+    const startedAt = performance.now();
     try {
       onError?.(null);
       if (isScreenShareEnabled) {
@@ -84,6 +90,13 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError }
         await start();
       }
     } catch (err) {
+      // Num celular, recusar na hora não é a pessoa cancelando: o navegador não sabe capturar a tela.
+      const name = err instanceof Error ? err.name : "";
+      if (support.supported && looksLikeInstantRefusal(support.platform, name, performance.now() - startedAt)) {
+        onError?.(null);
+        onNotice?.(unsupportedMessage(support.platform));
+        return;
+      }
       // Cancelar a escolha da tela é normal, então limpamos qualquer aviso em vez de mostrar erro.
       onError?.(
         isUserCancel(err)
@@ -93,7 +106,7 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError }
     } finally {
       setPending(false);
     }
-  }, [pending, isScreenShareEnabled, desktop, start, stop, onError]);
+  }, [pending, isScreenShareEnabled, desktop, start, stop, onError, onNotice, support]);
 
   /** App desktop: a pessoa escolheu a tela/janela. O app guarda a escolha e o getDisplayMedia a usa. */
   const confirmSource = useCallback(
@@ -121,7 +134,9 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError }
   return {
     isSharing: isScreenShareEnabled,
     isPending: pending,
-    isSupported: isScreenShareSupported(),
+    isSupported: support.supported,
+    /** Por que não dá para transmitir daqui (null quando dá). */
+    unsupportedReason: support.supported ? null : support.message,
     toggle,
     pickerOpen,
     closePicker,
