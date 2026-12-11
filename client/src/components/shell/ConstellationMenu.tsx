@@ -1,3 +1,4 @@
+import Presence from "../Presence";
 import { useEffect, useState } from "react";
 import { deleteChannel, deleteGroup, leaveGroup, type AuthUser, type Group } from "../../lib/api";
 import { can } from "../../lib/roles";
@@ -95,10 +96,10 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
         <ChevronDownIcon className="h-4 w-4 shrink-0 text-gray-400" />
       </button>
 
-      {open && (
+      <Presence show={open}>
         <>
           <div className="fixed inset-0 z-30" onClick={close} aria-hidden="true" />
-          <div role="menu" className="absolute left-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-1rem))] rounded-2xl bg-surface-700 p-2 panel">
+          <div role="menu" className="ui-pop absolute left-0 top-full z-40 mt-2 origin-top-left w-[min(20rem,calc(100vw-1rem))] rounded-2xl bg-surface-700 p-2 panel">
             {!manageOnly && (
               <>
                 <h2 className="px-2.5 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Constelações</h2>
@@ -286,7 +287,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
             )}
           </div>
         </>
-      )}
+      </Presence>
 
       {nicknameFor && <NicknameDialog group={nicknameFor} accountName={user.displayName} onClose={() => setNicknameFor(null)} onSaved={onChanged} />}
     </div>

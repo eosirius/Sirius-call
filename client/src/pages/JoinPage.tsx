@@ -1,3 +1,4 @@
+import { clearLeaving } from "../lib/motion/ui";
 import { useEffect, useState } from "react";
 import LobbyHome from "../components/lobby/LobbyHome";
 import SettingsDialog from "../components/settings/LazySettingsDialog";
@@ -28,6 +29,8 @@ interface JoinPageProps {
  */
 export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPageProps) {
   const { logout } = useAuth();
+  // Vindo de uma chamada, o app estava esmaecido (fadeOutApp); o lobby entra com fade.
+  useEffect(() => clearLeaving(), []);
   const { groups, refresh } = useGroups();
   const { loading, error, run } = useAsyncAction();
   const { toast, show } = useToast();

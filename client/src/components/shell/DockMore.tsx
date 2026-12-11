@@ -1,3 +1,4 @@
+import Presence from "../Presence";
 import { useEffect, useState, type ReactNode } from "react";
 import { MoreIcon } from "../icons";
 
@@ -43,10 +44,10 @@ export default function DockMore({ items }: { items: DockMoreItem[] }) {
         {total > 0 && <span aria-hidden="true" className="absolute right-1 top-1 h-3 w-3 rounded-full bg-red-500 ring-2 ring-surface-800" />}
       </button>
 
-      {open && (
+      <Presence show={open}>
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div role="menu" className="absolute bottom-full right-0 z-40 mb-3 w-64 rounded-2xl bg-surface-700 p-1.5 panel">
+          <div role="menu" className="ui-pop-up absolute bottom-full right-0 z-40 mb-3 w-64 origin-bottom-right rounded-2xl bg-surface-700 p-1.5 panel">
             {items.map((item) => (
               <button
                 key={item.label}
@@ -69,7 +70,7 @@ export default function DockMore({ items }: { items: DockMoreItem[] }) {
             ))}
           </div>
         </>
-      )}
+      </Presence>
     </div>
   );
 }

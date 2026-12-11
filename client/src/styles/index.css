@@ -204,6 +204,192 @@ body::after {
   }
 }
 
+/* ---- Animações de entrada e de saída da interface (lib/motion/ui.ts, components/Presence.tsx, hooks/useClosing.ts) ----
+   No estilo do Riot Client: fade curto + deslocamento ou zoom suave. Só transform e opacity. A entrada toca quando o elemento
+   é montado; a saída, quando ele (ou o `.ui-presence` em volta) ganha data-state="closed". `--ui-exit` = EXIT_MS em ui.ts. */
+:root {
+  --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-exit: 160ms;
+}
+.ui-presence {
+  display: contents;
+}
+.ui-presence[data-state="closed"],
+.ui-backdrop[data-state="closed"] {
+  pointer-events: none;
+}
+
+.ui-backdrop {
+  animation: ui-fade-in 180ms ease-out backwards;
+}
+.ui-dialog {
+  animation: ui-dialog-in 220ms var(--ui-ease) backwards;
+}
+.ui-pop {
+  animation: ui-pop-in 170ms var(--ui-ease) backwards;
+}
+.ui-pop-up {
+  animation: ui-pop-up-in 170ms var(--ui-ease) backwards;
+}
+.ui-slide-right {
+  animation: ui-slide-right-in 240ms var(--ui-ease) backwards;
+}
+.ui-rise {
+  animation: ui-rise-in 240ms var(--ui-ease) backwards;
+}
+.ui-drop {
+  animation: ui-drop-in 200ms var(--ui-ease) backwards;
+}
+.ui-fade {
+  animation: ui-fade-in 260ms ease-out backwards;
+}
+.ui-page {
+  animation: ui-fade-in 320ms ease-out backwards;
+}
+.ui-tile {
+  animation: ui-tile-in 260ms var(--ui-ease) backwards;
+}
+/* esqueleto de carregamento: pulsa de leve até o conteúdo chegar */
+.ui-skeleton {
+  opacity: 0.6;
+  animation: ui-skeleton 1.4s ease-in-out infinite;
+}
+/* itens de uma lista entrando um depois do outro (--i = posição, até 8) */
+.ui-stagger > * {
+  animation: ui-rise-in 220ms var(--ui-ease) backwards;
+  animation-delay: calc(min(var(--i, 0), 8) * 28ms);
+}
+
+/* saída */
+:is(.ui-backdrop)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-backdrop {
+  animation: ui-fade-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-dialog)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-dialog {
+  animation: ui-dialog-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-pop, .ui-pop-up)[data-state="closed"],
+.ui-presence[data-state="closed"] :is(.ui-pop, .ui-pop-up) {
+  animation: ui-pop-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-slide-right)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-slide-right {
+  animation: ui-slide-right-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-rise)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-rise {
+  animation: ui-rise-out var(--ui-exit) ease-in forwards;
+}
+/* o app abriu com o painel já aberto: nada de entrada até ele ser fechado uma vez */
+.ui-presence[data-quiet="true"] :is(.ui-slide-right, .ui-rise, .ui-dialog, .ui-pop, .ui-pop-up, .ui-backdrop) {
+  animation: none;
+}
+
+/* sair da conta ou da chamada: o app esmaece antes de trocar de tela (fadeOutApp) */
+html.ui-leaving #root {
+  animation: ui-fade-out 200ms ease-in forwards;
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+@keyframes ui-dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@keyframes ui-pop-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+}
+@keyframes ui-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes ui-slide-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes ui-slide-right-out {
+  to {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+@keyframes ui-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes ui-rise-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes ui-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes ui-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes ui-skeleton {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+/* As mesmas regras de movimento do resto do app: paradas no modo desempenho e quando o sistema pede menos movimento (a
+   menos que a pessoa tenha ligado "Animar mesmo com..."). Sem animação, nada fica invisível: o estado final é o normal. */
+html[data-perf="sharing"] :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *),
+html[data-perf="sharing"].ui-leaving #root {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-force="on"]) :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *),
+  html:not([data-motion-force="on"]).ui-leaving #root {
+    animation: none !important;
+  }
+}
+
 /* Barras de rolagem discretas, na cor do tema. */
 * {
   scrollbar-width: thin;

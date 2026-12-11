@@ -1,3 +1,4 @@
+import { clearLeaving } from "../lib/motion/ui";
 import { useEffect, useState } from "react";
 import Logo from "../components/Logo";
 import ForgotPasswordForm from "../components/auth/ForgotPasswordForm";
@@ -27,6 +28,9 @@ export default function AuthPage() {
   // "Esqueci minha senha" ocupa o lugar do formulário de entrar; `notice` avisa que a senha foi trocada.
   const [forgot, setForgot] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Voltou da saída da conta: o app estava esmaecido (fadeOutApp); a tela de entrada faz o próprio fade de entrada.
+  useEffect(() => clearLeaving(), []);
 
   // Descobre como o servidor manda os códigos de "Esqueci minha senha" (e-mail e SMS).
   useEffect(() => {
@@ -58,7 +62,7 @@ export default function AuthPage() {
   }, [inviteCode]);
 
   return (
-    <main className="flex min-h-full items-center justify-center p-4">
+    <main className="ui-page flex min-h-full items-center justify-center p-4">
       <div className="panel w-full max-w-md rounded-2xl bg-surface-800/85 p-5 sm:p-8">
         <h1 className="flex justify-center">
           <Logo size="lg" />

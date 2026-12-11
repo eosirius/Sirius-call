@@ -1,3 +1,4 @@
+import { fadeOutApp } from "../lib/motion/ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AuthContext, type AuthContextValue, type AuthState } from "../contexts/authContext";
 import {
@@ -94,6 +95,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         applySession(await loginGuest(displayName, avatar));
       },
       async logout() {
+        // O app esmaece antes de voltar para a tela de entrada (a tela nova entra com fade).
+        await fadeOutApp();
         try {
           await logoutRequest();
         } catch {

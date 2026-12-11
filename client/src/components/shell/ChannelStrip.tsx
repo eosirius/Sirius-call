@@ -1,3 +1,4 @@
+import Presence from "../Presence";
 import { useEffect, useRef, useState } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { createChannel, type Channel, type Group, type Participant } from "../../lib/api";
@@ -143,10 +144,10 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
             <PlusIcon className="h-4 w-4" />
           </button>
 
-          {creating && (
+          <Presence show={creating}>
             <>
               <div className="fixed inset-0 z-30" onClick={() => setCreating(false)} aria-hidden="true" />
-              <div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl bg-surface-700 p-3 panel">
+              <div className="ui-pop absolute right-0 top-full z-40 mt-2 w-64 origin-top-right rounded-2xl bg-surface-700 p-3 panel">
                 <InlineCreateForm
                   autoFocus
                   label="Nome do novo canal"
@@ -160,7 +161,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
                 />
               </div>
             </>
-          )}
+          </Presence>
         </div>
       )}
     </nav>

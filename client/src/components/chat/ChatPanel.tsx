@@ -1,3 +1,5 @@
+import { useClosing } from "../../hooks/useClosing";
+import SkeletonRows from "../Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useChannelChat, useChat, useChatConnection } from "../../hooks/useChat";
 import type { ChatMessage } from "../../lib/api";
@@ -156,13 +158,14 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
 
   // A conversa tem superfície própria e sólida (a cor vem do tema): o fundo da tela nunca vaza por trás do texto.
   const remaining = MAX_CHARS - draft.length;
+  const closing = useClosing(onClose);
   const frame =
     layout === "side"
       ? "h-[45%] w-full shrink-0 md:order-1 md:h-auto md:min-w-0 md:flex-1"
       : "min-w-0 flex-1";
 
   return (
-    <section aria-label={`Chat de ${channelName}`} className={`flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}>
+    <section data-state={closing.state} aria-label={`Chat de ${channelName}`} className={`ui-rise flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}>
       <header className="flex items-center gap-2 border-b border-surface-600/60 bg-surface-700 px-3 py-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
@@ -175,7 +178,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         )}
         <button
           type="button"
-          onClick={onClose}
+          onClick={closing.close}
           className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-gray-300 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
         >
           {closeLabel}
@@ -198,7 +201,9 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           )}
 
           {chat.status === "loading" || chat.status === "idle" ? (
-            <p className="py-8 text-center text-sm text-gray-400">Carregando mensagens...</p>
+            <div className="py-6">
+              <SkeletonRows count={5} label="Carregando mensagens..." />
+            </div>
           ) : chat.status === "error" && messages.length === 0 ? (
             <div className="space-y-2 py-8 text-center text-sm">
               <p className="text-red-400">{chat.error}</p>

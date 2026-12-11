@@ -54,7 +54,7 @@ export default function MembersPanel({ group, onClose, onChanged, besideMembers 
   return (
     <aside
       aria-label="Tripulação"
-      className={`absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:top-3 md:w-96 ${besideMembers ? "md:right-[16.5rem]" : "md:right-3"}`}
+      className={`ui-pop origin-top-right absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:top-3 md:w-96 ${besideMembers ? "md:right-[16.5rem]" : "md:right-3"}`}
     >
       <header className="mb-3 flex items-center gap-3">
         {group && <GroupIcon groupId={group.id} icon={group.icon} glyphClassName="h-8 w-8 shrink-0 text-accent-hover" boxClassName="h-9 w-9" />}

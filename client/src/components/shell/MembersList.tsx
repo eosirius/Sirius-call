@@ -1,3 +1,4 @@
+import SkeletonRows from "../Skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
@@ -69,7 +70,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
         {load.error}
       </p>
     ) : (
-      <p className="text-sm text-gray-400">Carregando a tripulação...</p>
+      <SkeletonRows count={5} label="Carregando a tripulação..." />
     );
   }
 
@@ -80,7 +81,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
           {act.error ?? load.error}
         </p>
       )}
-      <ul className="space-y-1" aria-label="Tripulação">
+      <ul className="ui-fade space-y-1" aria-label="Tripulação">
         {members.map((m) => {
           const isMe = m.id === selfId;
           const open = openId === m.id;

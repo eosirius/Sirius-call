@@ -1,3 +1,4 @@
+import { useClosing } from "../../hooks/useClosing";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { filterCommands, type Command } from "../../lib/commands";
 import { SearchIcon } from "../icons";
@@ -20,6 +21,7 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
+  const { close, state } = useClosing(onClose);
 
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
   // Com a lista menor depois de digitar, o item ativo nunca fica fora dela.
@@ -31,15 +33,15 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
 
   function run(command: Command | undefined) {
     if (!command || command.disabled) return;
-    // Fecha antes: a ação pode abrir outra janela por cima.
-    onClose();
+    // Fecha antes: a ação pode abrir outra janela por cima. A ação roda na hora; a janela só termina de sumir (fade).
+    close();
     command.run();
   }
 
   function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
     if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      close();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive(results.length === 0 ? 0 : (activeIndex + 1) % results.length);
@@ -56,13 +58,14 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
   const showSections = query.trim() === "";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-surface-900/75 p-4 pt-[10vh]" onClick={onClose}>
+    <div data-state={state} className="ui-backdrop fixed inset-0 z-50 flex items-start justify-center bg-surface-900/75 p-4 pt-[10vh]" onClick={close}>
       <div
+        data-state={state}
         role="dialog"
         aria-modal="true"
         aria-label="Buscar e comandos"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-2xl bg-surface-700 panel"
+        className="ui-dialog w-full max-w-lg overflow-hidden rounded-2xl bg-surface-700 panel"
       >
         <div className="flex items-center gap-3 border-b border-surface-600 px-4 py-3">
           <SearchIcon className="h-5 w-5 shrink-0 text-gray-400" />

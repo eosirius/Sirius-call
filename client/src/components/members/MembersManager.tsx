@@ -1,3 +1,4 @@
+import SkeletonRows from "../Skeleton";
 import { useMemo, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
@@ -94,7 +95,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
   return (
     <section
       aria-label="Gestão de membros"
-      className="absolute inset-2 z-20 flex flex-col overflow-hidden rounded-2xl bg-surface-800 panel md:inset-3"
+      className="ui-rise absolute inset-2 z-20 flex flex-col overflow-hidden rounded-2xl bg-surface-800 panel md:inset-3"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-surface-600/50 px-4 py-3">
         <GroupIcon groupId={group.id} icon={group.icon} glyphClassName="h-8 w-8 shrink-0 text-accent-hover" boxClassName="h-9 w-9" />
@@ -147,7 +148,9 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
 
       <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
         {members === null ? (
-          <p className="mt-4 text-sm text-gray-400">Carregando os membros...</p>
+          <div className="mt-4 max-w-md">
+            <SkeletonRows count={6} label="Carregando os membros..." />
+          </div>
         ) : rows.length === 0 ? (
           <p className="mt-4 text-sm text-gray-400">Nenhum membro encontrado para "{query.trim()}".</p>
         ) : (

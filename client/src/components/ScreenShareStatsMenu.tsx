@@ -1,3 +1,4 @@
+import Presence from "./Presence";
 import { useEffect, useRef, useState } from "react";
 import { isEncoderBusy, isLimited } from "../lib/screenShare/stats";
 import { useScreenShareStats } from "../hooks/useScreenShareStats";
@@ -63,8 +64,8 @@ export default function ScreenShareStatsMenu({ onOpenQualitySettings }: ScreenSh
         {warn && !open && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-surface-800" />}
       </button>
 
-      {open && (
-        <div className="absolute bottom-full left-1/2 z-40 mb-3 w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 space-y-3 rounded-lg bg-surface-900 p-3 text-sm shadow-xl ring-1 ring-black/40">
+      <Presence show={open}>
+        <div className="ui-backdrop absolute bottom-full left-1/2 z-40 mb-3 w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 space-y-3 rounded-lg bg-surface-900 p-3 text-sm shadow-xl ring-1 ring-black/40">
           <h3 className="text-xs font-semibold uppercase text-gray-300">Transmissão ao vivo</h3>
           <EncoderDiagnostics state={stats} />
           <button
@@ -78,7 +79,7 @@ export default function ScreenShareStatsMenu({ onOpenQualitySettings }: ScreenSh
             Alterar qualidade e codec
           </button>
         </div>
-      )}
+      </Presence>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import SkeletonRows from "../Skeleton";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useFriends } from "../../hooks/useFriends";
 import type { Channel, Friend, FriendPerson, Group, Presence } from "../../lib/api";
@@ -116,7 +117,7 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
   return (
     <aside
       aria-label="Amigos"
-      className="absolute inset-x-2 top-24 z-30 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl bg-surface-700 panel md:inset-x-auto md:right-3 md:top-3 md:w-96"
+      className="ui-pop absolute inset-x-2 top-24 z-30 flex max-h-[70vh] origin-top-right flex-col overflow-hidden rounded-2xl bg-surface-700 panel md:inset-x-auto md:right-3 md:top-3 md:w-96"
     >
       <header className="flex items-center gap-3 border-b border-surface-600/60 px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate font-semibold">Amigos</h2>
@@ -215,7 +216,9 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
         )}
 
         {!overview ? (
-          <p className="py-4 text-center text-sm text-gray-400">Carregando amigos...</p>
+          <div className="py-3">
+            <SkeletonRows count={5} label="Carregando amigos..." />
+          </div>
         ) : tab === "friends" ? (
           overview.friends.length === 0 ? (
             <p className="py-4 text-center text-sm text-gray-400">

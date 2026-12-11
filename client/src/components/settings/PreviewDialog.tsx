@@ -1,4 +1,5 @@
 import { useEffect, useId } from "react";
+import { useClosing } from "../../hooks/useClosing";
 import { useMotionReduced } from "../../hooks/useMotionReduced";
 import { useSettings } from "../../hooks/useSettings";
 import type { Collection } from "../../lib/api";
@@ -83,6 +84,7 @@ function describe(target: PreviewTarget, collection: Collection, now: number) {
  */
 export default function PreviewDialog({ target, collection, me, busy, onUse, onClose }: PreviewDialogProps) {
   const titleId = useId();
+  const { close, state } = useClosing(onClose);
   const reduced = useMotionReduced();
   const { forceMotion, setForceMotion } = useSettings();
   // Parado só por causa do sistema (animações do Windows desligadas): dá para animar mesmo assim, sem mexer nas escolhas do app.
@@ -93,11 +95,11 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
       if (e.key !== "Escape") return;
       // Captura na `window`, antes das Configurações (que ouvem no `document`): o Esc fecha só a prévia.
       e.stopPropagation();
-      onClose();
+      close();
     }
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [onClose]);
+  }, [close]);
 
   const info = describe(target, collection, collection.now);
   if (!info) return null;
@@ -109,19 +111,20 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-surface-900/80 p-4" onClick={onClose}>
+    <div data-state={state} className="ui-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-surface-900/80 p-4" onClick={close}>
       <div
+        data-state={state}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto panel rounded-2xl bg-surface-700"
+        className="ui-dialog max-h-[90vh] w-full max-w-md overflow-y-auto panel rounded-2xl bg-surface-700"
       >
         <header className="flex items-center justify-between border-b border-surface-600 px-4 py-3">
           <h2 id={titleId} className="min-w-0 truncate font-semibold">
             {info.kind}: {info.title}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Fechar prévia" className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-white">
+          <button type="button" onClick={close} aria-label="Fechar prévia" className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-white">
             ×
           </button>
         </header>
@@ -180,7 +183,7 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
           <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent outline-none"
             >
               Fechar

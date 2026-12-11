@@ -17,6 +17,7 @@ import MembersManager from "../members/MembersManager";
 import AddGroupDialog from "../lobby/AddGroupDialog";
 import QuickRoomDialog from "../lobby/QuickRoomDialog";
 import type { SettingsTabId } from "../settings/settingsTabs";
+import Presence from "../Presence";
 import CommandPalette from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import Sidebar from "./Sidebar";
@@ -229,7 +230,7 @@ export default function AppFrame(props: AppFrameProps) {
   );
 
   return (
-    <div className="relative flex h-full overflow-hidden">
+    <div className="ui-page relative flex h-full overflow-hidden">
       <Sidebar
         user={user}
         groups={groups}
@@ -280,22 +281,29 @@ export default function AppFrame(props: AppFrameProps) {
 
         {props.dock(actions)}
 
-        {managing && viewed && managingAllowed && <MembersManager key={viewed.id} group={viewed} onClose={() => setManaging(false)} onChanged={props.refresh} />}
+        <Presence show={managing && viewed !== null && managingAllowed}>
+          {viewed && <MembersManager key={viewed.id} group={viewed} onClose={() => setManaging(false)} onChanged={props.refresh} />}
+        </Presence>
       </div>
 
-      {membersOpen && viewed && (
-        <MemberSidebar
-          key={viewed.id}
-          group={viewed}
-          onClose={toggleMembers}
-          onOpenCrew={() => setCrewOpen(true)}
-          onManage={() => setManaging(true)}
-        />
-      )}
+      {/* appear={false}: o app abrindo com a lista já aberta não anima; só abrir e fechar depois */}
+      <Presence show={membersOpen && viewed !== null} appear={false}>
+        {viewed && (
+          <MemberSidebar
+            key={viewed.id}
+            group={viewed}
+            onClose={toggleMembers}
+            onOpenCrew={() => setCrewOpen(true)}
+            onManage={() => setManaging(true)}
+          />
+        )}
+      </Presence>
 
-      {crewOpen && <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />}
+      <Presence show={crewOpen}>
+        <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />
+      </Presence>
 
-      {friendsOpen && friends.enabled && (
+      <Presence show={friendsOpen && friends.enabled}>
         <FriendsPanel
           groups={groups}
           busy={props.busy}
@@ -309,7 +317,7 @@ export default function AppFrame(props: AppFrameProps) {
             onJoinChannel(channel);
           }}
         />
-      )}
+      </Presence>
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
 

@@ -1,3 +1,4 @@
+import SkeletonRows from "../Skeleton";
 import { useMemo, useState } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import { useGroupMembers } from "../../hooks/useGroupMembers";
@@ -62,7 +63,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
   return (
     <aside
       aria-label="Membros da constelação"
-      className="fixed inset-y-2 right-2 z-30 flex w-64 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl bg-surface-800 panel md:static md:z-10 md:m-3 md:ml-0 md:w-60 md:shrink-0"
+      className="ui-slide-right fixed inset-y-2 right-2 z-30 flex w-64 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl bg-surface-800 panel md:static md:z-10 md:m-3 md:ml-0 md:w-60 md:shrink-0"
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-surface-600/50 px-3 py-2.5">
         <UsersIcon className="h-5 w-5 shrink-0 text-gray-300" />
@@ -80,14 +81,20 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {members === null ? (
-          <p className={`mt-3 px-2 text-sm ${error ? "text-red-400" : "text-gray-400"}`} role={error ? "alert" : undefined}>
-            {error ?? "Carregando os membros..."}
-          </p>
+          error ? (
+            <p className="mt-3 px-2 text-sm text-red-400" role="alert">
+              {error}
+            </p>
+          ) : (
+            <div className="mt-3 px-2">
+              <SkeletonRows count={6} label="Carregando os membros..." />
+            </div>
+          )
         ) : (
           sections
             .filter((section) => section.members.length > 0)
             .map((section) => (
-              <section key={section.id} aria-label={section.title}>
+              <section key={section.id} aria-label={section.title} className="ui-fade">
                 <h3 className="mb-1 mt-3 px-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
                   {section.title} — {section.members.length}
                 </h3>

@@ -34,7 +34,7 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
 
   return (
     <div
-      className={`relative aspect-video overflow-hidden rounded-xl bg-surface-800 transition-shadow duration-150 ${
+      className={`ui-tile relative aspect-video overflow-hidden rounded-xl bg-surface-800 transition-shadow duration-150 ${
         isSpeaking ? "speaking-glow" : "tile-rim"
       }`}
     >

@@ -1,3 +1,4 @@
+import { fadeOutApp } from "./lib/motion/ui";
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { useSettings } from "./hooks/useSettings";
@@ -100,6 +101,12 @@ function SignedInApp({ user }: { user: AuthUser }) {
     setSession((current) => (current && current.room === room ? null : current));
   }, []);
 
+  // Sair da chamada: o app esmaece e o lobby entra com fade.
+  async function leaveRoom() {
+    await fadeOutApp(160);
+    setSession(null);
+  }
+
   if (!session) {
     return <JoinPage user={user} onJoin={setSession} notice={notice} onNoticeShown={() => setNotice(null)} />;
   }
@@ -111,7 +118,7 @@ function SignedInApp({ user }: { user: AuthUser }) {
         key={session.room}
         session={session}
         user={user}
-        onLeave={() => setSession(null)}
+        onLeave={() => void leaveRoom()}
         onDisconnected={handleDisconnected}
         onSwitch={handleSwitch}
       />

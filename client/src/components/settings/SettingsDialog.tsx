@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useAuth } from "../../hooks/useAuth";
+import { usePresent } from "../../hooks/usePresent";
 import Avatar from "../Avatar";
 import { HeadphonesIcon } from "../icons";
 import AccountTab from "./AccountTab";
@@ -29,6 +30,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
   const { state } = useAuth();
   const user = state.status === "authenticated" ? state.user : null;
   const tabListRef = useRef<HTMLDivElement>(null);
+  // Depois de fechar, continua na tela por um instante para a animação de saída tocar.
+  const { present, state: motionState } = usePresent(open);
 
   // No celular as abas formam uma faixa rolável: a aba aberta nunca pode ficar escondida na ponta (ex.: "Aplicativo").
   useEffect(() => {
@@ -46,7 +49,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
   }, [open, onClose]);
 
   // Fechada, a janela não existe: nada de listar dispositivos em segundo plano.
-  if (!open) return null;
+  if (!present) return null;
 
   const scope = scopeOfTab(tab);
   // Senha e e-mail são só de contas: convidado não tem a aba Conta.
@@ -55,15 +58,17 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-stretch justify-center bg-surface-900/75 sm:items-center sm:p-4"
+      data-state={motionState}
+      className="ui-backdrop fixed inset-0 z-50 flex items-stretch justify-center bg-surface-900/75 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
+        data-state={motionState}
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-5xl flex-col overflow-hidden panel bg-surface-700 sm:h-[min(85vh,50rem)] sm:rounded-2xl md:flex-row"
+        className="ui-dialog flex w-full max-w-5xl flex-col overflow-hidden panel bg-surface-700 sm:h-[min(85vh,50rem)] sm:rounded-2xl md:flex-row"
       >
         <h2 id="settings-title" className="sr-only">
           {SCOPE_TITLE[scope]}
