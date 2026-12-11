@@ -33,16 +33,18 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 
 ## Contas e convidados
 
-- **Conta:** usuário e senha (mínimo 8 caracteres). Fica salva no servidor, a sessão dura 30 dias.
+- **Conta:** usuário (de 4 a 24 caracteres: letras, números, `.`, `-` e `_`) e senha (de 8 a 128 caracteres, com **pelo menos 1 número**). Fica salva no servidor, a sessão dura 30 dias. Contas antigas com nome de 3 letras continuam entrando normalmente.
+- **Trocar o nome:** Configurações > Conta > Nome de usuário. Pede a senha atual, só dá para trocar **uma vez a cada 72 horas** (o servidor guarda a data da última troca em `nameChangedAt` e informa quando a próxima será possível). Sessões abertas, chat e chamadas em andamento passam a mostrar o nome novo.
 - **E-mail e celular (opcionais):** em Configurações > Conta a pessoa pode vincular um e-mail e/ou um celular (confirmados por um código), trocar a senha (com a atual ou por código) e, na tela de entrada, usar o "Esqueci minha senha". Veja a configuração de envio em [DEPLOY.md](DEPLOY.md).
 - **Convidado:** só um nome temporário, sessão de 12 horas. Pode entrar em grupos por convite e participar das chamadas, mas não cria grupos nem convites. Ao sair ou expirar a sessão, perde a vaga nos grupos.
-- Se o servidor tiver `ACCESS_CODE`, criar conta e entrar como convidado pedem esse código (quem chega por um **link de convite válido** não precisa dele).
+- Criar conta e entrar como convidado não pedem código de acesso (há só um limite de tentativas por IP). Para trazer amigos, use os **links de convite** das constelações.
 
 ## Grupos e canais de voz
 
 - Uma **conta** cria grupos (até 10) e, dentro deles, canais de voz (até 20 por grupo). Todo grupo nasce com o canal "Geral".
 - Na lista de cada canal aparece **quem está conectado** agora. A lista atualiza a cada 5 segundos, e o servidor consulta o LiveKit no máximo uma vez a cada 3 segundos, não importa quantas pessoas estejam com o app aberto.
 - O **Comandante** (dono) apaga canais e o grupo; Comandante e **Oficiais** criam canais (veja "Cargos e hierarquia"). Apagar um canal ou grupo desconecta quem estava dentro.
+- **Apelido por constelação:** menu da constelação > "Apelido nesta constelação" (só contas). É um nome só seu naquela constelação (1 a 24 caracteres), independente do nome da conta e dos apelidos em outras constelações; vale na lista de membros (com o nome da conta ao lado, para ninguém se passar por outra pessoa), no chat e nas chamadas dos canais dela. Fica em `GroupRecord.nicknames` (por membro); sem apelido, vale o nome da conta. Sair ou ser removido apaga o apelido.
 - Só **membros** veem e entram nos canais de um grupo. Os convites (veja abaixo) são o jeito de virar membro.
 - **Salas rápidas** continuam existindo: qualquer pessoa logada, inclusive convidado, entra digitando o nome da sala.
 - Os canais de grupo usam nomes internos que ninguém consegue digitar numa sala rápida, e não aparecem na lista pública de salas.
@@ -54,11 +56,12 @@ Configurações → **Aparência** (ou Ctrl+K → "Aparência e temas") troca as
 | Tema | Como é |
 | --- | --- |
 | **Escuro** | Preto e grafite com um toque de violeta, destaque lilás-branco, alto contraste e poucas luzes. Tem **fundo desenhado**, à escolha: **Buraco negro** (com disco de luz e anel de lente gravitacional) ou **Via Láctea**. O fundo é um SVG parado (sem animação) atrás de tudo e aparece através dos painéis translúcidos. |
-| **Azul (padrão)** | A identidade espacial original, em azul-marinho e azul elétrico, com detalhes em ciano e roxo. Os valores são exatamente os de antes dos temas. |
-| **Nebulosa** | Vinho e vermelho escuro com rosa neon e magenta, textos claros rosados para manter a leitura. |
+| **Azul (padrão)** | A identidade espacial original, em azul-marinho e azul elétrico, com detalhes em ciano e roxo. Os valores são exatamente os de antes dos temas. **Fundo especial:** a estrela Sirius com o Cão Maior e uma **chuva de meteoros** (riscos azul-claros e brancos que cruzam o céu). |
+| **Nebulosa** | Vinho e vermelho escuro com rosa neon e magenta, textos claros rosados para manter a leitura. **Fundo especial:** nuvens de gás rosa e magenta com pilares de poeira, que **se movem devagar**. |
 
 - Como funciona: cada tema é uma lista de variáveis CSS em `client/src/styles/themes.css` (`[data-theme="escuro|azul|nebulosa"]`). `tailwind.config.js` lê essas variáveis, então todas as classes (`bg-surface-700`, `text-gray-400`, `bg-accent/20`...) mudam de tema sozinhas. Para criar um tema novo: copie um bloco de `themes.css`, acrescente o id em `lib/theme/themes.ts` e escreva o nome e a descrição.
 - Chaves no navegador: `discord-lite:theme` (só existe se não for o Azul) e `discord-lite:theme-backdrop` (só se não for o buraco negro). Um script curto no `index.html` aplica o tema salvo antes do primeiro desenho, sem piscar. Sem armazenamento no navegador, vale o Azul.
+- **Eventos galácticos animados** (meteoros no Azul, gás na Nebulosa): `components/theme/Meteors.tsx` e `NebulaBackdrop.tsx`, só `transform`/`opacity` (nada de filtro). Usam a classe `.sky-anim`, que o modo desempenho (durante a transmissão de tela), "menos movimento" nas configurações e `prefers-reduced-motion` desligam. As prévias em Configurações > Aparência e na escolha de tema rodam as mesmas animações.
 - Nada de servidor: o tema não é guardado na conta. Banners, molduras, selos e os bonecos têm as próprias cores e não mudam com o tema.
 
 ## Perfil e avatares
@@ -237,10 +240,10 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/api/health` | Confere se o servidor está de pé |
-| GET | `/api/config` | Informa se o servidor exige código de cadastro, como saem e-mail e SMS e o link de download do app de computador (`desktopDownloadUrl`, ou `null`) |
-| POST | `/api/auth/register` | `{ username, password }` (+ cabeçalho `x-access-code`): cria a conta e devolve a sessão |
+| GET | `/api/config` | Informa como saem e-mail e SMS e os links de download do app de computador e do Android (`desktopDownloadUrl`, ou `null`) |
+| POST | `/api/auth/register` | `{ username, password }`: cria a conta (usuário de 4 a 24 caracteres; senha de 8 a 128 com pelo menos 1 número) e devolve a sessão |
 | POST | `/api/auth/login` | `{ username, password }`: devolve a sessão |
-| POST | `/api/auth/guest` | `{ displayName }` (+ `x-access-code`): sessão de convidado |
+| POST | `/api/auth/guest` | `{ displayName }`: sessão de convidado |
 | GET | `/api/auth/me` | Quem está logado (precisa de `Authorization: Bearer <token>`) |
 | POST | `/api/auth/logout` | Encerra a sessão atual |
 | POST | `/api/token` | Logado. `{ "room": "..." }` (sala rápida) ou `{ "channelId": "..." }` (canal de grupo, só membros). Devolve `{ token, url, room, title, subtitle }` |
@@ -249,13 +252,14 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | POST | `/api/groups` | Só conta. `{ name, icon? }` (`icon` = `"g:<id da galeria>"`): cria um grupo (com o canal "Geral") |
 | PATCH | `/api/groups/:groupId` | Só o Comandante. `{ name?, icon?: "g:<id>" \| null }`: muda nome e/ou foto da galeria (`null` volta à figura padrão). `403` outro cargo, `400` inválido |
 | PUT | `/api/groups/:groupId/icon/photo` | Só o Comandante. Corpo bruto `image/jpeg` ou `image/webp` (até 64 KB): foto enviada da constelação. `415`, `413`, `429` (20 por hora) |
+| PUT | `/api/groups/:groupId/nickname` | Só conta e membro, só o próprio apelido. `{ nickname: string \| null }` (1 a 24 caracteres; vazio ou `null` tira). Vale só nesta constelação (membros, chat e chamadas). `400` inválido, `403` convidado, `404` não é membro, `429` |
 | DELETE | `/api/groups/:groupId` | Só o Comandante. Apaga o grupo |
 | POST | `/api/groups/:groupId/channels` | Comandante e Oficiais. `{ name }`: cria um canal |
 | DELETE | `/api/groups/:groupId/channels/:channelId` | Só o Comandante. Apaga um canal (o último não pode) |
 | GET | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. Lista os convites ativos, cada um com `canRevoke` |
 | POST | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
 | DELETE | `/api/groups/:groupId/invites/:code` | Só conta, Comandante ou Oficial (Oficial só os próprios ou de quem está abaixo). `403` se o nível não permite |
-| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name, guest, role, avatar, banner, frame, badge, status (in-call\|online\|offline), joinedAt, username*, accountCreatedAt*, origin* (*só para o Comandante), canKick, canDisconnect, canBan, canTransfer, canSetRole }] }` |
+| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name (o apelido nesta constelação, ou o nome da conta), realName (o nome da conta quando há apelido; senão null), guest, role, avatar, banner, frame, badge, status (in-call\|online\|offline), joinedAt, username*, accountCreatedAt*, origin* (*só para o Comandante), canKick, canDisconnect, canBan, canTransfer, canSetRole }] }` |
 | PUT | `/api/groups/:groupId/members/:userId/role` | Só o Comandante. `{ role: "moderator"\|"member" }`; `403` hierarquia, `409` si mesmo ou convidado ou teto de 5 Oficiais |
 | POST | `/api/groups/:groupId/members/:userId/disconnect` | Comandante e Oficiais, só em quem tem nível menor. **Tira da chamada** (a pessoa segue na constelação). `409` se não está em chamada, `502` se o servidor de chamadas não responde |
 | DELETE | `/api/groups/:groupId/members/:userId` | Comandante e Oficiais, só em quem tem nível menor. **Expulsa da constelação** e desconecta da chamada |

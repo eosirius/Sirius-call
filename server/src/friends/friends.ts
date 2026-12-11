@@ -14,7 +14,17 @@ export const FRIEND_LIMITS = {
   blocks: 100,
 } as const;
 
-export type FriendError = "not-found" | "self" | "already-friends" | "already-sent" | "blocked" | "limit";
+export type FriendError =
+  | "not-found"
+  | "self"
+  | "already-friends"
+  | "already-sent"
+  | "blocked"
+  | "limit"
+  /** Quem pediu (ou aceitou) já tem o máximo de amigos. */
+  | "friends-full"
+  /** A outra pessoa já tem o máximo de amigos: não adianta enviar ou aceitar. */
+  | "target-full";
 export type FriendResult<T> = { ok: true; value: T } | { ok: false; error: FriendError };
 
 const ok = <T>(value: T): FriendResult<T> => ({ ok: true, value });
@@ -87,6 +97,11 @@ export function shareGroup(db: DbStore, x: string, y: string): boolean {
   return db.get().groups.some((g) => g.memberIds.includes(x) && g.memberIds.includes(y));
 }
 
+/** Quantos amigos (amizades aceitas) `id` tem. */
+function countFriends(list: FriendshipRecord[], id: string): number {
+  return list.filter((f) => f.status === "accepted" && (f.a === id || f.b === id)).length;
+}
+
 // ---- Alterações ---------------------------------------------------------------------------------
 
 /**
@@ -111,7 +126,9 @@ export async function sendRequest(
     if (existing?.status === "accepted") return fail("already-friends");
     if (existing) {
       if (existing.requesterId === requesterId) return fail("already-sent");
-      // O outro lado já tinha pedido: os dois querem, então são amigos.
+      // O outro lado já tinha pedido: os dois querem, então são amigos (se nenhum dos dois estiver no limite).
+      if (countFriends(data.friendships, requesterId) >= FRIEND_LIMITS.friends) return fail("friends-full");
+      if (countFriends(data.friendships, targetId) >= FRIEND_LIMITS.friends) return fail("target-full");
       existing.status = "accepted";
       existing.acceptedAt = now;
       return ok({ state: "accepted" as const, stored: true });
@@ -121,7 +138,9 @@ export async function sendRequest(
     if (data.friendships.filter((f) => f.status === "pending" && f.requesterId === requesterId).length >= FRIEND_LIMITS.outgoing) {
       return fail("limit");
     }
-    if (mine(requesterId).filter((f) => f.status === "accepted").length >= FRIEND_LIMITS.friends) return fail("limit");
+    if (countFriends(data.friendships, requesterId) >= FRIEND_LIMITS.friends) return fail("friends-full");
+    // A outra pessoa já tem 100 amigos: ela não conseguiria aceitar, então avisa já (e não deixa um pedido preso).
+    if (countFriends(data.friendships, targetId) >= FRIEND_LIMITS.friends) return fail("target-full");
     if (mine(targetId).filter((f) => f.status === "pending" && f.requesterId !== targetId).length >= FRIEND_LIMITS.incoming) {
       return ok({ state: "pending" as const, stored: false });
     }
@@ -137,9 +156,9 @@ export async function acceptRequest(db: DbStore, me: string, otherId: string, no
   return db.update((data) => {
     const f = relationIn(data.friendships, me, otherId);
     if (!f || f.status !== "pending" || f.requesterId !== otherId) return fail("not-found");
-    if (data.friendships.filter((x) => x.status === "accepted" && (x.a === me || x.b === me)).length >= FRIEND_LIMITS.friends) {
-      return fail("limit");
-    }
+    if (countFriends(data.friendships, me) >= FRIEND_LIMITS.friends) return fail("friends-full");
+    // O outro lado pode ter chegado aos 100 depois de enviar o pedido.
+    if (countFriends(data.friendships, otherId) >= FRIEND_LIMITS.friends) return fail("target-full");
     f.status = "accepted";
     f.acceptedAt = now;
     return ok(true as const);

@@ -4,6 +4,7 @@ import { codeMail, codeSms, type CodePurpose } from "../mail/templates.js";
 import type { Mailer } from "../mail/mailer.js";
 import type { SmsSender } from "../mail/sms.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
+import { NEW_USERNAME_RULE, parseNewAccountUsername } from "../lib/validate.js";
 import { checkNewPassword } from "./passwordRules.js";
 import { checkCode, CODE_RESEND_MS, CODE_TTL_MS, isCodeDead, issueCode } from "./codes.js";
 import { looksLikeEmail, parseEmail } from "./email.js";
@@ -125,8 +126,15 @@ function codeProblem(check: "wrong" | "expired" | "locked"): string {
 // ---- Visão geral ----------------------------------------------------------------------------------
 
 /** Tudo o que a aba Conta mostra. */
+/** Só uma troca de nome a cada 72 horas (3 dias). */
+export const NAME_CHANGE_COOLDOWN_MS = 72 * 60 * 60 * 1000;
+
 export interface AccountOverview {
   username: string;
+  /** Quando o nome foi trocado pela última vez (null = nunca trocou). */
+  nameChangedAt: number | null;
+  /** Quando dá para trocar o nome de novo (ms), ou null se já dá agora. */
+  nameChangeAvailableAt: number | null;
   email: string | null;
   emailVerified: boolean;
   pendingEmail: string | null;
@@ -141,8 +149,11 @@ export interface AccountOverview {
 
 export function accountOverview(user: UserRecord, deps: Pick<SecurityDeps, "mailer" | "sms">, now: number): AccountOverview {
   const live = (p: PendingContact | null) => (p && !isCodeDead(p, now) ? p.value : null);
+  const nextNameChange = nameChangeAvailableAt(user);
   return {
     username: user.username,
+    nameChangedAt: user.nameChangedAt ?? null,
+    nameChangeAvailableAt: nextNameChange !== null && nextNameChange > now ? nextNameChange : null,
     email: user.email ?? null,
     emailVerified: verified(user, "email") !== null,
     pendingEmail: live(OPS.email.pending(user)),
@@ -232,6 +243,77 @@ export async function removeContact(deps: SecurityDeps, userId: string, channel:
     if (verified(user, "email") === null && verified(user, "phone") === null) user.passwordReset = null;
   });
   return { ok: true };
+}
+
+// ---- Trocar o nome de usuário ---------------------------------------------------------------------
+
+/** Quando a conta poderá trocar de nome de novo (ms), ou null se nunca trocou. Pode estar no passado: aí já pode. */
+export function nameChangeAvailableAt(user: UserRecord): number | null {
+  return user.nameChangedAt ? user.nameChangedAt + NAME_CHANGE_COOLDOWN_MS : null;
+}
+
+/** "2 dias e 5 horas", "5 horas e 10 minutos", "12 minutos": quanto falta, em palavras. */
+export function describeWait(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  if (days > 0) return hours > 0 ? `${plural(days, "dia", "dias")} e ${plural(hours, "hora", "horas")}` : plural(days, "dia", "dias");
+  if (hours > 0) return mins > 0 ? `${plural(hours, "hora", "horas")} e ${plural(mins, "minuto", "minutos")}` : plural(hours, "hora", "horas");
+  return plural(mins, "minuto", "minutos");
+}
+
+/** A data em horário de Brasília, como "12/12/2026 às 02:30". */
+function formatBrasilia(ms: number): string {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("day")}/${get("month")}/${get("year")} às ${get("hour")}:${get("minute")}`;
+}
+
+/**
+ * Troca o nome de usuário (o de entrar e o que todo mundo vê): 4 a 24 caracteres, único, pede a senha e só pode uma vez a
+ * cada 72 horas. Guarda a data da troca e passa o nome novo para todas as sessões abertas da conta. Se ainda não pode,
+ * a resposta diz quanto falta e quando poderá.
+ */
+export async function changeUsername(
+  deps: SecurityDeps,
+  userId: string,
+  input: { username: unknown; password: unknown }
+): Promise<Outcome<{ username: string; nameChangedAt: number; nameChangeAvailableAt: number }>> {
+  const now = clock(deps);
+  const user = userById(deps.db, userId);
+  if (!user) return fail(404, "Conta não encontrada.");
+  const username = parseNewAccountUsername(input.username);
+  if (!username) return fail(400, NEW_USERNAME_RULE);
+  if (username === user.username) return fail(400, "Esse já é o seu nome de usuário.");
+
+  const next = nameChangeAvailableAt(user);
+  if (next !== null && next > now) {
+    return fail(429, `Você só pode trocar de nome a cada 3 dias. Dá para trocar de novo em ${describeWait(next - now)} (${formatBrasilia(next)}, horário de Brasília).`);
+  }
+  if (typeof input.password !== "string" || !(await verifyPassword(input.password, user.passwordHash))) return fail(403, "Senha incorreta.");
+
+  const key = username.toLowerCase();
+  // Confere a unicidade de novo dentro da gravação: dois pedidos iguais ao mesmo tempo não passam os dois.
+  const taken = await deps.db.update((data) => {
+    if (data.users.some((u) => u.id !== user.id && u.usernameKey === key)) return true;
+    user.username = username;
+    user.usernameKey = key;
+    user.nameChangedAt = now;
+    for (const session of data.sessions) if (session.subjectId === user.id) session.displayName = username;
+    return false;
+  });
+  if (taken) return fail(409, "Esse nome de usuário já está em uso.");
+  return { ok: true, username, nameChangedAt: now, nameChangeAvailableAt: now + NAME_CHANGE_COOLDOWN_MS };
 }
 
 // ---- Trocar a senha -------------------------------------------------------------------------------

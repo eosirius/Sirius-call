@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { env } from "../config/env.js";
 import { channelIdOfRoom, channelRoomName, findChannelForMember, isChannelRoom } from "../groups/groups.js";
+import { nameInGroup } from "../groups/nicknames.js";
 import { sanitizeRoomName } from "../lib/validate.js";
 import { getPublicProfile } from "../profile/profile.js";
 import { createRoomToken } from "../services/livekit.js";
@@ -16,7 +17,7 @@ tokenRouter.post("/", async (req, res, next) => {
     const auth = req.auth!; // garantido pelo requireSession
 
     // Convidados aparecem com uma etiqueta, para todos saberem quem tem conta.
-    const username = auth.kind === "guest" ? `${auth.displayName} (convidado)` : auth.displayName;
+    let username = auth.kind === "guest" ? `${auth.displayName} (convidado)` : auth.displayName;
 
     let room: string;
     let title: string;
@@ -32,6 +33,8 @@ tokenRouter.post("/", async (req, res, next) => {
       room = channelRoomName(found.channel.id);
       title = `# ${found.channel.name}`;
       subtitle = found.group.name;
+      // Nos canais de uma constelação, a pessoa aparece com o apelido que tem nela (se tiver).
+      if (auth.kind !== "guest") username = nameInGroup(found.group, auth.subjectId, username);
     } else {
       const slug = sanitizeRoomName(req.body?.room);
       if (!slug) {
@@ -66,6 +69,7 @@ tokenRouter.post("/screen", async (req, res, next) => {
       return;
     }
 
+    let username = auth.kind === "guest" ? `${auth.displayName} (convidado)` : auth.displayName;
     let room: string;
     if (isChannelRoom(requested)) {
       const found = findChannelForMember(getDb(), auth.subjectId, channelIdOfRoom(requested));
@@ -74,6 +78,7 @@ tokenRouter.post("/screen", async (req, res, next) => {
         return;
       }
       room = channelRoomName(found.channel.id);
+      if (auth.kind !== "guest") username = nameInGroup(found.group, auth.subjectId, username);
     } else {
       const slug = sanitizeRoomName(requested);
       if (!slug || slug !== requested) {
@@ -83,7 +88,6 @@ tokenRouter.post("/screen", async (req, res, next) => {
       room = slug;
     }
 
-    const username = auth.kind === "guest" ? `${auth.displayName} (convidado)` : auth.displayName;
     const token = await createRoomToken({ subjectId: auth.subjectId, username, room, profile: getPublicProfile(getDb(), auth), phoneScreen: true });
     res.json({ token, url: env.livekitUrl });
   } catch (err) {

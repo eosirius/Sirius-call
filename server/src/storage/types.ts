@@ -39,6 +39,8 @@ export interface UserRecord {
   passwordReset?: CodeRecord | null;
   /** Quando a senha foi trocada pela última vez (conta antiga = sem o campo). */
   passwordChangedAt?: number | null;
+  /** Quando o nome de usuário foi trocado pela última vez (sem o campo = nunca trocou). Só uma troca a cada 72 horas. */
+  nameChangedAt?: number | null;
 }
 
 /** Um código temporário enviado por e-mail ou SMS. Nunca guardamos o código: só um HMAC com sal (auth/codes.ts). */
@@ -153,6 +155,11 @@ export interface GroupRecord {
    * (e para o criador de grupos novos); quem não tem registro é membro antigo: a data de entrada é desconhecida.
    */
   memberInfo?: Record<string, MemberJoin>;
+  /**
+   * Apelido de cada pessoa NESTA constelação (id da conta -> apelido). Vale só aqui: não muda o nome da conta nem o de
+   * outras constelações. Sem o campo, ou sem a pessoa na lista = usa o nome da conta. Só contas têm apelido.
+   */
+  nicknames?: Record<string, string>;
 }
 
 /** Como uma pessoa entrou na constelação. */

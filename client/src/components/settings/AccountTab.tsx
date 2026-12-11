@@ -1,8 +1,9 @@
 import { useAccount } from "../../hooks/useAccount";
 import ContactSection from "../account/ContactSection";
 import PasswordSection from "../account/PasswordSection";
+import UsernameSection from "../account/UsernameSection";
 
-/** Configurações → Conta: e-mail e celular de recuperação (opcionais) e troca de senha. Só para contas, não para convidados. */
+/** Configurações → Conta: nome de usuário, e-mail e celular de recuperação (opcionais) e troca de senha. Só para contas, não para convidados. */
 export default function AccountTab() {
   const { overview, error, reload } = useAccount();
 
@@ -20,6 +21,7 @@ export default function AccountTab() {
       <p className="text-sm text-gray-300">
         Conta <strong>{overview.username}</strong>. Você entra com usuário e senha; o e-mail e o celular são opcionais e só servem para recuperar a senha.
       </p>
+      <UsernameSection overview={overview} onChanged={reload} />
       <ContactSection channel="email" overview={overview} onChanged={reload} />
       <ContactSection channel="phone" overview={overview} onChanged={reload} />
       <PasswordSection overview={overview} />

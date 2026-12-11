@@ -1,6 +1,7 @@
 import type { GroupRecord } from "../storage/types.js";
 import { subjectOfIdentity } from "../profile/activity.js";
 import { channelRoomName } from "./groups.js";
+import { nameInGroup, nicknameOf } from "./nicknames.js";
 import { permissionsOf, roleOf, staffOf, type Permission, type Role } from "./roles.js";
 
 /** Uma pessoa conectada numa sala agora. `avatar` é o texto descrito em profile/avatars.ts, `banner` o id de profile/banners.ts `frame` o de profile/frames.ts e `badge` o de profile/badges.ts (ou null). */
@@ -43,6 +44,8 @@ export interface GroupView {
   role: Role;
   /** O que o cargo de quem pediu permite (groups/roles.ts). O app só mostra botões a partir disto; quem decide é o servidor. */
   permissions: Permission[];
+  /** O apelido de quem pediu NESTA constelação (null = usa o nome da conta). */
+  nickname: string | null;
   /** Comandante e Oficiais (poucos ids), para o app saber o nível de quem escreveu uma mensagem. */
   staff: { id: string; role: Role }[];
   memberCount: number;
@@ -62,11 +65,16 @@ export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], su
       isOwner: role === "owner",
       role,
       permissions: permissionsOf(role),
+      nickname: nicknameOf(group, subjectId),
       staff: staffOf(group),
       memberCount: group.memberIds.length,
       channels: group.channels.map((channel) => {
         const room = channelRoomName(channel.id);
-        const participants = (byName.get(room) ?? []).map((p) => ({ ...p, role: roleOf(group, subjectOfIdentity(p.identity)) ?? ("member" as const) }));
+        // Em cada canal vale o apelido que a pessoa tem NESTA constelação (o nome vindo do LiveKit é o de quando ela entrou).
+        const participants = (byName.get(room) ?? []).map((p) => {
+          const who = subjectOfIdentity(p.identity);
+          return { ...p, name: nameInGroup(group, who, p.name), role: roleOf(group, who) ?? ("member" as const) };
+        });
         return { id: channel.id, name: channel.name, room, participants };
       }),
     };

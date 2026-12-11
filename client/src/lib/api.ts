@@ -98,6 +98,8 @@ export interface Group {
   role: Role;
   /** O que o seu cargo permite. */
   permissions: Permission[];
+  /** Seu apelido NESTA constelação (null = você aparece com o nome da conta). */
+  nickname: string | null;
   /** Comandante e Oficiais (quem não está aqui é Tripulante). */
   staff: { id: string; role: Role }[];
   memberCount: number;
@@ -125,7 +127,10 @@ export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string 
 /** Uma pessoa da tripulação (a lista completa, esteja ou não numa chamada). */
 export interface GroupMember {
   id: string;
+  /** O nome mostrado nesta constelação (o apelido da pessoa aqui, ou o nome da conta). */
   name: string;
+  /** O nome da conta, quando a pessoa usa um apelido aqui; senão null. */
+  realName: string | null;
   guest: boolean;
   role: Role;
   avatar: string | null;
@@ -187,7 +192,6 @@ export interface RoomInfo {
 }
 
 export interface ServerConfig {
-  requiresCode: boolean;
   /** Como os e-mails saem: "log" = nenhum provedor configurado (o código só aparece no log do servidor). */
   emailDelivery?: "resend" | "smtp" | "log";
   smsDelivery?: "twilio" | "log";
@@ -236,38 +240,22 @@ function postJson<T>(path: string, body: unknown, extraHeaders: Record<string, s
   );
 }
 
-function codeHeader(code?: string): Record<string, string> {
-  const trimmed = code?.trim();
-  return trimmed ? { "x-access-code": trimmed } : {};
-}
-
 // ---- Endpoints ----------------------------------------------------------------------------------
 
 export function fetchConfig(): Promise<ServerConfig> {
   return request<ServerConfig>("/api/config");
 }
 
-/** Cabeçalho que mostra ao servidor um convite válido (dispensa o código de acesso do servidor). */
-function inviteHeader(inviteCode?: string): Record<string, string> {
-  return inviteCode ? { "x-invite-code": inviteCode } : {};
-}
-
-export function registerAccount(
-  username: string,
-  password: string,
-  code?: string,
-  inviteCode?: string,
-  avatar?: string
-): Promise<AuthSession> {
-  return postJson<AuthSession>("/api/auth/register", { username, password, avatar }, { ...codeHeader(code), ...inviteHeader(inviteCode) });
+export function registerAccount(username: string, password: string, avatar?: string): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/register", { username, password, avatar });
 }
 
 export function loginAccount(username: string, password: string): Promise<AuthSession> {
   return postJson<AuthSession>("/api/auth/login", { username, password });
 }
 
-export function loginGuest(displayName: string, code?: string, inviteCode?: string, avatar?: string): Promise<AuthSession> {
-  return postJson<AuthSession>("/api/auth/guest", { displayName, avatar }, { ...codeHeader(code), ...inviteHeader(inviteCode) });
+export function loginGuest(displayName: string, avatar?: string): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/guest", { displayName, avatar });
 }
 
 export function fetchMe(): Promise<AuthUser> {
@@ -285,6 +273,10 @@ export type ContactChannel = "email" | "phone";
 
 export interface AccountOverview {
   username: string;
+  /** Quando o nome foi trocado pela última vez (null = nunca). */
+  nameChangedAt: number | null;
+  /** Quando dá para trocar o nome de novo (ms), ou null se já dá agora. Só uma troca a cada 72 horas. */
+  nameChangeAvailableAt: number | null;
   email: string | null;
   emailVerified: boolean;
   /** E-mail pedido que ainda aguarda o código. */
@@ -317,6 +309,11 @@ export function cancelContactLink(channel: ContactChannel): Promise<void> {
 
 export function removeContact(channel: ContactChannel, password: string): Promise<void> {
   return postJson<void>(`/api/account/${channel}/remove`, { password });
+}
+
+/** Troca o nome de usuário (4 a 24 caracteres, uma vez a cada 72 horas). A senha atual confirma que é você. */
+export function changeUsername(username: string, password: string): Promise<{ username: string; nameChangedAt: number; nameChangeAvailableAt: number }> {
+  return postJson("/api/account/username", { username, password });
 }
 
 /** Troca a senha sabendo a atual. As outras sessões (outros aparelhos) são encerradas. */
@@ -526,6 +523,16 @@ export function kickMember(groupId: string, userId: string): Promise<void> {
 
 export function leaveGroup(groupId: string): Promise<void> {
   return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/leave`, {});
+}
+
+/** Define (ou tira, com null) o seu apelido nesta constelação. Vale só nela. Devolve o apelido gravado. */
+export async function setGroupNickname(groupId: string, nickname: string | null): Promise<string | null> {
+  const data = await request<{ nickname: string | null }>(`/api/groups/${encodeURIComponent(groupId)}/nickname`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname }),
+  });
+  return data.nickname;
 }
 
 // ---- Perfil e avatar ----------------------------------------------------------------------------
@@ -754,6 +761,8 @@ export interface Friend {
 export interface FriendsOverview {
   presence: Presence;
   friends: Friend[];
+  /** O máximo de amigos por pessoa (o servidor é quem manda; o app só mostra e bloqueia os botões ao chegar nele). */
+  friendLimit: number;
   incoming: FriendPerson[];
   outgoing: FriendPerson[];
   blocked: FriendPerson[];

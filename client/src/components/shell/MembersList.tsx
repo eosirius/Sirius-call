@@ -95,6 +95,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                 <Avatar avatar={m.avatar} name={m.name} frame={m.frame} className="h-7 w-7 text-xs" />
                 <span className="min-w-0 flex-1 truncate">
                   {m.name}
+                  {m.realName && <span className="text-gray-400" title="Nome da conta"> ({m.realName})</span>}
                   {isMe && <span className="text-gray-400"> (você)</span>}
                 </span>
                 <Badge badge={m.badge} compact />

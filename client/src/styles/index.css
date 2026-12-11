@@ -100,6 +100,106 @@ body::after {
   height: 100%;
 }
 
+/* ---- Eventos galácticos dos temas (components/theme/Meteors.tsx e NebulaBackdrop.tsx) ------------------------
+   Só transform e opacity (sem filtro nem backdrop-filter). Tudo usa `.sky-anim`, que o modo desempenho, "menos
+   movimento" nas configurações e prefers-reduced-motion desligam (veja mais abaixo): sem ela o desenho fica parado. */
+.sky-meteors {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sky-meteor {
+  position: absolute;
+  display: block;
+  width: var(--len, 140px);
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(186, 230, 253, 0), rgba(186, 230, 253, 0.55) 65%, #fff);
+  transform-origin: 0 50%;
+  opacity: 0;
+  animation: sky-meteor 11s linear infinite;
+  will-change: transform, opacity;
+}
+/* a cabeça brilhante do meteoro */
+.sky-meteor::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 7px 2px rgba(125, 211, 252, 0.75);
+}
+/* O risco anda ~1,5 s (14% do ciclo) em diagonal e fica invisível o resto do tempo. */
+@keyframes sky-meteor {
+  0% {
+    transform: rotate(var(--angle, 33deg)) translateX(0);
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  14%,
+  100% {
+    transform: rotate(var(--angle, 33deg)) translateX(var(--dist, 1000px));
+    opacity: 0;
+  }
+}
+.sky-meteors-mini .sky-meteor {
+  --dist: 150px;
+  height: 1.5px;
+  animation-name: sky-meteor-mini;
+}
+.sky-meteors-mini .sky-meteor::after {
+  width: 3px;
+  height: 3px;
+  margin-top: -1.5px;
+  box-shadow: 0 0 4px 1px rgba(125, 211, 252, 0.75);
+}
+/* Na prévia o ciclo é curto: o risco ocupa 28% (~1,3 s) para dar para ver. */
+@keyframes sky-meteor-mini {
+  0% {
+    transform: rotate(var(--angle, 33deg)) translateX(0);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  22% {
+    opacity: 0.9;
+  }
+  28%,
+  100% {
+    transform: rotate(var(--angle, 33deg)) translateX(var(--dist, 150px));
+    opacity: 0;
+  }
+}
+
+/* Nuvens de gás da Nebulosa: vão e voltam devagar (anda, cresce um pouco e respira). Dentro de um SVG, então as medidas
+   são as do desenho; cada nuvem traz seu --dx, --dy e --sc. */
+.sky-cloud {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sky-drift 28s ease-in-out infinite alternate;
+}
+@keyframes sky-drift {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate(var(--dx, 40px), var(--dy, 20px)) scale(var(--sc, 1.1));
+    opacity: 1;
+  }
+}
+
 /* Barras de rolagem discretas, na cor do tema. */
 * {
   scrollbar-width: thin;
@@ -351,6 +451,7 @@ body::after {
 /* Modo desempenho (components/SharePerfMode.tsx): enquanto você transmite a tela, toda animação decorativa para. */
 html[data-perf="sharing"] .bn-anim,
 html[data-perf="sharing"] .fx-anim,
+html[data-perf="sharing"] .sky-anim,
 html[data-perf="sharing"] .animate-star-pulse {
   animation: none !important;
 }
@@ -360,12 +461,14 @@ html[data-perf="sharing"] .animate-star-pulse {
   animation-play-state: paused;
 }
 html[data-banner-motion="off"] .bn-anim,
-html[data-banner-motion="off"] .fx-anim {
+html[data-banner-motion="off"] .fx-anim,
+html[data-banner-motion="off"] .sky-anim {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .bn-anim,
-  .fx-anim {
+  .fx-anim,
+  .sky-anim {
     animation: none !important;
   }
 }

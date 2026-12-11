@@ -6,15 +6,9 @@ O LiveKit Cloud já cuida de todo o áudio e vídeo. O seu servidor só entrega 
 
 ---
 
-## Antes de tudo: crie um código de cadastro
+## Antes de tudo: o endereço é aberto
 
-Publicar na internet deixa o endereço aberto para qualquer pessoa que o encontrar, e cada pessoa que entra consome o uso do seu LiveKit Cloud. Para evitar isso, defina um código no `server/.env`:
-
-```
-ACCESS_CODE=uma-senha-que-so-os-amigos-sabem
-```
-
-Com isso, **criar conta** e **entrar como convidado** passam a pedir o código. Quem já tem conta entra só com usuário e senha, e todas as rotas de sala exigem estar logado. Se deixar vazio, qualquer pessoa pode criar conta.
+O Sirius-call **não pede código de acesso**: qualquer pessoa que achar o endereço pode criar conta ou entrar como convidado (com limite de tentativas por IP). Cada pessoa que entra numa chamada consome o uso do seu LiveKit Cloud, então não divulgue o link por aí; quem organiza o grupo convida pelos **links de convite** das constelações. (A variável `ACCESS_CODE`, se ainda existir no seu `.env` ou no Render, é ignorada: pode apagar.)
 
 ## Contas e onde elas ficam guardadas
 
@@ -60,7 +54,7 @@ O servidor roda no seu computador e um túnel gratuito da Cloudflare dá um ende
    ```
    cloudflared tunnel --url http://localhost:3001
    ```
-   Ele mostra um endereço parecido com `https://algo-aleatorio.trycloudflare.com`. Mande esse link e o código de acesso para os amigos.
+   Ele mostra um endereço parecido com `https://algo-aleatorio.trycloudflare.com`. Mande esse link para os amigos.
 
 Limitações: o link muda a cada vez que você abre o túnel, e o computador precisa ficar ligado. Quem compartilha a tela usa o próprio PC, então isso não pesa mais no seu.
 
@@ -97,7 +91,6 @@ Depois de trocar a senha (por qualquer caminho), as outras sessões da conta sã
    - `LIVEKIT_URL`
    - `LIVEKIT_API_KEY`
    - `LIVEKIT_API_SECRET`
-   - `ACCESS_CODE`
    - `TRUST_PROXY` com o valor `1`
    - `DATABASE_URL` (a connection string do Neon; veja "Contas e onde elas ficam guardadas")
    - `RESEND_API_KEY` e `MAIL_FROM` (para "Esqueci minha senha" por e-mail; veja "Recuperar senha por e-mail ou SMS")
@@ -148,7 +141,6 @@ No celular, o botão **Baixar o app Android** aparece na tela de entrada e em **
 | Sintoma | Causa provável |
 |---|---|
 | Câmera ou microfone não pedem permissão | A página não está em `https://` |
-| "Código de acesso incorreto" | O código digitado difere do `ACCESS_CODE` do servidor (só vale para criar conta e convidado) |
 | Contas sumiram depois de um deploy | Falta `DATABASE_URL` (o disco gratuito do Render é apagado); veja "Contas e onde elas ficam guardadas" |
 | Servidor não sobe e o log diz "Não consegui usar o banco" | `DATABASE_URL` errada, copiada pela metade ou senha do banco trocada; copie de novo do painel do Neon |
 | Link de convite abre mas diz "inválido ou expirou" | O convite venceu, foi revogado ou esgotou os usos; o dono cria outro. O link usa o endereço do site em que o dono estava, então gere-o já no endereço público |

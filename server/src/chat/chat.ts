@@ -1,6 +1,7 @@
 import { isGuestId } from "../auth/sessions.js";
 import { dmPeer, recordDmMessage, recordDmRemoval } from "../friends/dm.js";
 import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js";
+import { groupOfChannel, nameInGroup } from "../groups/nicknames.js";
 import { can, outranks, roleOf } from "../groups/roles.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
@@ -48,10 +49,22 @@ export function normalizeBody(input: unknown): ChatResult<string> {
   return ok(text);
 }
 
+/**
+ * O nome de quem escreveu, lido na hora: o apelido na constelação do canal, ou o nome atual da conta (vale mesmo para
+ * mensagens antigas, de antes de a pessoa trocar de nome). Convidado e conta que não existe mais ficam com o nome gravado.
+ */
+function authorNameOf(db: DbStore, message: StoredMessage): string {
+  if (isGuestId(message.authorId)) return message.authorName;
+  const account = db.get().users.find((u) => u.id === message.authorId)?.username ?? message.authorName;
+  const group = groupOfChannel(db, message.channelId);
+  return group ? nameInGroup(group, message.authorId, account) : account;
+}
+
 export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageView {
   const who = { kind: isGuestId(message.authorId) ? ("guest" as const) : ("user" as const), subjectId: message.authorId };
   return {
     ...message,
+    authorName: authorNameOf(db, message),
     avatar: getAvatar(db, who),
     banner: getBanner(db, who),
     frame: getFrame(db, who),

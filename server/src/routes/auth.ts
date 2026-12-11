@@ -1,9 +1,10 @@
-import type { Request, RequestHandler, Response } from "express";
+import type { Request, Response } from "express";
 import { Router } from "express";
 import { registerUser, verifyLogin } from "../auth/accounts.js";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { createSession, deleteSession, GUEST_ID_PREFIX, newId, SESSION_TTL_MS } from "../auth/sessions.js";
-import { parseAccountUsername, parsePassword, sanitizeUsername } from "../lib/validate.js";
+import { passwordFormatProblem } from "../auth/passwordRules.js";
+import { NEW_USERNAME_RULE, parseAccountUsername, parseNewAccountUsername, sanitizeUsername } from "../lib/validate.js";
 import { isOrionId, presetAvatar } from "../profile/avatars.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import { requireSession } from "../middleware/requireSession.js";
@@ -38,10 +39,10 @@ function parseSignupAvatar(input: unknown): string | null | false {
 }
 
 /**
- * `accessCodeGuard` é o porteiro do código de cadastro (ACCESS_CODE). Ele protege só as rotas que
- * criam identidade nova (cadastro e convidado); entrar numa conta existente depende da senha.
+ * Cadastro, convidado, login, sessão atual e logout. Não há mais código de acesso: criar conta e entrar como
+ * convidado são abertos a qualquer pessoa, limitados por IP (`signupLimiter`).
  */
-export function createAuthRouter(accessCodeGuard: RequestHandler) {
+export function createAuthRouter() {
   const router = Router();
 
   function limitedByIp(req: Request, res: Response): boolean {
@@ -51,20 +52,21 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
   }
 
   // POST /api/auth/register  { username, password }
-  router.post("/register", accessCodeGuard, async (req, res, next) => {
+  router.post("/register", async (req, res, next) => {
     try {
       if (limitedByIp(req, res)) return;
 
-      const username = parseAccountUsername(req.body?.username);
-      const password = parsePassword(req.body?.password);
+      const username = parseNewAccountUsername(req.body?.username);
+      const passwordProblem = passwordFormatProblem(req.body?.password);
       if (!username) {
-        res.status(400).json({ error: "Nome de usuário inválido (3 a 24 caracteres: letras, números, ponto, hífen ou sublinhado)." });
+        res.status(400).json({ error: NEW_USERNAME_RULE });
         return;
       }
-      if (!password) {
-        res.status(400).json({ error: "Senha inválida (use de 8 a 128 caracteres)." });
+      if (passwordProblem) {
+        res.status(400).json({ error: passwordProblem });
         return;
       }
+      const password = req.body.password as string;
 
       const avatar = parseSignupAvatar(req.body?.avatar);
       if (avatar === false) {
@@ -132,7 +134,7 @@ export function createAuthRouter(accessCodeGuard: RequestHandler) {
   });
 
   // POST /api/auth/guest  { displayName }
-  router.post("/guest", accessCodeGuard, async (req, res, next) => {
+  router.post("/guest", async (req, res, next) => {
     try {
       if (limitedByIp(req, res)) return;
 

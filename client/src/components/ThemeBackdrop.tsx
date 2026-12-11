@@ -6,8 +6,9 @@ import SiriusBackdrop from "./theme/SiriusBackdrop";
 
 // O fundo especial de cada tema, desenhado em SVG (nada de imagem para baixar): Escuro = buraco negro ou Via Láctea,
 // Azul = a estrela Sirius com o Cão Maior (theme/SiriusBackdrop), Nebulosa = nuvem de gás com pilares (theme/NebulaBackdrop).
-// Fica parado atrás do app inteiro (position: fixed, sem animação), então não pesa durante as chamadas, e os painéis
-// translúcidos deixam ele aparecer.
+// Fica atrás do app inteiro (position: fixed) e os painéis translúcidos deixam ele aparecer. Escuro é parado; Azul tem uma
+// chuva de meteoros e Nebulosa tem nuvens de gás à deriva (só transform/opacity, desligadas no modo desempenho, em "menos
+// movimento" e com prefers-reduced-motion), então não pesam durante as chamadas.
 
 function BlackHole() {
   const stars = useMemo(() => makeStars(150, 1200, 700, 7), []);

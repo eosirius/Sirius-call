@@ -113,6 +113,8 @@ function removeMember(group: GroupRecord, subjectId: string): void {
   if (group.moderatorIds) group.moderatorIds = group.moderatorIds.filter((id) => id !== subjectId);
   // Quem sai e volta é uma entrada nova: o registro de quando/como entrou não sobra.
   if (group.memberInfo) delete group.memberInfo[subjectId];
+  // O apelido também vai embora: quem volta começa sem ele.
+  if (group.nicknames) delete group.nicknames[subjectId];
 }
 
 /** Anota quando e como a pessoa entrou (chame dentro de `db.update`, logo depois de pô-la em `memberIds`). */

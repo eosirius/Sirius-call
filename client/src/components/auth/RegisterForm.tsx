@@ -2,22 +2,14 @@ import { useState, type FormEvent } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
 import type { OrionId } from "../../lib/avatars/orion";
-import CodeField from "./CodeField";
 import Field, { FormError, SubmitButton } from "./Field";
 import OrionChoice from "./OrionChoice";
+import { passwordFormatProblem } from "../../lib/auth/passwordRules";
 
-interface RegisterFormProps {
-  requiresCode: boolean;
-  code: string;
-  onCodeChange: (code: string) => void;
-  /** Convite válido vindo do link: dispensa o código de acesso. */
-  inviteCode?: string;
-}
-
-const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,24}$/;
+const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{4,24}$/;
 
 /** Criar uma conta nova. O servidor confere tudo de novo; aqui só damos retorno rápido. */
-export default function RegisterForm({ requiresCode, code, onCodeChange, inviteCode }: RegisterFormProps) {
+export default function RegisterForm() {
   const { register } = useAuth();
   const { loading, error, run } = useAsyncAction();
   const [username, setUsername] = useState("");
@@ -30,11 +22,12 @@ export default function RegisterForm({ requiresCode, code, onCodeChange, inviteC
     e.preventDefault();
     const name = username.trim();
     if (!USERNAME_PATTERN.test(name)) {
-      setLocalError("Usuário: de 3 a 24 caracteres, só letras, números, ponto, hífen ou sublinhado.");
+      setLocalError("Usuário: de 4 a 24 caracteres, só letras, números, ponto, hífen ou sublinhado.");
       return;
     }
-    if (password.length < 8) {
-      setLocalError("A senha precisa ter pelo menos 8 caracteres.");
+    const passwordProblem = passwordFormatProblem(password);
+    if (passwordProblem) {
+      setLocalError(passwordProblem);
       return;
     }
     if (password !== confirm) {
@@ -42,11 +35,10 @@ export default function RegisterForm({ requiresCode, code, onCodeChange, inviteC
       return;
     }
     setLocalError(null);
-    void run(() => register(name, password, code, inviteCode, star ?? undefined), "Não foi possível criar a conta.");
+    void run(() => register(name, password, star ?? undefined), "Não foi possível criar a conta.");
   }
 
-  const ready =
-    username.trim().length > 0 && password.length > 0 && confirm.length > 0 && (!requiresCode || code.trim().length > 0);
+  const ready = username.trim().length > 0 && password.length > 0 && confirm.length > 0;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -58,7 +50,7 @@ export default function RegisterForm({ requiresCode, code, onCodeChange, inviteC
         autoComplete="username"
         autoFocus
         maxLength={24}
-        placeholder="Seu nome na plataforma"
+        placeholder="Seu nome na plataforma (mínimo 4 letras)"
       />
       <Field
         id="register-password"
@@ -68,7 +60,7 @@ export default function RegisterForm({ requiresCode, code, onCodeChange, inviteC
         onChange={(e) => setPassword(e.target.value)}
         autoComplete="new-password"
         maxLength={128}
-        placeholder="Pelo menos 8 caracteres"
+        placeholder="Pelo menos 8 caracteres e 1 número"
       />
       <Field
         id="register-confirm"
@@ -80,7 +72,6 @@ export default function RegisterForm({ requiresCode, code, onCodeChange, inviteC
         maxLength={128}
       />
       <OrionChoice value={star} onChange={setStar} />
-      <CodeField required={requiresCode} value={code} onChange={onCodeChange} />
       <FormError message={localError ?? error} />
       <SubmitButton disabled={!ready} loading={loading}>
         Criar conta

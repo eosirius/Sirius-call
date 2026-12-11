@@ -2,20 +2,11 @@ import { useState, type FormEvent } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
 import type { OrionId } from "../../lib/avatars/orion";
-import CodeField from "./CodeField";
 import Field, { FormError, SubmitButton } from "./Field";
 import OrionChoice from "./OrionChoice";
 
-interface GuestFormProps {
-  requiresCode: boolean;
-  code: string;
-  onCodeChange: (code: string) => void;
-  /** Convite válido vindo do link: dispensa o código de acesso. */
-  inviteCode?: string;
-}
-
 /** Entrar sem conta, só com um nome temporário. Convidados têm acesso limitado. */
-export default function GuestForm({ requiresCode, code, onCodeChange, inviteCode }: GuestFormProps) {
+export default function GuestForm() {
   const { enterAsGuest } = useAuth();
   const { loading, error, run } = useAsyncAction();
   const [name, setName] = useState("");
@@ -23,7 +14,7 @@ export default function GuestForm({ requiresCode, code, onCodeChange, inviteCode
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    void run(() => enterAsGuest(name.trim(), code, inviteCode, star ?? undefined), "Não foi possível entrar como convidado.");
+    void run(() => enterAsGuest(name.trim(), star ?? undefined), "Não foi possível entrar como convidado.");
   }
 
   return (
@@ -43,9 +34,8 @@ export default function GuestForm({ requiresCode, code, onCodeChange, inviteCode
         placeholder="Como os amigos te chamam?"
       />
       <OrionChoice value={star} onChange={setStar} />
-      <CodeField required={requiresCode} value={code} onChange={onCodeChange} />
       <FormError message={error} />
-      <SubmitButton disabled={name.trim().length === 0 || (requiresCode && code.trim().length === 0)} loading={loading}>
+      <SubmitButton disabled={name.trim().length === 0} loading={loading}>
         Entrar como convidado
       </SubmitButton>
     </form>

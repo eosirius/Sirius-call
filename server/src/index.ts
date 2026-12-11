@@ -4,8 +4,6 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { env } from "./config/env.js";
 import { buildAssetLinks } from "./config/assetlinks.js";
-import { createAccessCodeGuard } from "./middleware/accessCode.js";
-import { createInviteOrCodeGuard } from "./middleware/inviteOrCode.js";
 import { requireAccount, requireSession } from "./middleware/requireSession.js";
 import { createAccountRouter } from "./routes/account.js";
 import { createAuthRouter } from "./routes/auth.js";
@@ -92,16 +90,13 @@ if (env.trustProxy > 0) app.set("trust proxy", env.trustProxy);
 app.use(cors({ origin: env.clientOrigins }));
 app.use(express.json({ limit: "10kb" }));
 
-const accessCodeGuard = createAccessCodeGuard(env.accessCode);
-
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
 
-// O client pergunta isto para saber se deve mostrar o campo de código de acesso e o botão de baixar o app de computador.
+// O client pergunta isto para saber como saem os códigos de e-mail/SMS e quais botões de baixar o app mostrar.
 app.get("/api/config", (_req, res) => {
   res.json({
-    requiresCode: Boolean(env.accessCode),
     emailDelivery: mailer.kind,
     smsDelivery: sms.kind,
     desktopDownloadUrl: env.desktopDownloadUrl ?? null,
@@ -121,9 +116,8 @@ app.get("/.well-known/assetlinks.json", (_req, res) => {
   res.json(links);
 });
 
-// Cadastro e convidado exigem o código (se houver). Grupos, salas e tokens exigem uma sessão válida.
-// Um convite válido vale como o código de acesso: o amigo convidado não precisa saber o código do servidor.
-app.use("/api/auth", createAuthRouter(createInviteOrCodeGuard(accessCodeGuard)));
+// Cadastro e convidado são abertos (só com limite de tentativas por IP). Grupos, salas e tokens exigem uma sessão válida.
+app.use("/api/auth", createAuthRouter());
 app.use("/api/auth", createRecoveryRouter(security));
 app.use("/api/account", requireSession, requireAccount, createAccountRouter(security));
 app.use("/api/invites", invitesRouter);
@@ -166,7 +160,6 @@ const server = app.listen(env.port, () => {
   console.log(
     pool ? `Dados no Postgres: ${describeDatabase(env.databaseUrl ?? "")}` : `Dados em ${env.dataDir} (arquivos locais)`
   );
-  if (env.accessCode) console.log("Código de cadastro ativado.");
   console.log(
     mailer.kind === "log"
       ? "E-mail: nenhum provedor configurado. Os códigos por e-mail aparecerão só neste log (veja RESEND_API_KEY e MAIL_FROM no DEPLOY.md)."

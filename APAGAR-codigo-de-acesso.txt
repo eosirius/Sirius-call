@@ -1,0 +1,8 @@
+O código de acesso foi removido. Estes três arquivos agora estão vazios (só "export {};") e podem ser apagados:
+
+server/src/middleware/accessCode.ts
+server/src/middleware/inviteOrCode.ts
+client/src/components/auth/CodeField.tsx
+
+Também pode apagar a variável ACCESS_CODE no .env e no Render (ela é ignorada).
+Depois de apagar, este arquivo também pode ir embora.

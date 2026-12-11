@@ -35,14 +35,14 @@ export const THEMES: readonly ThemeInfo[] = [
     id: "azul",
     name: "Azul",
     description: "A identidade espacial original do Sirius-call, em azul-marinho e ciano.",
-    special: "Especial: a estrela Sirius brilhando, com a constelação do Cão Maior.",
+    special: "Especial: a estrela Sirius com o Cão Maior e uma chuva de meteoros azul-clara cruzando o céu.",
     chrome: "#060913",
   },
   {
     id: "nebulosa",
     name: "Nebulosa",
     description: "Uma atmosfera cósmica em tons de vinho, vermelho e rosa neon.",
-    special: "Especial: uma nebulosa de gás rosa com pilares de poeira e estrelas nascendo.",
+    special: "Especial: uma nebulosa rosa com pilares de poeira, estrelas nascendo e nuvens de gás se movendo devagar.",
     chrome: "#0e0309",
   },
 ];

@@ -73,8 +73,6 @@ export const env = {
   livekitApiKey: required("LIVEKIT_API_KEY"),
   livekitApiSecret: required("LIVEKIT_API_SECRET"),
   port: Number(process.env.PORT ?? 3001),
-  // Opcional. Se definido, vira o "código de cadastro": é exigido para criar conta ou entrar como convidado.
-  accessCode: process.env.ACCESS_CODE?.trim() || undefined,
   // Opcional. Link (https) do instalador do app de computador, ex.: o .exe numa Release do GitHub. O site mostra o botão "Baixar".
   desktopDownloadUrl: parseDownloadUrl(process.env.DESKTOP_DOWNLOAD_URL),
   // Opcional. Link (https) do app Android (.apk), ex.: numa Release do GitHub. O site mostra o botão "Baixar o app Android".

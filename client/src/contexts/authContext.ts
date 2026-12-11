@@ -17,9 +17,10 @@ export type AuthState =
 export interface AuthContextValue {
   state: AuthState;
   login: (username: string, password: string) => Promise<void>;
-  /** `inviteCode`: convite válido que dispensa o código de acesso do servidor. */
-  register: (username: string, password: string, code: string, inviteCode?: string, avatar?: string) => Promise<void>;
-  enterAsGuest: (displayName: string, code: string, inviteCode?: string, avatar?: string) => Promise<void>;
+  register: (username: string, password: string, avatar?: string) => Promise<void>;
+  enterAsGuest: (displayName: string, avatar?: string) => Promise<void>;
+  /** Atualiza o nome mostrado no app (depois de o servidor já ter trocado o nome da conta). */
+  setDisplayName: (displayName: string) => void;
   /** Atualiza o avatar mostrado no app (depois de o servidor já ter salvo a troca). */
   setAvatar: (avatar: string | null) => void;
   /** Atualiza o banner mostrado no app (depois de o servidor já ter salvo a troca). */

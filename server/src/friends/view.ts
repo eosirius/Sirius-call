@@ -6,7 +6,7 @@ import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js"
 import type { DbStore } from "../storage/database.js";
 import type { Presence } from "../storage/types.js";
 import { dmChannelId, dmState } from "./dm.js";
-import { blocksOf, incomingOf, outgoingOf, presenceOf } from "./friends.js";
+import { blocksOf, FRIEND_LIMITS, incomingOf, outgoingOf, presenceOf } from "./friends.js";
 
 /** O recorte do que o LiveKit devolve que interessa aqui: as salas e as identidades conectadas. */
 export interface CallRoom {
@@ -56,6 +56,8 @@ export interface FriendsOverview {
   /** Como eu apareço para os amigos. */
   presence: Presence;
   friends: FriendView[];
+  /** O máximo de amigos por pessoa (o app mostra "n/100" e bloqueia os botões ao chegar nele). */
+  friendLimit: number;
   incoming: PersonView[];
   outgoing: PersonView[];
   blocked: PersonView[];
@@ -141,6 +143,7 @@ export function buildFriendsOverview(
   return {
     presence: presenceOf(db, me),
     friends,
+    friendLimit: FRIEND_LIMITS.friends,
     incoming: incoming.sort((x, y) => y.at - x.at),
     outgoing: outgoing.sort((x, y) => y.at - x.at),
     blocked: blocked.sort((x, y) => y.at - x.at),

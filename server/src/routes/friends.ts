@@ -33,7 +33,9 @@ const ERRORS: Record<FriendError, { status: number; message: string }> = {
   "already-friends": { status: 409, message: "Vocês já são amigos." },
   "already-sent": { status: 409, message: "Você já enviou um pedido para essa conta." },
   blocked: { status: 409, message: "Você bloqueou essa conta. Desbloqueie para enviar um pedido." },
-  limit: { status: 409, message: "Limite atingido (até 100 amigos, 20 pedidos enviados e 100 bloqueios)." },
+  limit: { status: 409, message: "Limite atingido (até 20 pedidos enviados esperando resposta e 100 bloqueios)." },
+  "friends-full": { status: 409, message: "Você chegou ao limite de 100 amigos. Remova alguém para adicionar outra pessoa." },
+  "target-full": { status: 409, message: "Essa pessoa já chegou ao limite de 100 amigos." },
 };
 
 function sendError(res: Response, error: FriendError): void {

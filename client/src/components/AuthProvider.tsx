@@ -11,7 +11,7 @@ import {
   setUnauthorizedHandler,
   type AuthSession,
 } from "../lib/api";
-import { clearAuthToken, loadAuthToken, saveAccessCode, saveAuthToken } from "../lib/auth/storage";
+import { clearAuthToken, loadAuthToken, saveAuthToken } from "../lib/auth/storage";
 
 /** Guarda quem está logado e oferece entrar, sair e criar conta para o resto do app. */
 export default function AuthProvider({ children }: { children: ReactNode }) {
@@ -87,13 +87,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       async login(username, password) {
         applySession(await loginAccount(username, password));
       },
-      async register(username, password, code, inviteCode, avatar) {
-        applySession(await registerAccount(username, password, code, inviteCode, avatar));
-        saveAccessCode(code);
+      async register(username, password, avatar) {
+        applySession(await registerAccount(username, password, avatar));
       },
-      async enterAsGuest(displayName, code, inviteCode, avatar) {
-        applySession(await loginGuest(displayName, code, inviteCode, avatar));
-        saveAccessCode(code);
+      async enterAsGuest(displayName, avatar) {
+        applySession(await loginGuest(displayName, avatar));
       },
       async logout() {
         try {
@@ -102,6 +100,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
           // Mesmo se o servidor não responder, sair deste navegador sempre funciona.
         }
         forget();
+      },
+      setDisplayName(displayName) {
+        setState((current) =>
+          current.status === "authenticated" ? { status: "authenticated", user: { ...current.user, displayName } } : current
+        );
       },
       setAvatar(avatar) {
         setState((current) =>

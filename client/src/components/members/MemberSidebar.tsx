@@ -111,6 +111,9 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
                             <span className="flex min-w-0 items-center gap-1.5">
                               <span className="truncate font-medium">
                                 {m.name}
+                                {m.realName && (
+                                  <span className="font-normal text-gray-400" title="Nome da conta"> ({m.realName})</span>
+                                )}
                                 {m.id === selfId && <span className="font-normal text-gray-400"> (você)</span>}
                               </span>
                               {m.role === "owner" && <CrownIcon className="h-4 w-4 shrink-0 text-accent-hover" />}

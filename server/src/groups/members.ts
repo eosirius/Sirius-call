@@ -5,6 +5,7 @@ import { subjectOfIdentity } from "../profile/activity.js";
 import { getPublicProfile } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import { channelRoomName } from "./groups.js";
+import { nicknameOf } from "./nicknames.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { can, outranks, rankOf, roleOf, type Role } from "./roles.js";
 
@@ -23,7 +24,10 @@ export interface PresenceContext {
 /** Uma pessoa da tripulação, para a lista completa (quem está ou não numa chamada). */
 export interface MemberView {
   id: string;
+  /** O nome mostrado NESTA constelação: o apelido da pessoa aqui, ou o nome da conta se não tem. */
   name: string;
+  /** O nome da conta, quando a pessoa usa um apelido aqui (para ninguém se passar por outra pessoa); senão null. */
+  realName: string | null;
   /** Convidado: nome temporário, sem conta, sem cargo acima de Tripulante. */
   guest: boolean;
   role: Role;
@@ -78,6 +82,7 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
       ? (data.sessions.find((s) => s.subjectId === id)?.displayName ?? "Convidado")
       : (data.users.find((u) => u.id === id)?.username ?? null);
     if (name === null) continue; // conta que não existe mais
+    const nickname = guest ? null : nicknameOf(group, id);
     const profile = getPublicProfile(db, { kind: guest ? "guest" : "user", subjectId: id });
     const below = id !== actorId && outranks(actorRole, role);
     const account = guest ? undefined : data.users.find((u) => u.id === id);
@@ -97,7 +102,8 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
         : { type: "unknown" };
     views.push({
       id,
-      name,
+      name: nickname ?? name,
+      realName: nickname && nickname.toLowerCase() !== name.toLowerCase() ? name : null,
       guest,
       role,
       ...profile,

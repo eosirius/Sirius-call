@@ -7,7 +7,6 @@ import LoginForm from "../components/auth/LoginForm";
 import RegisterForm from "../components/auth/RegisterForm";
 import GetAppSection from "../components/app/GetAppSection";
 import { ApiError, fetchConfig, previewInvite, type ServerConfig } from "../lib/api";
-import { loadAccessCode } from "../lib/auth/storage";
 import { clearPendingInvite, getPendingInvite } from "../lib/invites/pending";
 
 type Tab = "login" | "register" | "guest";
@@ -24,21 +23,16 @@ export default function AuthPage() {
   const [inviteCode] = useState(getPendingInvite);
   const [preview, setPreview] = useState<InvitePreviewState>(inviteCode ? { status: "loading" } : { status: "unknown" });
   const [tab, setTab] = useState<Tab>(inviteCode ? "register" : "login");
-  const [requiresCode, setRequiresCode] = useState(false);
   const [delivery, setDelivery] = useState<Pick<ServerConfig, "emailDelivery" | "smsDelivery">>({});
   // "Esqueci minha senha" ocupa o lugar do formulário de entrar; `notice` avisa que a senha foi trocada.
   const [forgot, setForgot] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [code, setCode] = useState(loadAccessCode);
 
-  // Descobre se o servidor exige código de cadastro (campo só aparece se exigir).
+  // Descobre como o servidor manda os códigos de "Esqueci minha senha" (e-mail e SMS).
   useEffect(() => {
     fetchConfig()
-      .then((config) => {
-        setRequiresCode(config.requiresCode);
-        setDelivery({ emailDelivery: config.emailDelivery, smsDelivery: config.smsDelivery });
-      })
-      .catch(() => setRequiresCode(false));
+      .then((config) => setDelivery({ emailDelivery: config.emailDelivery, smsDelivery: config.smsDelivery }))
+      .catch(() => undefined);
   }, []);
 
   // Confere o convite do link: mostra o nome do grupo, ou avisa que não vale mais.
@@ -62,10 +56,6 @@ export default function AuthPage() {
       cancelled = true;
     };
   }, [inviteCode]);
-
-  // Um convite válido vale como o código de acesso: o amigo convidado não precisa dele.
-  const validInvite = preview.status === "valid" ? (inviteCode ?? undefined) : undefined;
-  const codeRequired = requiresCode && !validInvite;
 
   return (
     <main className="flex min-h-full items-center justify-center p-4">
@@ -118,12 +108,8 @@ export default function AuthPage() {
                 }}
               />
             ))}
-          {tab === "register" && (
-            <RegisterForm requiresCode={codeRequired} code={code} onCodeChange={setCode} inviteCode={validInvite} />
-          )}
-          {tab === "guest" && (
-            <GuestForm requiresCode={codeRequired} code={code} onCodeChange={setCode} inviteCode={validInvite} />
-          )}
+          {tab === "register" && <RegisterForm />}
+          {tab === "guest" && <GuestForm />}
         </div>
 
         {/* instalar no Android ou baixar o app de computador (some sozinho quando não há o que oferecer) */}

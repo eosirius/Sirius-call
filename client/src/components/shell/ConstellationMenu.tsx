@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { deleteChannel, deleteGroup, leaveGroup, type AuthUser, type Group } from "../../lib/api";
 import { can } from "../../lib/roles";
 import ConfirmButton from "../groups/ConfirmButton";
+import NicknameDialog from "../groups/NicknameDialog";
 import { BoltIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, UsersIcon } from "../icons";
 import ConstellationGlyph from "./ConstellationGlyph";
 import GroupIcon from "../groups/GroupIcon";
@@ -45,6 +46,7 @@ const item =
 export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onEdit, onManageMembers, onChanged, manageOnly = false, compact = false }: ConstellationMenuProps) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nicknameFor, setNicknameFor] = useState<Group | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -204,6 +206,24 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
                   </button>
                 )}
 
+                {user.kind !== "guest" && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      setNicknameFor(viewed);
+                    }}
+                    className={item}
+                  >
+                    <PencilIcon className="h-5 w-5 shrink-0 text-gray-300" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">Apelido nesta constelação</span>
+                      {viewed.nickname && <span className="block truncate text-xs text-gray-400">{viewed.nickname}</span>}
+                    </span>
+                  </button>
+                )}
+
                 {can(viewed, "members.manage") && (
                   <button
                     type="button"
@@ -267,6 +287,8 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
           </div>
         </>
       )}
+
+      {nicknameFor && <NicknameDialog group={nicknameFor} accountName={user.displayName} onClose={() => setNicknameFor(null)} onSaved={onChanged} />}
     </div>
   );
 }

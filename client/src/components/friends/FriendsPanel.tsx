@@ -107,6 +107,11 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
 
   const presence: Presence = overview?.presence ?? "online";
   const requestCount = overview?.incoming.length ?? 0;
+  // Limite de amigos: ao chegar nele, pedir e aceitar ficam bloqueados (o servidor também confere).
+  const friendCount = overview?.friends.length ?? 0;
+  const friendLimit = overview?.friendLimit ?? 100;
+  const friendsFull = friendCount >= friendLimit;
+  const fullText = `Você chegou ao limite de ${friendLimit} amigos. Remova alguém para adicionar outra pessoa.`;
 
   return (
     <aside
@@ -154,13 +159,18 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
           />
           <button
             type="submit"
-            disabled={sending || username.trim().length === 0}
+            disabled={sending || friendsFull || username.trim().length === 0}
             className="flex shrink-0 items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             <UserPlusIcon className="h-4 w-4" />
             Pedir
           </button>
         </div>
+        {friendsFull && (
+          <p role="status" className="text-xs text-red-400">
+            {fullText}
+          </p>
+        )}
         {notice && (
           <p role={notice.kind === "error" ? "alert" : "status"} className={`text-xs ${notice.kind === "error" ? "text-red-400" : "text-speaking"}`}>
             {notice.text}
@@ -187,6 +197,11 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
             }`}
           >
             {label}
+            {id === "friends" && overview && (
+              <span className={`ml-1 text-xs tabular-nums ${friendsFull ? "text-red-400" : "text-gray-500"}`}>
+                {friendCount}/{friendLimit}
+              </span>
+            )}
             {id === "requests" && <Count n={requestCount} />}
           </button>
         ))}
@@ -279,7 +294,13 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
                 <ul>
                   {overview.incoming.map((p) => (
                     <PersonRow key={p.id} person={p}>
-                      <button type="button" className={primaryClass} onClick={() => void guarded(() => friends.accept(p.id), "Não foi possível aceitar.")}>
+                      <button
+                        type="button"
+                        disabled={friendsFull}
+                        title={friendsFull ? fullText : undefined}
+                        className={`${primaryClass} disabled:cursor-not-allowed disabled:opacity-50`}
+                        onClick={() => void guarded(() => friends.accept(p.id), "Não foi possível aceitar.")}
+                      >
                         Aceitar
                       </button>
                       <button type="button" className={buttonClass} onClick={() => void guarded(() => friends.remove(p.id), "Não foi possível recusar.")}>

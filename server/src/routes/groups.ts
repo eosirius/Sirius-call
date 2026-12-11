@@ -35,11 +35,13 @@ import {
 } from "../groups/invites.js";
 import { AUDIT_PAGE, readAudit } from "../groups/audit.js";
 import { listMembers } from "../groups/members.js";
+import { accountNameOf, parseNickname, setNickname } from "../groups/nicknames.js";
 import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { requireAccount } from "../middleware/requireSession.js";
 import { closeRoom, getRoomSnapshot, removeSubjectFromRooms } from "../services/livekit.js";
+import { updateLiveNames } from "../services/liveNames.js";
 import { PHOTO_MAX_BYTES, getPhotoStore } from "../profile/photoStore.js";
 import { getDb } from "../storage/database.js";
 
@@ -444,6 +446,32 @@ groupsRouter.get("/:groupId/audit", requireAccount, (req, res, next) => {
     const num = (v: unknown): number | undefined => (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : undefined);
     const page = readAudit(found.value.group, { before: num(req.query.before), limit: num(req.query.limit) ?? AUDIT_PAGE.default });
     res.json(page);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/groups/:groupId/nickname  { nickname: string | null }   (só conta, e só o próprio apelido)
+// O apelido vale só nesta constelação (membros, chat, chamadas). Vazio ou null tira o apelido e volta o nome da conta.
+const nicknameLimiter = createRateLimiter({ max: 15, windowMs: 10 * 60 * 1000 });
+groupsRouter.put("/:groupId/nickname", requireAccount, async (req, res, next) => {
+  try {
+    const me = req.auth!.subjectId;
+    if (!nicknameLimiter.consume(me)) {
+      res.status(429).json({ error: "Muitas trocas de apelido. Tente de novo em alguns minutos." });
+      return;
+    }
+    const nickname = parseNickname(req.body?.nickname);
+    if (nickname === undefined) {
+      res.status(400).json({ error: "Apelido inválido (use de 1 a 24 caracteres)." });
+      return;
+    }
+    const result = await setNickname(getDb(), me, req.params.groupId, nickname);
+    if (!result.ok) return sendGroupError(res, result.error);
+    // Quem está numa chamada dessa constelação passa a aparecer com o apelido novo.
+    const account = accountNameOf(getDb(), me);
+    if (account) void updateLiveNames(getDb(), me, account);
+    res.json({ nickname: result.value.nickname });
   } catch (err) {
     next(err);
   }

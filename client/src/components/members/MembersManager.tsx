@@ -75,7 +75,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
   const rows = useMemo(() => {
     if (!members) return [];
     const needle = searchKey(query.trim());
-    const filtered = needle ? members.filter((m) => searchKey(m.name).includes(needle) || (m.username !== null && searchKey(m.username).includes(needle))) : members;
+    const filtered = needle ? members.filter((m) => searchKey(m.name).includes(needle) || (m.realName !== null && searchKey(m.realName).includes(needle)) || (m.username !== null && searchKey(m.username).includes(needle))) : members;
     // O mesmo instante desempata pelo nome, para a ordem não pular a cada atualização.
     return [...filtered].sort((a, b) => {
       const diff = joinedKey(b) - joinedKey(a);
@@ -178,7 +178,10 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
                             {isMe && <span className="text-xs font-normal text-gray-400">(você)</span>}
                             <Badge badge={m.badge} compact />
                           </p>
-                          <p className="truncate text-xs text-gray-400">{m.guest ? "Convidado" : m.username ? `@${m.username}` : ""}</p>
+                          <p className="truncate text-xs text-gray-400">
+                            {m.guest ? "Convidado" : m.username ? `@${m.username}` : (m.realName ?? "")}
+                            {m.realName && m.username ? ` · apelido de ${m.realName}` : ""}
+                          </p>
                         </div>
                       </div>
                     </td>

@@ -4,6 +4,7 @@ import {
   accountOverview,
   cancelPendingContact,
   changePassword,
+  changeUsername,
   changePasswordWithCode,
   confirmContactLink,
   isChannel,
@@ -15,6 +16,7 @@ import {
   type SecurityDeps,
 } from "../auth/accountSecurity.js";
 import { createRateLimiter } from "../auth/rateLimit.js";
+import { updateLiveNames } from "../services/liveNames.js";
 
 const MINUTE = 60 * 1000;
 const TOO_MANY = "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
@@ -99,6 +101,22 @@ export function createAccountRouter(deps: SecurityDeps) {
       }
     });
   }
+
+  // POST /api/account/username  { username, password } -> troca o nome (4 a 24 caracteres, uma vez a cada 72 horas)
+  router.post("/username", async (req, res, next) => {
+    try {
+      if (!guess.consume(me(req))) return limited(res);
+      const outcome = await changeUsername(deps, me(req), { username: req.body?.username, password: req.body?.password });
+      if (outcome.ok) {
+        guess.reset(me(req));
+        // Quem está numa chamada passa a aparecer com o nome novo (o apelido de cada constelação continua valendo).
+        void updateLiveNames(deps.db, me(req), outcome.username);
+      }
+      reply(res, outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // POST /api/account/password  { currentPassword, newPassword, confirmPassword }
   router.post("/password", async (req, res, next) => {

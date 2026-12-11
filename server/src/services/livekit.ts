@@ -136,6 +136,36 @@ export async function updateLiveProfile(subjectId: string, profile: PublicProfil
   }
 }
 
+/**
+ * O `updateParticipant` do SDK aceita o nome como 5º parâmetro (depois de metadata e permissões). Tipamos aqui só o que usamos,
+ * para não depender de como cada versão do SDK declara as sobrecargas.
+ */
+type UpdateParticipantWithName = (room: string, identity: string, metadata?: string, permission?: undefined, name?: string) => Promise<unknown>;
+
+/**
+ * Troca o nome de quem já está conectado (nome ou apelido novo durante uma chamada). `nameFor` diz o nome em cada sala.
+ * Mantém o metadata (avatar, banner...) como está. "Melhor esforço": se o LiveKit falhar, vale na próxima vez que a pessoa entrar.
+ */
+export async function updateLiveParticipantNames(subjectId: string, nameFor: (roomName: string) => string): Promise<void> {
+  try {
+    const update = roomService.updateParticipant.bind(roomService) as unknown as UpdateParticipantWithName;
+    const rooms = (await getRoomSnapshot()).filter((room) => room.participants.some((p) => belongsTo(p.identity, subjectId)));
+    await Promise.all(
+      rooms.map(async (room) => {
+        const people = await roomService.listParticipants(room.name);
+        const name = nameFor(room.name);
+        await Promise.all(
+          people
+            .filter((p) => belongsTo(p.identity, subjectId) && !isPhoneScreenIdentity(p.identity))
+            .map((p) => update(room.name, p.identity, p.metadata, undefined, name).catch(() => undefined))
+        );
+      })
+    );
+  } catch {
+    // Sem LiveKit agora: tudo bem, o nome já está salvo.
+  }
+}
+
 /** Encerra uma sala e desconecta quem estiver nela (por exemplo, quando o canal é apagado). Não falha se a sala não existe. */
 export async function closeRoom(name: string): Promise<void> {
   try {

@@ -22,6 +22,9 @@ export default function FriendAction({ userId }: { userId: string }) {
   if (overview.outgoing.some((p) => p.id === userId)) return <p className="mt-1 text-center text-xs text-gray-400">Pedido de amizade enviado</p>;
   if (overview.blocked.some((p) => p.id === userId)) return <p className="mt-1 text-center text-xs text-gray-400">Você bloqueou esta pessoa</p>;
   const incoming = overview.incoming.some((p) => p.id === userId);
+  if (overview.friends.length >= overview.friendLimit) {
+    return <p className="mt-1 text-center text-xs text-red-400">Você chegou ao limite de {overview.friendLimit} amigos.</p>;
+  }
 
   async function act() {
     setSending(true);

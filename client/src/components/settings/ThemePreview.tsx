@@ -1,8 +1,11 @@
 import { THEMES, type ThemeId } from "../../lib/theme/themes";
+import { drift } from "../../lib/theme/drift";
+import Meteors from "../theme/Meteors";
 
 /**
  * Uma telinha de exemplo já pintada no tema pedido (as variáveis do tema valem dentro do próprio elemento:
- * veja styles/themes.css). É só desenho: nada aqui é clicável nem se mexe.
+ * veja styles/themes.css). É só desenho (nada aqui é clicável), mas o "evento galáctico" do tema se mexe de verdade: chuva de
+ * meteoros no Azul e nuvens de gás à deriva na Nebulosa, com as mesmas regras de movimento do fundo do app.
  */
 export default function ThemePreview({ theme }: { theme: ThemeId }) {
   const name = THEMES.find((t) => t.id === theme)?.name ?? theme;
@@ -27,8 +30,12 @@ export default function ThemePreview({ theme }: { theme: ThemeId }) {
       )}
       {theme === "nebulosa" && (
         <svg viewBox="0 0 120 80" className="absolute -right-2 -top-3 h-28 w-44 opacity-90" preserveAspectRatio="xMidYMid meet">
-          <ellipse cx="60" cy="38" rx="52" ry="26" fill="#ff4fa3" opacity="0.18" />
-          <ellipse cx="78" cy="44" rx="34" ry="18" fill="#d946ef" opacity="0.2" />
+          <g className="sky-cloud sky-anim" style={drift(7, 3, 1.1, 6)}>
+            <ellipse cx="60" cy="38" rx="52" ry="26" fill="#ff4fa3" opacity="0.18" />
+          </g>
+          <g className="sky-cloud sky-anim" style={drift(-8, 2, 1.14, 7.5, -3)}>
+            <ellipse cx="78" cy="44" rx="34" ry="18" fill="#d946ef" opacity="0.2" />
+          </g>
           <path d="M70 80C71 62 73 52 76 44C78 40 82 38 84 44C86 52 88 62 90 80Z" fill="#2a0719" />
           <path d="M92 80C93 68 96 62 99 58C102 56 105 59 106 66C107 72 108 76 110 80Z" fill="#2a0719" />
           <circle cx="80" cy="41" r="2.2" fill="#fff" />
@@ -69,6 +76,8 @@ export default function ThemePreview({ theme }: { theme: ThemeId }) {
           <span className="h-6 w-6 rounded-full bg-surface-600" />
         </div>
       </div>
+      {/* por cima da telinha, para a chuva de meteoros aparecer inteira na prévia */}
+      {theme === "azul" && <Meteors mini />}
       <span className="sr-only">Prévia do tema {name}</span>
     </div>
   );

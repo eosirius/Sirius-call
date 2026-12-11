@@ -1,8 +1,10 @@
 import { useMemo } from "react";
+import { drift } from "../../lib/theme/drift";
 import { makeStars } from "../../lib/theme/stars";
 
 // O fundo especial do tema Nebulosa: nuvens de gás rosa e magenta, pilares de poeira escura com a ponta acesa e
-// estrelas nascendo. SVG parado (só gradientes, sem filtros de desfoque), cores próprias do desenho.
+// estrelas nascendo. SVG só com gradientes (sem filtros de desfoque), cores próprias do desenho. As nuvens de gás derivam
+// devagar (só transform e opacity, classe `.sky-anim`, que o modo desempenho e "menos movimento" desligam).
 
 /** Os pilares ficam no quadro 1200x700; o grupo é puxado para a esquerda para aparecer também no celular em pé. */
 const PILLARS = [
@@ -58,10 +60,25 @@ export default function NebulaBackdrop() {
       </defs>
 
       {/* nuvens de gás */}
-      <ellipse cx="380" cy="230" rx="500" ry="270" fill="url(#nb-pink)" transform="rotate(-18 380 230)" />
-      <ellipse cx="880" cy="290" rx="440" ry="240" fill="url(#nb-violet)" transform="rotate(20 880 290)" />
-      <ellipse cx="620" cy="520" rx="540" ry="210" fill="url(#nb-red)" transform="rotate(-8 620 520)" />
-      <ellipse cx="560" cy="330" rx="240" ry="130" fill="url(#nb-glow)" transform="rotate(-12 560 330)" />
+      <g className="sky-cloud sky-anim" style={drift(90, 30, 1.1, 26)}>
+        <ellipse cx="380" cy="230" rx="500" ry="270" fill="url(#nb-pink)" transform="rotate(-18 380 230)" />
+      </g>
+      <g className="sky-cloud sky-anim" style={drift(-80, 40, 1.12, 32, -9)}>
+        <ellipse cx="880" cy="290" rx="440" ry="240" fill="url(#nb-violet)" transform="rotate(20 880 290)" />
+      </g>
+      <g className="sky-cloud sky-anim" style={drift(70, -35, 1.08, 29, -14)}>
+        <ellipse cx="620" cy="520" rx="540" ry="210" fill="url(#nb-red)" transform="rotate(-8 620 520)" />
+      </g>
+      <g className="sky-cloud sky-anim" style={drift(-60, 24, 1.2, 21, -5)}>
+        <ellipse cx="560" cy="330" rx="240" ry="130" fill="url(#nb-glow)" transform="rotate(-12 560 330)" />
+      </g>
+      {/* duas faixas finas de gás que cruzam o céu bem devagar */}
+      <g className="sky-cloud sky-anim" style={drift(260, 40, 1.05, 48, -20)}>
+        <ellipse cx="200" cy="420" rx="320" ry="80" fill="url(#nb-pink)" transform="rotate(-24 200 420)" />
+      </g>
+      <g className="sky-cloud sky-anim" style={drift(-240, -30, 1.05, 54, -33)}>
+        <ellipse cx="1000" cy="160" rx="300" ry="70" fill="url(#nb-violet)" transform="rotate(16 1000 160)" />
+      </g>
 
       <g fill="#ffe3f1">
         {stars.map((s, i) => (

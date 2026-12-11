@@ -4,12 +4,15 @@ import App from "./App";
 import AuthProvider from "./components/AuthProvider";
 import SettingsProvider from "./components/SettingsProvider";
 import ThemeBackdrop from "./components/ThemeBackdrop";
+import { clearLegacyAccessCode } from "./lib/auth/storage";
 import { capturePendingInviteFromUrl } from "./lib/invites/pending";
 import { listenForInstallPrompt } from "./lib/pwa/install";
 import { registerServiceWorker } from "./lib/pwa/register";
 import "./styles/themes.css";
 import "./styles/index.css";
 
+// O código de cadastro não existe mais: apaga o que a versão antiga deixou guardado neste navegador.
+clearLegacyAccessCode();
 // Se o site foi aberto por um link de convite (?convite=...), guarda o código antes de qualquer outra coisa.
 capturePendingInviteFromUrl();
 // Guarda cedo o aviso de "dá para instalar" do navegador (ele não se repete) e registra o service worker que torna o site instalável.

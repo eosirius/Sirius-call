@@ -57,7 +57,7 @@ export default function PasswordSection({ overview }: PasswordSectionProps) {
         <h3 id="password-title" className="text-xs font-semibold uppercase text-gray-400">
           Senha
         </h3>
-        <p className="mt-1 text-sm text-gray-300">Digite a nova senha duas vezes (de 8 a 128 caracteres).</p>
+        <p className="mt-1 text-sm text-gray-300">Digite a nova senha duas vezes (de 8 a 128 caracteres, com pelo menos 1 número).</p>
       </div>
 
       {info && !error && <Notice>{info}</Notice>}

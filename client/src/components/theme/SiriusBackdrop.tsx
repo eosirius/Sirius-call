@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { makeStars } from "../../lib/theme/stars";
+import Meteors from "./Meteors";
 
 // O fundo especial do tema Azul: Sirius, a estrela mais brilhante do céu, com seus raios, a companheira Sirius B em
 // órbita e a constelação do Cão Maior ao redor. SVG parado (sem animação), cores próprias do desenho.
@@ -35,6 +36,7 @@ export default function SiriusBackdrop() {
   const { x, y } = SIRIUS;
 
   return (
+    <>
     <svg viewBox="0 0 1200 700" className="theme-backdrop-full" preserveAspectRatio="xMidYMid slice">
       <defs>
         <radialGradient id="sr-halo" cx="50%" cy="50%" r="50%">
@@ -100,5 +102,7 @@ export default function SiriusBackdrop() {
         <circle cx={x + 170} cy={y} r="3" fill="#fff" />
       </g>
     </svg>
+    <Meteors />
+    </>
   );
 }
