@@ -46,7 +46,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
         onClick={(e) => e.stopPropagation()}
         className="flex w-full max-w-xl flex-col overflow-hidden panel bg-surface-700 sm:max-h-[85vh] sm:rounded-2xl"
       >
-        <header className="flex items-center justify-between border-b border-surface-600 px-4 py-3">
+        <header className="flex shrink-0 items-center justify-between border-b border-surface-600 px-4 py-3">
           <h2 id="settings-title" className="text-lg font-semibold">
             Configurações
           </h2>
@@ -61,7 +61,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
           </button>
         </header>
 
-        <div role="tablist" aria-label="Seções" className="flex gap-1 overflow-x-auto border-b border-surface-600 px-3 pt-2">
+        {/* Cabeçalho e abas nunca encolhem (shrink-0): numa aba comprida (Perfil), o flexbox as espremia até sumirem. */}
+        <div role="tablist" aria-label="Seções" className="flex shrink-0 gap-1 overflow-x-auto border-b border-surface-600 px-3 pt-2">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -69,7 +70,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => onTabChange(t.id)}
-              className={`rounded-t px-3 py-2 text-sm transition ${
+              className={`shrink-0 whitespace-nowrap rounded-t px-3 py-2 text-sm transition ${
                 tab === t.id ? "bg-surface-600 font-semibold" : "text-gray-400 hover:text-white"
               }`}
             >
@@ -78,7 +79,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
           ))}
         </div>
 
-        <div role="tabpanel" className="flex-1 overflow-y-auto p-4">
+        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-4">
           {tab === "profile" ? (
             <ProfileTab />
           ) : tab === "appearance" ? (
