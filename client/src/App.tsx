@@ -105,7 +105,7 @@ function SignedInApp({ user }: { user: AuthUser }) {
   }
 
   return (
-    <Suspense fallback={<Message>Entrando na chamada...</Message>}>
+    <Suspense fallback={<SplashScreen label="Entrando na chamada..." />}>
       <RoomPage
         // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
         key={session.room}

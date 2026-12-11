@@ -3,6 +3,7 @@ import type { AuthUser, Channel, Group } from "../../lib/api";
 import Avatar from "../Avatar";
 import { ChatIcon, SpeakerIcon } from "../icons";
 import { StarMark } from "../Logo";
+import { SplashMark } from "../SplashScreen";
 import GroupIcon from "../groups/GroupIcon";
 
 interface LobbyHomeProps {
@@ -81,8 +82,8 @@ export default function LobbyHome({ user, groups, viewed, busy, onJoinChannel, o
 
   if (groups === null) {
     return (
-      <main className={`${shell} flex items-center justify-center text-gray-400`}>
-        <p>Carregando...</p>
+      <main className={`${shell} flex items-center justify-center`}>
+        <SplashMark />
       </main>
     );
   }
