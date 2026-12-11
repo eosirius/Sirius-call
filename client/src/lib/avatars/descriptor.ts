@@ -1,9 +1,9 @@
-import { isOrionId, type OrionId } from "./orion";
+import { isPresetId, type PresetId } from "./presets";
 
 // O servidor descreve cada avatar com um texto curto (veja server/src/profile/avatars.ts):
-//   "p:rigel" = boneco de Órion;  "u:<24 letras e números>" = foto enviada;  null = sem avatar.
+//   "p:rigel" = boneco de Órion (ou "p:campeao" etc., os de conquista);  "u:<24 letras e números>" = foto enviada;  null = sem avatar.
 
-export type ParsedAvatar = { kind: "preset"; id: OrionId } | { kind: "photo"; key: string } | null;
+export type ParsedAvatar = { kind: "preset"; id: PresetId } | { kind: "photo"; key: string } | null;
 
 const PHOTO_KEY = /^[a-f0-9]{24}$/;
 
@@ -11,7 +11,7 @@ export function parseAvatar(value: string | null | undefined): ParsedAvatar {
   if (!value) return null;
   if (value.startsWith("p:")) {
     const id = value.slice(2);
-    return isOrionId(id) ? { kind: "preset", id } : null;
+    return isPresetId(id) ? { kind: "preset", id } : null;
   }
   if (value.startsWith("u:")) {
     const key = value.slice(2);

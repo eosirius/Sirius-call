@@ -1,5 +1,6 @@
 import type { DbStore } from "../storage/database.js";
-import { photoKeyOf, type PublicProfile } from "./avatars.js";
+import { achievementAvatarOf, photoKeyOf, type PublicProfile } from "./avatars.js";
+import { isAvatarUnlocked } from "./avatarRewards.js";
 import { ageDays, bannerPhotoId, isBannerUnlocked, isPhotoBanner, migrateBannerId } from "./banners.js";
 import { earnedBadges, earnedRewards } from "./achievements.js";
 import { isBadgeId } from "./badges.js";
@@ -12,13 +13,20 @@ export interface Subject {
   subjectId: string;
 }
 
-/** O avatar atual da pessoa (conta: na conta; convidado: na sessão). */
+/**
+ * O avatar atual da pessoa (conta: na conta; convidado: na sessão). Avatar de conquista sem a conquista (ou num
+ * convidado) conta como sem avatar: o servidor nunca publica um avatar que a pessoa não tem direito de usar.
+ */
 export function getAvatar(db: DbStore, who: Subject): string | null {
   const data = db.get();
   if (who.kind === "user") {
-    return data.users.find((u) => u.id === who.subjectId)?.avatar ?? null;
+    const user = data.users.find((u) => u.id === who.subjectId);
+    const avatar = user?.avatar ?? null;
+    const reward = achievementAvatarOf(avatar);
+    return reward && !isAvatarUnlocked(reward, user) ? null : avatar;
   }
-  return data.sessions.find((s) => s.subjectId === who.subjectId)?.avatar ?? null;
+  const avatar = data.sessions.find((s) => s.subjectId === who.subjectId)?.avatar ?? null;
+  return achievementAvatarOf(avatar) ? null : avatar;
 }
 
 /** Troca o avatar. Devolve o anterior (para quem chama apagar a foto antiga, se havia). */

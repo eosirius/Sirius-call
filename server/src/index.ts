@@ -23,6 +23,7 @@ import { createStaticSite } from "./http/staticSite.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { startActivityTracker } from "./profile/activity.js";
 import { validateCatalog } from "./profile/achievements.js";
+import { validateAvatarRewards } from "./profile/avatarRewards.js";
 import { cleanupPhotos } from "./profile/profile.js";
 import { initPhotoStore, setPhotoStore } from "./profile/photoStore.js";
 import { openPgPhotoStore } from "./profile/photoStorePg.js";
@@ -59,6 +60,7 @@ setInterval(() => void cleanupPhotos(db, photos).catch(() => 0), 60 * 60 * 1000)
 
 // Conquistas: confere o catálogo (um erro de digitação numa recompensa aparece no log) e mede o uso a cada minuto.
 for (const problem of validateCatalog()) console.warn(`Conquistas: ${problem}`);
+for (const problem of validateAvatarRewards()) console.warn(`Avatares de conquista: ${problem}`);
 startActivityTracker(db, getRoomSnapshot);
 
 // Mensagens de texto dos canais (tabela `messages` no Postgres, ou `messages.json` em DATA_DIR).

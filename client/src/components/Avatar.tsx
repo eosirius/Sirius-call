@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { avatarPhotoUrl } from "../lib/api";
 import { parseAvatar } from "../lib/avatars/descriptor";
+import { heroInfo, isHeroId } from "../lib/avatars/heroes";
 import { orionInfo } from "../lib/avatars/orion";
 import { parseFrame } from "../lib/frames/catalog";
 import AvatarFrame from "./AvatarFrame";
@@ -18,7 +19,7 @@ interface AvatarProps {
   animateFrame?: boolean;
 }
 
-/** O círculo de uma pessoa: boneco de Órion, foto de perfil ou a inicial do nome. */
+/** O círculo de uma pessoa: boneco de Órion, avatar de conquista, foto de perfil ou a inicial do nome. */
 export default function Avatar({ avatar, name, className = "h-8 w-8 text-xs", frame, animateFrame = false }: AvatarProps) {
   // Cada desenho precisa de ids próprios nos gradientes (dois desenhos iguais na mesma tela não podem dividir os ids).
   const uid = useId().replace(/:/g, "");
@@ -32,13 +33,20 @@ export default function Avatar({ avatar, name, className = "h-8 w-8 text-xs", fr
   let face: ReactNode = name.trim().charAt(0) || "?";
 
   if (parsed?.kind === "preset") {
-    const { Art } = orionInfo(parsed.id);
     bg = "";
-    face = (
-      <svg viewBox="0 0 64 64" className="h-full w-full">
-        <Art u={uid} />
-      </svg>
-    );
+    if (isHeroId(parsed.id)) {
+      // Avatar de conquista: ilustração pronta (imagem WebP, já em círculo, com o anel e a aura na cor da conquista).
+      face = (
+        <img src={heroInfo(parsed.id).image} alt="" width={256} height={256} decoding="async" draggable={false} className="h-full w-full object-cover" />
+      );
+    } else {
+      const { Art } = orionInfo(parsed.id);
+      face = (
+        <svg viewBox="0 0 64 64" className="h-full w-full">
+          <Art u={uid} />
+        </svg>
+      );
+    }
   } else if (parsed?.kind === "photo" && failedKey !== parsed.key) {
     // Foto que não carregou (apagada ou sem rede) cai para a inicial.
     bg = "bg-surface-600";

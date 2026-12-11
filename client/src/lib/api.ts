@@ -536,6 +536,8 @@ export interface Collection {
   frames: FrameOverview;
   badges: BadgeOverview;
   achievements: Achievement[];
+  /** Os avatares de conquista: cada um, se já abriu e quais conquistas ele pede (ids de `achievements`). */
+  avatars: { id: string; unlocked: boolean; requires: string[] }[];
   stats: ActivityStats;
 }
 

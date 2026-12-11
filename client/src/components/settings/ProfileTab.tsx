@@ -1,14 +1,14 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
 import { useCollection } from "../../hooks/useCollection";
 import { useSettings } from "../../hooks/useSettings";
 import { removeAvatar, setPresetAvatar, uploadAvatarPhoto } from "../../lib/api";
 import { parseAvatar } from "../../lib/avatars/descriptor";
-import { orionInfo } from "../../lib/avatars/orion";
+import { presetInfo } from "../../lib/avatars/presets";
 import { prepareAvatarPhoto, prepareBannerPhoto } from "../../lib/avatars/resize";
 import { unlockHint } from "../../lib/collection";
-import AvatarPicker from "../profile/AvatarPicker";
+import AvatarPicker, { type HeroRewards } from "../profile/AvatarPicker";
 import BannerPicker from "../profile/BannerPicker";
 import ProfileCard from "../profile/ProfileCard";
 import PreviewDialog from "./PreviewDialog";
@@ -25,6 +25,25 @@ export default function ProfileTab() {
   const isAccount = state.status === "authenticated" && state.user.kind === "user";
   const collection = useCollection(isAccount);
   const [previewBanner, setPreviewBanner] = useState<string | null>(null);
+  const collectionData = collection.collection;
+
+  // Avatares de conquista: quais já abriram e o nome da conquista que abre cada um (tudo vem do servidor).
+  const heroRewards = useMemo<HeroRewards>(() => {
+    const rules = collectionData?.avatars ?? [];
+    const names = new Map((collectionData?.achievements ?? []).map((a) => [a.id, a.name]));
+    return {
+      unlocked: new Set(rules.filter((r) => r.unlocked).map((r) => r.id)),
+      loading: isAccount && collectionData === null,
+      hint: (id) => {
+        if (!isAccount) return "crie uma conta para desbloquear";
+        const rule = rules.find((r) => r.id === id);
+        if (!rule) return "conquistas";
+        if (rule.requires.length === 1) return names.get(rule.requires[0]) ?? rule.requires[0];
+        const done = rule.requires.filter((a) => collectionData?.achievements.find((x) => x.id === a)?.unlocked).length;
+        return `todas as conquistas de uso (${done} de ${rule.requires.length})`;
+      },
+    };
+  }, [collectionData, isAccount]);
 
   if (state.status !== "authenticated") return null;
   const { user } = state;
@@ -62,7 +81,7 @@ export default function ProfileTab() {
     void run(async () => setBanner(await collection.deleteBannerPhoto()), "Não foi possível apagar a foto do banner.");
   }
 
-  const current = parsed?.kind === "preset" ? orionInfo(parsed.id) : null;
+  const current = parsed?.kind === "preset" ? presetInfo(parsed.id) : null;
 
   return (
     <div className="space-y-6">
@@ -84,8 +103,8 @@ export default function ProfileTab() {
         <h3 id="orion-title" className="text-xs font-semibold uppercase text-gray-400">
           Bonecos
         </h3>
-        <p className="text-sm text-gray-300">Cada boneco é uma estrela de Órion (ou a Estrela escura). Escolha o seu, no Feminino ou no Masculino.</p>
-        <AvatarPicker selected={parsed?.kind === "preset" ? parsed.id : null} onSelect={chooseStar} disabled={loading} />
+        <p className="text-sm text-gray-300">Cada boneco é uma estrela de Órion (ou a Estrela escura). Escolha o seu no Feminino ou no Masculino; na aba Conquistas ficam os avatares de recompensa.</p>
+        <AvatarPicker selected={parsed?.kind === "preset" ? parsed.id : null} onSelect={chooseStar} disabled={loading} rewards={heroRewards} />
       </section>
 
       <section aria-labelledby="photo-title" className="space-y-2">

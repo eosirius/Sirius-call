@@ -76,6 +76,18 @@ Configurações → **Aparência** (ou Ctrl+K → "Aparência e temas") troca as
 - Configurações → **Coleção** lista tudo por marco de tempo: o que já abriu, o que falta (com dias restantes e barra de progresso) e deixa escolher o banner e a moldura em uso.
 - **Prévia dos itens trancados**: banners, molduras e selos que ainda não abriram aparecem nítidos na Coleção e no Perfil, só com uma etiqueta de cadeado (dias que faltam ou "conquista"). O botão de ampliar (ou tocar no item trancado) abre a **prévia**: o item aplicado ao seu perfil, em movimento (respeita "reduzir animações", o modo desempenho e o `prefers-reduced-motion`; nesses casos a prévia avisa que aparece parada), com o requisito e o botão "Usar no perfil" se já for seu.
 - **Conquistas**: além do tempo de conta, a Coleção tem 12 conquistas de uso e de temporada, cada uma com requisito, barra de progresso, prazo (quando há) e o que entrega (banner, moldura ou **selo**, o título que aparece ao lado do nome no cartão, na lista de membros e no chat). Metas de uso: tempo em chamada (1 h, 10 h, 50 h), transmitindo (10 min, 5 h), assistindo (5 h), mensagens (100, 1.000) e dias de uso (7, 30). Temporada: **Pioneiros 2026** (3 h em chamada até 31/12/2026) e **Réveillon 2026** (estar numa chamada na virada, 23:30 a 00:30 de Brasília). Quem conquista, guarda para sempre; só contas ganham conquistas.
+- **Avatares de conquista (recompensas)**: seis rapazes de anime de ação, de cabelo curto, em ilustração 2D (imagens WebP em `client/src/assets/avatars/`), cada um com o anel e a aura cósmica na cor da conquista que o abre. Ficam na aba **Conquistas** do seletor de avatar (Configurações → Perfil), em cinza e com cadeado ("🔒 Desbloqueia com a conquista: ...") até a conta ganhar a conquista; ao ganhar, abrem sozinhos, na hora. O servidor confere a posse ao salvar (403 se faltar) e na leitura. Convidados e o cadastro só usam os bonecos livres.
+
+  | Avatar | Conquista que abre |
+  |---|---|
+  | `campeao` Campeão Cósmico (vermelho) | Rádio Sirius (50 h em chamadas) |
+  | `lenda` Lenda da Constelação (dourado) | Constância (30 dias de uso) |
+  | `mestre` Mestre da Transmissão (verde) | Sinal Forte (5 h transmitindo) |
+  | `comandante` Comandante da Frota (azul-elétrico) | Papo de Constelação (10 h em chamadas) |
+  | `sombra` Sombra do Vazio (violeta) | Tagarela (100 mensagens) |
+  | `guardiao` Guardião Eterno (prata) | todas as 10 conquistas de uso (as de temporada não entram) |
+
+  Para trocar a conquista de um avatar, edite só a linha dele em `AVATAR_REWARDS` (`server/src/profile/avatarRewards.ts`).
 - A atividade é medida **pelo servidor** (a cada minuto, a partir do estado do LiveKit): chamada só conta numa sala com pelo menos duas pessoas diferentes, transmitir só com a tela no ar, assistir só com alguém transmitindo na sua sala (o app avisa a cada minuto e o servidor confere). Duas abas da mesma pessoa não dobram o tempo. Os números **começam do deploy** desta versão; não há como recuperar o passado.
 - Para criar uma nova temporada: acrescente uma entrada em `ACHIEVEMENTS` (`server/src/profile/achievements.ts`) com `window` (use `brt(ano, mês, dia, hora, minuto)`), as recompensas e, se for um item novo, o id em `banners.ts`/`frames.ts`/`badges.ts` e a arte no cliente. O servidor confere o catálogo ao subir e avisa no log se algo não bate.
 - Quem já tinha um banner removido nesta versão não perde nada: **31 dias** vira **1 mês** e os de **1 a 7 anos** viram o de **1 ano** (se a conta ainda não tem 1 ano, fica sem banner até abrir).

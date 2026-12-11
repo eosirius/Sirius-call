@@ -1,6 +1,7 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
-import { isOrionId, photoAvatar, photoKeyOf, presetAvatar } from "../profile/avatars.js";
+import { isAchievementAvatarId, isOrionId, photoAvatar, photoKeyOf, presetAvatar } from "../profile/avatars.js";
+import { avatarRewardOverview, isAvatarUnlocked, missingAchievement } from "../profile/avatarRewards.js";
 import { BANNER_PHOTO_MAX_BYTES, getPhotoStore, PHOTO_MAX_BYTES } from "../profile/photoStore.js";
 import { ageDays, bannerOverview, isBannerId, isBannerUnlocked, isPhotoBanner, bannerPhotoId } from "../profile/banners.js";
 import { achievementOverview, earnedBadges, earnedRewards } from "../profile/achievements.js";
@@ -39,10 +40,25 @@ async function applyAvatar(req: Request, res: Response, avatar: string | null): 
   res.json({ avatar });
 }
 
-// PUT /api/profile/avatar  { preset: "rigel" }   -> escolhe um boneco de Órion (conta ou convidado)
+// PUT /api/profile/avatar  { preset: "rigel" | "campeao" }   -> escolhe um boneco (conta ou convidado).
+// Os de conquista ("campeao"...) só valem para contas que já ganharam a conquista correspondente.
 profileRouter.put("/avatar", async (req, res, next) => {
   try {
     const preset: unknown = req.body?.preset;
+    if (isAchievementAvatarId(preset)) {
+      const auth = req.auth!;
+      const user = auth.kind === "user" ? getDb().get().users.find((u) => u.id === auth.subjectId) : undefined;
+      if (!user) {
+        res.status(403).json({ error: "Este avatar é recompensa de conquista: crie uma conta para desbloquear." });
+        return;
+      }
+      if (!isAvatarUnlocked(preset, user)) {
+        res.status(403).json({ error: `Este avatar ainda não foi desbloqueado. Falta a conquista "${missingAchievement(preset, user)}".` });
+        return;
+      }
+      await applyAvatar(req, res, presetAvatar(preset));
+      return;
+    }
     if (!isOrionId(preset)) {
       res.status(400).json({ error: "Boneco inválido." });
       return;
@@ -129,7 +145,7 @@ profileRouter.get("/frames", requireAccount, (req, res) => {
   res.json(frameOverview(getFrame(getDb(), auth, now), user.createdAt, now, earnedRewards(user)));
 });
 
-// GET /api/profile/collection  -> tudo da aba Coleção de uma vez: banners e molduras. Só contas.
+// GET /api/profile/collection  -> tudo da aba Coleção de uma vez: banners, molduras, selos, conquistas e avatares de conquista. Só contas.
 profileRouter.get("/collection", requireAccount, (req, res) => {
   const auth = req.auth!;
   const user = accountOf(req, res);
@@ -145,6 +161,7 @@ profileRouter.get("/collection", requireAccount, (req, res) => {
     frames: frameOverview(getFrame(getDb(), auth, now), user.createdAt, now, earned),
     badges: { badge: getBadge(getDb(), auth), items: BADGE_IDS.map((id) => ({ id, unlocked: ownedBadges.has(id) })) },
     achievements: achievementOverview(user, now),
+    avatars: avatarRewardOverview(user),
     stats: {
       callSeconds: user.stats?.callSeconds ?? 0,
       streamSeconds: user.stats?.streamSeconds ?? 0,

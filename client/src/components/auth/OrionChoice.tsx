@@ -1,4 +1,4 @@
-import type { OrionId } from "../../lib/avatars/orion";
+import { isOrionId, type OrionId } from "../../lib/avatars/orion";
 import AvatarPicker from "../profile/AvatarPicker";
 
 interface OrionChoiceProps {
@@ -11,7 +11,9 @@ export default function OrionChoice({ value, onChange }: OrionChoiceProps) {
   return (
     <div>
       <p className="mb-1 text-xs font-semibold uppercase text-gray-300">Seu boneco (opcional)</p>
-      <AvatarPicker size="sm" selected={value} onSelect={(id) => onChange(id === value ? null : id)} />
+      <AvatarPicker size="sm" selected={value} onSelect={(id) => {
+          if (isOrionId(id)) onChange(id === value ? null : id);
+        }} />
       <p className="mt-1 text-xs text-gray-400">Você pode trocar depois em Configurações, na aba Perfil.</p>
     </div>
   );
