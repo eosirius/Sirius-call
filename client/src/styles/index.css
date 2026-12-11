@@ -105,6 +105,14 @@ body::after {
   scrollbar-color: rgb(var(--scrollbar)) transparent;
 }
 
+/* Listas rolantes que não mostram a barra de rolagem (a coluna de constelações). Fora de @layer, para vencer o `*` acima. */
+.rail-scroll {
+  scrollbar-width: none;
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 ::selection {
   background: rgb(var(--accent) / 0.35);
 }

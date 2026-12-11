@@ -5,11 +5,12 @@ import { createChannel, type AuthUser, type Channel, type Group, type Participan
 import { can } from "../../lib/roles";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, GearIcon, HashIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { Faces } from "./ChannelStrip";
 import ConstellationMenu from "./ConstellationMenu";
+import ConstellationRail from "./ConstellationRail";
 
 interface SidebarProps {
   user: AuthUser;
@@ -99,7 +100,7 @@ function TextChannelRow({ channel }: { channel: Channel }) {
 }
 
 /**
- * A barra lateral do computador (a partir de md): a constelação no alto, os atalhos numa coluna de ícones,
+ * A barra lateral do computador (a partir de md): a constelação no alto, os atalhos e as constelações numa coluna de ícones,
  * as salas de voz e os canais de texto, e quem sou eu embaixo. No celular quem faz esse papel é a TopBar.
  */
 export default function Sidebar(props: SidebarProps) {
@@ -135,8 +136,25 @@ export default function Sidebar(props: SidebarProps) {
         <RailButton label="Buscar e comandos (Ctrl K)" onClick={props.onOpenPalette}>
           <SearchIcon className="h-5 w-5" />
         </RailButton>
-        <span className="flex-1" />
-        <RailButton label="Configurações" onClick={() => props.onOpenSettings()}>
+
+        {/* as constelações (as minhas e as dos amigos), um clique para trocar */}
+        <span aria-hidden="true" className="my-1 h-px w-8 shrink-0 bg-surface-600/60" />
+        <ConstellationRail
+          groups={groups}
+          viewed={viewed}
+          orientation="vertical"
+          onView={props.onView}
+          onAddGroup={props.onAddGroup}
+        />
+        <span aria-hidden="true" className="my-1 h-px w-8 shrink-0 bg-surface-600/60" />
+
+        {/* Fora da chamada não há dock: este botão abre o áudio, o vídeo e a transmissão para ajustar antes de entrar. Na chamada, é a engrenagem do dock. */}
+        {!inCall && (
+          <RailButton label="Áudio, vídeo e transmissão" onClick={() => props.onOpenSettings("audio-video")}>
+            <HeadphonesIcon className="h-5 w-5" />
+          </RailButton>
+        )}
+        <RailButton label="Configurações do app" onClick={() => props.onOpenSettings()}>
           <GearIcon className="h-5 w-5" />
         </RailButton>
       </nav>
@@ -153,6 +171,7 @@ export default function Sidebar(props: SidebarProps) {
             onQuickRoom={props.onQuickRoom}
             onInvite={props.onInvite}
             onChanged={props.onChanged}
+            manageOnly
           />
           <p className="mt-1.5 truncate px-1 text-xs text-gray-400">
             {viewed ? (viewed.memberCount === 1 ? "1 tripulante" : `${viewed.memberCount} tripulantes`) : "Conecte-se. Converse. Explore."}

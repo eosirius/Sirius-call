@@ -46,8 +46,8 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
   });
 
   function openSettings(tab?: SettingsTabId) {
-    // Sem aba definida (engrenagem), abre em Áudio e vídeo; o avatar pede a aba Perfil.
-    setSettingsTab(tab ?? "audio-video");
+    // Sem aba definida (engrenagem da barra lateral), abre as configurações gerais (Perfil). A chamada pede "audio-video" ou "screen".
+    setSettingsTab(tab ?? "profile");
     setSettingsOpen(true);
   }
 

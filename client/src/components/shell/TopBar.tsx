@@ -3,6 +3,7 @@ import { SearchIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import ChannelStrip from "./ChannelStrip";
 import ConstellationMenu from "./ConstellationMenu";
+import ConstellationRail from "./ConstellationRail";
 
 interface TopBarProps {
   user: AuthUser;
@@ -25,8 +26,8 @@ const iconButton =
   "flex h-9 items-center justify-center gap-2 rounded-full px-2.5 text-gray-300 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-white";
 
 /**
- * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel): a estrela do Sirius-call, o seletor de constelações, a faixa de canais de voz
- * e os atalhos (tripulação e busca). No celular a faixa de canais desce para uma segunda linha.
+ * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel): a estrela do Sirius-call, o menu da
+ * constelação atual, os atalhos (tripulação e busca), a faixa de constelações e, por último, a faixa de canais de voz.
  */
 export default function TopBar(props: TopBarProps) {
   const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
@@ -46,6 +47,17 @@ export default function TopBar(props: TopBarProps) {
         onQuickRoom={props.onQuickRoom}
         onInvite={props.onInvite}
         onChanged={props.onChanged}
+        manageOnly
+      />
+
+      {/* as constelações à vista, numa faixa rolável: um toque troca (sem abrir o menu) */}
+      <ConstellationRail
+        groups={groups}
+        viewed={viewed}
+        orientation="horizontal"
+        onView={props.onView}
+        onAddGroup={props.onAddGroup}
+        className="order-5 basis-full"
       />
 
       <ChannelStrip

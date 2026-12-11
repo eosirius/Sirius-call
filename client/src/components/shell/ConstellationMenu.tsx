@@ -4,6 +4,7 @@ import { can } from "../../lib/roles";
 import ConfirmButton from "../groups/ConfirmButton";
 import { BoltIcon, CheckIcon, ChevronDownIcon, PlusIcon, UsersIcon } from "../icons";
 import ConstellationGlyph from "./ConstellationGlyph";
+import { peopleInCall } from "./ConstellationRail";
 
 interface ConstellationMenuProps {
   /** null enquanto carrega. */
@@ -17,20 +18,21 @@ interface ConstellationMenuProps {
   onInvite: (group: Group) => void;
   /** Consulta a lista de grupos de novo (depois de apagar canal ou grupo, ou de sair). */
   onChanged: () => Promise<void>;
+  /**
+   * Sem a lista para trocar de constelação (convidar, apagar canais, apagar ou sair, nova constelação e sala rápida continuam).
+   * Para quando as constelações já estão à vista (ConstellationRail) e a troca é direta.
+   */
+  manageOnly?: boolean;
 }
 
 const item =
   "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white";
 
-function peopleInCall(group: Group): number {
-  return group.channels.reduce((sum, c) => sum + c.participants.length, 0);
-}
-
 /**
  * O seletor de constelações (os grupos): mostra a atual e, ao abrir, lista todas, deixa criar ou entrar
  * por convite e reúne a gestão da constelação vista (convidar, apagar canais, apagar ou sair).
  */
-export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onChanged }: ConstellationMenuProps) {
+export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onChanged, manageOnly = false }: ConstellationMenuProps) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,7 +69,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Trocar de constelação"
+        title={manageOnly ? "Menu da constelação" : "Trocar de constelação"}
         className="flex min-w-0 max-w-[14rem] items-center gap-2 rounded-full bg-surface-700/80 py-1.5 pl-2.5 pr-3 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white sm:max-w-[18rem]"
       >
         {viewed ? (
@@ -83,48 +85,52 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
         <>
           <div className="fixed inset-0 z-30" onClick={close} aria-hidden="true" />
           <div role="menu" className="absolute left-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-1rem))] rounded-2xl bg-surface-700 p-2 panel">
-            <h2 className="px-2.5 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Constelações</h2>
+            {!manageOnly && (
+              <>
+                <h2 className="px-2.5 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Constelações</h2>
 
-            {groups !== null && groups.length === 0 && (
-              <p className="px-2.5 pb-2 text-sm text-gray-400">
-                {user.kind === "guest"
-                  ? "Convidados não criam constelações, mas podem entrar numa com um convite."
-                  : "Você ainda não tem nenhuma. Crie a sua ou entre na de um amigo."}
-              </p>
+                {groups !== null && groups.length === 0 && (
+                  <p className="px-2.5 pb-2 text-sm text-gray-400">
+                    {user.kind === "guest"
+                      ? "Convidados não criam constelações, mas podem entrar numa com um convite."
+                      : "Você ainda não tem nenhuma. Crie a sua ou entre na de um amigo."}
+                  </p>
+                )}
+
+                <ul className="max-h-56 space-y-0.5 overflow-y-auto">
+                  {(groups ?? []).map((group) => {
+                    const selected = group.id === viewed?.id;
+                    const online = peopleInCall(group);
+                    return (
+                      <li key={group.id}>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => {
+                            onView(group.id);
+                            close();
+                          }}
+                          className={`${item} ${selected ? "bg-surface-600" : ""}`}
+                        >
+                          <ConstellationGlyph seed={group.id} className={`h-7 w-7 shrink-0 ${selected ? "text-accent-hover" : "text-gray-300"}`} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{group.name}</span>
+                            <span className="block truncate text-xs text-gray-400">
+                              {online > 0 ? `${online} em chamada` : group.memberCount === 1 ? "1 tripulante" : `${group.memberCount} tripulantes`}
+                            </span>
+                          </span>
+                          {online > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-speaking" aria-label="Há gente em chamada" />}
+                          {selected && <CheckIcon className="h-4 w-4 shrink-0 text-accent-hover" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <div className="my-2 h-px bg-surface-600" />
+              </>
             )}
-
-            <ul className="max-h-56 space-y-0.5 overflow-y-auto">
-              {(groups ?? []).map((group) => {
-                const selected = group.id === viewed?.id;
-                const online = peopleInCall(group);
-                return (
-                  <li key={group.id}>
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      onClick={() => {
-                        onView(group.id);
-                        close();
-                      }}
-                      className={`${item} ${selected ? "bg-surface-600" : ""}`}
-                    >
-                      <ConstellationGlyph seed={group.id} className={`h-7 w-7 shrink-0 ${selected ? "text-accent-hover" : "text-gray-300"}`} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{group.name}</span>
-                        <span className="block truncate text-xs text-gray-400">
-                          {online > 0 ? `${online} em chamada` : group.memberCount === 1 ? "1 tripulante" : `${group.memberCount} tripulantes`}
-                        </span>
-                      </span>
-                      {online > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-speaking" aria-label="Há gente em chamada" />}
-                      {selected && <CheckIcon className="h-4 w-4 shrink-0 text-accent-hover" />}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <div className="my-2 h-px bg-surface-600" />
 
             <button
               type="button"
@@ -154,7 +160,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
             {viewed && (
               <>
                 <div className="my-2 h-px bg-surface-600" />
-                <h2 className="truncate px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">{viewed.name}</h2>
+                <h2 className="truncate px-2.5 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">{viewed.name}</h2>
 
                 {can(viewed, "invites.manage") && (
                   <button

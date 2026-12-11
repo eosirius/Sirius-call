@@ -1,6 +1,6 @@
 import type { AuthUser } from "../../lib/api";
 import { useFriends } from "../../hooks/useFriends";
-import { BoltIcon, GearIcon, LeaveIcon, SearchIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, GearIcon, HeadphonesIcon, LeaveIcon, SearchIcon, UserPlusIcon, UsersIcon } from "../icons";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { DockButton, DockDivider, DockIdentity, DockShell } from "./Dock";
 import type { FrameActions } from "./AppFrame";
@@ -34,7 +34,11 @@ export default function LobbyDock({ user, actions, onOpenSettings, onLogout }: L
       <DockButton label="Sala rápida" tone="ghost" onClick={actions.openQuickRoom}>
         <BoltIcon />
       </DockButton>
-      <DockButton label="Configurações" tone="ghost" onClick={() => onOpenSettings()}>
+      {/* sem chamada não há dock de chamada: este botão abre áudio, vídeo e transmissão para ajustar antes de entrar */}
+      <DockButton label="Áudio, vídeo e transmissão" tone="ghost" onClick={() => onOpenSettings("audio-video")}>
+        <HeadphonesIcon />
+      </DockButton>
+      <DockButton label="Configurações do app" tone="ghost" onClick={() => onOpenSettings()}>
         <GearIcon />
       </DockButton>
       <DockDivider />

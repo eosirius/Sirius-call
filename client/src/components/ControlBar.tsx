@@ -34,7 +34,7 @@ interface ControlBarProps {
   deafened: boolean;
   onDeafenChange: (deafened: boolean) => void;
   onLeave: () => void;
-  /** Abre as Configurações, opcionalmente já numa aba específica. */
+  /** Abre as Configurações numa aba específica (a engrenagem da chamada abre "audio-video"). */
   onOpenSettings: (tab?: SettingsTabId) => void;
   /** Abre a busca (Ctrl+K) para trocar de canal sem sair da chamada. */
   onOpenPalette: () => void;
@@ -45,7 +45,7 @@ interface ControlBarProps {
   chatChannelId: string | null;
 }
 
-/** O dock da chamada: a pílula flutuante de baixo com microfone, fones, câmera, tela, busca, Configurações e sair. */
+/** O dock da chamada: a pílula flutuante de baixo com microfone, fones, câmera, tela, busca, Configurações da chamada e sair. */
 export default function ControlBar({ user, deafened, onDeafenChange, onLeave, onOpenSettings, onOpenPalette, onToggleFriends, onError, chatChannelId }: ControlBarProps) {
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useTotalUnread();
@@ -177,7 +177,8 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
         </DockButton>
       )}
 
-      <DockButton label="Configurações" tone="ghost" onClick={() => onOpenSettings()}>
+      {/* Só chamada e transmissão (áudio, vídeo, tela). As configurações gerais ficam na engrenagem da barra lateral. */}
+      <DockButton label="Configurações da chamada" tone="ghost" onClick={() => onOpenSettings("audio-video")}>
         <GearIcon />
       </DockButton>
 

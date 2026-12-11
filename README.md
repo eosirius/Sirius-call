@@ -269,3 +269,8 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | GET | `/api/avatars/:chave` | Público (limitado por IP). A foto de perfil |
 | GET | `/api/invites/:code` | Público (limitado por IP). `{ groupName }`: mostra a que grupo o convite leva |
 | POST | `/api/invites/join` | Logado. `{ code }`: entra no grupo. Devolve `{ group, alreadyMember }` |
+
+### Constelações e Configurações
+
+- As **constelações** (a sua e as dos amigos) ficam sempre à vista na coluna de ícones à esquerda (no celular, numa faixa logo abaixo da barra do alto): um clique troca de constelação, o ponto verde mostra onde há gente em chamada e o **+** cria uma constelação ou entra com um convite. O nome no alto da barra abre só o menu da constelação atual (convidar, apagar, sair).
+- **Configurações do app** (engrenagem da barra lateral): Perfil, Aparência e Coleção. **Configurações da chamada** (engrenagem do dock da chamada): só Áudio e vídeo e Compartilhamento de tela. Fora da chamada, o botão de fones da barra lateral abre as da chamada para ajustar antes de entrar. Ctrl+K encontra as duas.

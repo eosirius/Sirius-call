@@ -109,10 +109,18 @@ export function buildCommands(ctx: CommandContext): Command[] {
     {
       id: "action:settings",
       kind: "action",
-      title: "Configurações",
-      subtitle: "Áudio, vídeo e compartilhamento de tela",
-      keywords: "microfone camera som ruido tela qualidade",
-      run: () => ctx.openSettings(),
+      title: "Configurações do app",
+      subtitle: "Perfil, aparência e coleção",
+      keywords: "configuracoes ajustes geral perfil tema colecao",
+      run: () => ctx.openSettings("profile"),
+    },
+    {
+      id: "action:call-settings",
+      kind: "action",
+      title: "Áudio, vídeo e transmissão",
+      subtitle: "Microfone, câmera, som e compartilhamento de tela",
+      keywords: "configuracoes chamada microfone camera som ruido tela qualidade transmitir",
+      run: () => ctx.openSettings("audio-video"),
     },
     {
       id: "action:profile",
