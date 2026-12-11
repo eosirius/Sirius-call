@@ -182,6 +182,10 @@ body::after {
   }
 }
 
+/* `.sky-preview` (só nas prévias de tema, que são pequenas e servem justamente para mostrar o movimento): continua animando mesmo
+   com "menos movimento" ou com a preferência do sistema (no Windows, "animações" desligadas, comum em máquina virtual e área
+   remota). O fundo de verdade continua obedecendo; só o modo desempenho para as duas coisas. */
+
 /* Nuvens de gás da Nebulosa: vão e voltam devagar (anda, cresce um pouco e respira). Dentro de um SVG, então as medidas
    são as do desenho; cada nuvem traz seu --dx, --dy e --sc. */
 .sky-cloud {
@@ -462,13 +466,13 @@ html[data-perf="sharing"] .animate-star-pulse {
 }
 html[data-banner-motion="off"] .bn-anim,
 html[data-banner-motion="off"] .fx-anim,
-html[data-banner-motion="off"] .sky-anim {
+html[data-banner-motion="off"] .sky-anim:not(.sky-preview) {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .bn-anim,
   .fx-anim,
-  .sky-anim {
+  .sky-anim:not(.sky-preview) {
     animation: none !important;
   }
 }

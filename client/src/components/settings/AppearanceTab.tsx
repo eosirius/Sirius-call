@@ -1,3 +1,4 @@
+import { useMotionReduced } from "../../hooks/useMotionReduced";
 import { useSettings } from "../../hooks/useSettings";
 import { BACKDROPS, THEMES } from "../../lib/theme/themes";
 import ThemePreview from "./ThemePreview";
@@ -5,6 +6,7 @@ import ThemePreview from "./ThemePreview";
 /** Configurações → Aparência: os três temas, cada um num cartão com prévia e o seu fundo especial. A troca vale na hora, em todo o app. */
 export default function AppearanceTab() {
   const { theme, setTheme, backdrop, setBackdrop } = useSettings();
+  const motionReduced = useMotionReduced();
 
   return (
     <section aria-labelledby="theme-title" className="space-y-3">
@@ -16,6 +18,12 @@ export default function AppearanceTab() {
           Muda as cores de tudo: menus, salas, chat, chamadas e janelas. Fica salvo neste navegador (ou app) e vale também para a próxima vez que você abrir.
         </p>
       </div>
+
+      {motionReduced && (
+        <p className="rounded-lg bg-surface-800 px-3 py-2 text-xs text-gray-300">
+          As animações do fundo (meteoros do Azul, gás da Nebulosa) estão paradas: o modo desempenho, a opção de menos movimento ou a configuração do sistema (no Windows, "Mostrar animações") as desligou. As prévias abaixo continuam se mexendo para você ver como ficam.
+        </p>
+      )}
 
       <div role="radiogroup" aria-labelledby="theme-title" className="grid gap-3">
         {THEMES.map((t) => {

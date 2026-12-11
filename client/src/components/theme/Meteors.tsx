@@ -53,7 +53,7 @@ export default function Meteors({ mini = false }: MeteorsProps) {
       {list.map((m, i) => (
         <span
           key={i}
-          className="sky-meteor sky-anim"
+          className={`sky-meteor sky-anim${mini ? " sky-preview" : ""}`}
           style={
             {
               left: `${m.left}%`,

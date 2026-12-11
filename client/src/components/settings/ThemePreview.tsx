@@ -30,10 +30,10 @@ export default function ThemePreview({ theme }: { theme: ThemeId }) {
       )}
       {theme === "nebulosa" && (
         <svg viewBox="0 0 120 80" className="absolute -right-2 -top-3 h-28 w-44 opacity-90" preserveAspectRatio="xMidYMid meet">
-          <g className="sky-cloud sky-anim" style={drift(7, 3, 1.1, 6)}>
+          <g className="sky-cloud sky-anim sky-preview" style={drift(7, 3, 1.1, 6)}>
             <ellipse cx="60" cy="38" rx="52" ry="26" fill="#ff4fa3" opacity="0.18" />
           </g>
-          <g className="sky-cloud sky-anim" style={drift(-8, 2, 1.14, 7.5, -3)}>
+          <g className="sky-cloud sky-anim sky-preview" style={drift(-8, 2, 1.14, 7.5, -3)}>
             <ellipse cx="78" cy="44" rx="34" ry="18" fill="#d946ef" opacity="0.2" />
           </g>
           <path d="M70 80C71 62 73 52 76 44C78 40 82 38 84 44C86 52 88 62 90 80Z" fill="#2a0719" />
