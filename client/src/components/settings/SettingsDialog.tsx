@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import Avatar from "../Avatar";
 import { HeadphonesIcon } from "../icons";
@@ -28,6 +28,13 @@ interface SettingsDialogProps {
 export default function SettingsDialog({ open, tab, onTabChange, onClose }: SettingsDialogProps) {
   const { state } = useAuth();
   const user = state.status === "authenticated" ? state.user : null;
+  const tabListRef = useRef<HTMLDivElement>(null);
+
+  // No celular as abas formam uma faixa rolável: a aba aberta nunca pode ficar escondida na ponta (ex.: "Aplicativo").
+  useEffect(() => {
+    if (!open) return;
+    tabListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [open, tab]);
 
   useEffect(() => {
     if (!open) return;
@@ -97,6 +104,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
 
           {/* Faixa e abas nunca encolhem (shrink-0): numa aba comprida (Perfil), o flexbox as espremia até sumirem. */}
           <div
+            ref={tabListRef}
             role="tablist"
             aria-label={SCOPE_GROUP[scope]}
             aria-orientation="vertical"
