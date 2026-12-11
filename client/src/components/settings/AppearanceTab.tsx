@@ -1,4 +1,3 @@
-import { useMotionReduced } from "../../hooks/useMotionReduced";
 import { useSettings } from "../../hooks/useSettings";
 import { BACKDROPS, THEMES } from "../../lib/theme/themes";
 import ThemePreview from "./ThemePreview";
@@ -6,7 +5,6 @@ import ThemePreview from "./ThemePreview";
 /** Configurações → Aparência: os três temas, cada um num cartão com prévia e o seu fundo especial. A troca vale na hora, em todo o app. */
 export default function AppearanceTab() {
   const { theme, setTheme, backdrop, setBackdrop, forceMotion, setForceMotion, reduceBannerMotion } = useSettings();
-  const motionReduced = useMotionReduced();
 
   return (
     <section aria-labelledby="theme-title" className="space-y-3">
@@ -18,12 +16,6 @@ export default function AppearanceTab() {
           Muda as cores de tudo: menus, salas, chat, chamadas e janelas. Fica salvo neste navegador (ou app) e vale também para a próxima vez que você abrir.
         </p>
       </div>
-
-      {motionReduced && (
-        <p className="rounded-lg bg-surface-800 px-3 py-2 text-xs text-gray-300">
-          As animações do fundo (meteoros do Azul, gás da Nebulosa) estão paradas: o modo desempenho, a opção "Reduzir animações dos banners" (Configurações &gt; Perfil) ou a configuração do sistema (no Windows, "Efeitos de animação") as desligou. As prévias abaixo continuam se mexendo para você ver como ficam.
-        </p>
-      )}
 
       <label className="flex cursor-pointer items-start gap-3 rounded border border-surface-600 px-2 py-2 hover:bg-surface-600">
         <input type="checkbox" className="mt-1" checked={forceMotion} onChange={(e) => setForceMotion(e.target.checked)} />

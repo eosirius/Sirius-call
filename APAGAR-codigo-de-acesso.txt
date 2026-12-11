@@ -6,3 +6,5 @@ client/src/components/auth/CodeField.tsx
 
 Também pode apagar a variável ACCESS_CODE no .env e no Render (ela é ignorada).
 Depois de apagar, este arquivo também pode ir embora.
+
+Também pode apagar (agora vazio): client/src/components/MotionNotice.tsx

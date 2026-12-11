@@ -9,7 +9,6 @@ import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
 import ThemeChoicePage from "./pages/ThemeChoicePage";
 import SplashScreen from "./components/SplashScreen";
-import MotionNotice from "./components/MotionNotice";
 
 // A chamada (LiveKit, grade de vídeo, filtro de ruído) é a parte mais pesada do app. Só baixa depois do login.
 const loadRoomPage = () => import("./pages/RoomPage");
@@ -52,7 +51,6 @@ export default function App() {
         <ChatProvider user={state.user}>
           <FriendsProvider user={state.user}>
             <SignedInApp user={state.user} />
-            <MotionNotice />
           </FriendsProvider>
         </ChatProvider>
       );

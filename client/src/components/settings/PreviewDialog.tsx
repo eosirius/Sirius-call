@@ -1,10 +1,12 @@
 import { useEffect, useId } from "react";
 import { useMotionReduced } from "../../hooks/useMotionReduced";
+import { useSettings } from "../../hooks/useSettings";
 import type { Collection } from "../../lib/api";
 import { badgeInfo, parseBadge } from "../../lib/badges/catalog";
 import { bannerInfo, bannerMilestone, parseBanner } from "../../lib/banners/catalog";
 import { unlockHint } from "../../lib/collection";
 import { frameInfo, parseFrame } from "../../lib/frames/catalog";
+import { systemWantsReducedMotion } from "../../lib/motion/force";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import Banner from "../Banner";
@@ -82,6 +84,9 @@ function describe(target: PreviewTarget, collection: Collection, now: number) {
 export default function PreviewDialog({ target, collection, me, busy, onUse, onClose }: PreviewDialogProps) {
   const titleId = useId();
   const reduced = useMotionReduced();
+  const { forceMotion, setForceMotion } = useSettings();
+  // Parado só por causa do sistema (animações do Windows desligadas): dá para animar mesmo assim, sem mexer nas escolhas do app.
+  const systemOnly = reduced && !forceMotion && systemWantsReducedMotion() && document.documentElement.dataset.bannerMotion !== "off" && document.documentElement.dataset.perf !== "sharing";
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -150,10 +155,25 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
               <span>{info.detail}</span>
             </p>
             <p className={info.unlocked ? "text-accent" : "text-gray-300"}>{info.unlocked ? "Já é seu. Pode usar quando quiser." : info.hint}</p>
-            {info.animated && reduced && (
+            {info.animated && reduced && !systemOnly && (
               <p className="text-xs text-gray-400">
                 As animações estão reduzidas (opção de reduzir animações, modo desempenho ou preferência do sistema), então a prévia aparece parada.
               </p>
+            )}
+            {info.animated && systemOnly && (
+              <div className="rounded-lg bg-surface-800 p-2.5 text-xs text-gray-300">
+                <p>
+                  As animações do seu sistema estão desligadas, então este banner aparece parado. No Windows: Configurações &gt; Acessibilidade &gt; Efeitos visuais &gt; Efeitos de
+                  animação. Ou anime só o Sirius-call:
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setForceMotion(true)}
+                  className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  Animar mesmo assim
+                </button>
+              </div>
             )}
           </div>
 

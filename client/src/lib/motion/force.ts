@@ -5,7 +5,6 @@
 // app "Reduzir animações dos banners" e o modo desempenho (durante a transmissão de tela) continuam valendo.
 
 const STORAGE_KEY = "discord-lite:force-motion";
-const NOTICE_KEY = "discord-lite:motion-notice";
 
 export function loadForceMotion(): boolean {
   try {
@@ -33,21 +32,4 @@ export function applyForceMotion(force: boolean): void {
 /** O sistema está pedindo menos movimento agora? */
 export function systemWantsReducedMotion(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-/** A pessoa já viu (e dispensou) o aviso sobre animações desligadas no sistema? */
-export function noticeSeen(): boolean {
-  try {
-    return localStorage.getItem(NOTICE_KEY) === "seen";
-  } catch {
-    return false;
-  }
-}
-
-export function markNoticeSeen(): void {
-  try {
-    localStorage.setItem(NOTICE_KEY, "seen");
-  } catch {
-    // Sem armazenamento: o aviso volta na próxima vez, sem problema.
-  }
 }
