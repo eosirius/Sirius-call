@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { env } from "../config/env.js";
-import { channelRoomName, findChannelForMember } from "../groups/groups.js";
+import { channelIdOfRoom, channelRoomName, findChannelForMember, isChannelRoom } from "../groups/groups.js";
 import { sanitizeRoomName } from "../lib/validate.js";
 import { getPublicProfile } from "../profile/profile.js";
 import { createRoomToken } from "../services/livekit.js";
@@ -49,6 +49,43 @@ tokenRouter.post("/", async (req, res, next) => {
       profile: getPublicProfile(getDb(), auth),
     });
     res.json({ token, url: env.livekitUrl, room, username, title, subtitle });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/token/screen  { "room": "<nome da sala no LiveKit>" }
+// O app Android transmite a tela por uma conexão própria (o navegador do celular não captura a tela). Este token vale só para
+// publicar a tela, na sala em que a pessoa já está (a do canal, se for membro, ou uma sala rápida), com o nome dela.
+tokenRouter.post("/screen", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const requested: unknown = req.body?.room;
+    if (typeof requested !== "string" || requested.length === 0 || requested.length > 80) {
+      res.status(400).json({ error: "Sala inválida." });
+      return;
+    }
+
+    let room: string;
+    if (isChannelRoom(requested)) {
+      const found = findChannelForMember(getDb(), auth.subjectId, channelIdOfRoom(requested));
+      if (!found) {
+        res.status(404).json({ error: "Canal não encontrado." });
+        return;
+      }
+      room = channelRoomName(found.channel.id);
+    } else {
+      const slug = sanitizeRoomName(requested);
+      if (!slug || slug !== requested) {
+        res.status(400).json({ error: "Sala inválida." });
+        return;
+      }
+      room = slug;
+    }
+
+    const username = auth.kind === "guest" ? `${auth.displayName} (convidado)` : auth.displayName;
+    const token = await createRoomToken({ subjectId: auth.subjectId, username, room, profile: getPublicProfile(getDb(), auth), phoneScreen: true });
+    res.json({ token, url: env.livekitUrl });
   } catch (err) {
     next(err);
   }

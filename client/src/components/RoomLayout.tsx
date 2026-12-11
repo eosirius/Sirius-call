@@ -1,6 +1,7 @@
-import { useTracks } from "@livekit/components-react";
+import { useRoomContext, useTracks } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { useStreamWatch } from "../hooks/useStreamWatch";
+import { isOwnPhoneScreen } from "../lib/phoneScreen";
 import ParticipantGrid from "./ParticipantGrid";
 import ScreenShareStage from "./ScreenShareStage";
 
@@ -8,7 +9,11 @@ import ScreenShareStage from "./ScreenShareStage";
 // `panel`: a sala está num painel estreito ao lado do chat (a grade vira duas colunas).
 export default function RoomLayout({ panel = false }: { panel?: boolean }) {
   // `onlySubscribed: false` mantém na lista a transmissão que eu parei de assistir (senão o botão "Assistir" sumiria junto).
-  const screenTracks = useTracks([Track.Source.ScreenShare], { onlySubscribed: false });
+  const room = useRoomContext();
+  // A tela do meu próprio celular não entra no palco: assistir à própria tela seria um espelho infinito.
+  const screenTracks = useTracks([Track.Source.ScreenShare], { onlySubscribed: false }).filter(
+    (t) => !isOwnPhoneScreen(t.participant.identity, room.localParticipant.identity)
+  );
   const { mode, watching, leave, watch } = useStreamWatch();
   const hasScreenShare = screenTracks.length > 0;
   // O palco só ocupa a tela se eu estiver vendo alguma transmissão (a minha própria também conta).

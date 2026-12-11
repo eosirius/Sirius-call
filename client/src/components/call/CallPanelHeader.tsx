@@ -1,9 +1,10 @@
 import { useLocalParticipant, useParticipants } from "@livekit/components-react";
+import { isPhoneScreenIdentity } from "../../lib/phoneScreen";
 import ParticipantElapsed from "../ParticipantElapsed";
 
 /** O topo do painel de chamada: o nome da sala, quantos estão nela e há quanto tempo eu estou. */
 export default function CallPanelHeader({ title, className = "" }: { title: string; className?: string }) {
-  const participants = useParticipants();
+  const participants = useParticipants().filter((p) => !isPhoneScreenIdentity(p.identity));
   const { localParticipant } = useLocalParticipant();
   return (
     <header className={`shrink-0 px-3 py-2 ${className}`}>

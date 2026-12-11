@@ -3,6 +3,7 @@ import { Track, type Participant } from "livekit-client";
 import { useMemo } from "react";
 import { useMetadataRevision } from "../../hooks/useMetadataRevision";
 import { avatarFromMetadata } from "../../lib/avatars/descriptor";
+import { isPhoneScreenIdentity } from "../../lib/phoneScreen";
 import { frameFromMetadata } from "../../lib/frames/catalog";
 import Avatar from "../Avatar";
 import { MicOffIcon } from "../icons";
@@ -30,7 +31,7 @@ function Row({ participant }: { participant: Participant }) {
 
 /** "Participantes (N)": quem está na chamada, com o avatar e o microfone mutado. Mostrada ao lado do chat. */
 export default function ParticipantsList({ className = "" }: { className?: string }) {
-  const participants = useParticipants();
+  const participants = useParticipants().filter((p) => !isPhoneScreenIdentity(p.identity));
   // Redesenha quando alguém troca de avatar durante a chamada.
   useMetadataRevision();
   return (

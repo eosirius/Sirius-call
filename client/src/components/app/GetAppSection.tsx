@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAppDownloads } from "../../hooks/useDesktopDownload";
 import { useInstallApp } from "../../hooks/useInstallApp";
+import { getAndroidBridge } from "../../lib/android";
 import { getDesktopBridge } from "../../lib/desktop";
 import { platformOf, readSupportEnv } from "../../lib/screenShare/support";
 import { DownloadIcon } from "../icons";
@@ -26,9 +27,9 @@ export default function GetAppSection({ variant }: GetAppSectionProps) {
   const { desktop: desktopUrl, android: apkUrl } = useAppDownloads();
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Dentro do app de computador: já é o app.
-  if (getDesktopBridge() !== null) {
-    return full ? <p className="text-sm text-gray-300">Você já está usando o app de computador do Sirius-call.</p> : null;
+  // Dentro do app de computador ou do app Android: já é o app.
+  if (getDesktopBridge() !== null || getAndroidBridge() !== null) {
+    return full ? <p className="text-sm text-gray-300">Você já está usando o app do Sirius-call.</p> : null;
   }
 
   const platform = platformOf(readSupportEnv());

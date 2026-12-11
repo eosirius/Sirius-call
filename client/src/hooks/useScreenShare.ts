@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalParticipant, useRoomContext } from "@livekit/components-react";
 import { RoomEvent, Track, type LocalTrackPublication } from "livekit-client";
+import { fetchScreenToken } from "../lib/api";
+import { ANDROID_SCREEN_EVENT, getAndroidBridge, readAndroidScreenState, type AndroidScreenEventDetail, type AndroidScreenState } from "../lib/android";
 import { getDesktopBridge, type ScreenSelection } from "../lib/desktop";
 import { looksLikeInstantRefusal, readSupportEnv, screenShareSupport, unsupportedMessage } from "../lib/screenShare/support";
 import { buildScreenShareOptions } from "../lib/screenShare/options";
@@ -29,17 +31,47 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, 
   // No app desktop não existe o seletor do Chrome: o Sirius-call mostra o dele antes de capturar.
   const [pickerOpen, setPickerOpen] = useState(false);
   const desktop = getDesktopBridge();
+  // No app Android a captura é do app nativo: ele publica a tela por uma conexão própria e avisa o estado por eventos.
+  const android = getAndroidBridge();
+  const [androidState, setAndroidState] = useState<AndroidScreenState>(() => readAndroidScreenState());
+  const sharing = android ? androidState === "sharing" : isScreenShareEnabled;
   // Celulares e alguns navegadores não conseguem compartilhar tela: o botão continua lá e explica o motivo.
   const support = useMemo(() => screenShareSupport(readSupportEnv()), []);
 
   // Som ao começar e ao encerrar a transmissão (inclusive quando ela acaba por fora, como
   // o botão "Parar compartilhamento" do sistema). O primeiro valor lido não toca nada.
-  const wasSharing = useRef(isScreenShareEnabled);
+  const wasSharing = useRef(sharing);
   useEffect(() => {
-    if (wasSharing.current === isScreenShareEnabled) return;
-    wasSharing.current = isScreenShareEnabled;
-    playSound(isScreenShareEnabled ? "shareStart" : "shareStop");
-  }, [isScreenShareEnabled]);
+    if (wasSharing.current === sharing) return;
+    wasSharing.current = sharing;
+    playSound(sharing ? "shareStart" : "shareStop");
+  }, [sharing]);
+
+  // App Android: o estado vem do app (o próprio Android pode parar a transmissão, pela notificação ou pela barra de status).
+  const noticeRef = useRef({ onError, onNotice });
+  noticeRef.current = { onError, onNotice };
+  useEffect(() => {
+    if (!android) return;
+    setAndroidState(readAndroidScreenState());
+    function handle(event: Event) {
+      const detail = (event as CustomEvent<AndroidScreenEventDetail>).detail;
+      if (!detail) return;
+      if (detail.state === "idle" || detail.state === "starting" || detail.state === "sharing") {
+        setAndroidState(detail.state);
+      } else {
+        setAndroidState("idle");
+        if (detail.state === "denied") noticeRef.current.onNotice?.("Compartilhamento cancelado.");
+        else noticeRef.current.onError?.(detail.message || "Não foi possível compartilhar a tela do celular.");
+      }
+    }
+    window.addEventListener(ANDROID_SCREEN_EVENT, handle);
+    return () => window.removeEventListener(ANDROID_SCREEN_EVENT, handle);
+  }, [android]);
+
+  // Saiu da chamada (ou trocou de canal): a tela do celular não fica no ar sem a chamada.
+  useEffect(() => {
+    return () => getAndroidBridge()?.stopScreenShare();
+  }, []);
 
   // Encerramento limpo: quando a transmissão acaba por fora (botão "Parar compartilhamento"
   // do navegador, janela fechada), o LiveKit despublica o vídeo. Aqui garantimos que o áudio
@@ -73,6 +105,25 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, 
 
   const toggle = useCallback(async () => {
     if (pending) return;
+    if (android) {
+      if (androidState !== "idle") {
+        android.stopScreenShare();
+        return;
+      }
+      setPending(true);
+      try {
+        onError?.(null);
+        const { token, url } = await fetchScreenToken(room.name);
+        setAndroidState("starting");
+        android.startScreenShare(url, token);
+      } catch (err) {
+        setAndroidState("idle");
+        onError?.(err instanceof Error && err.message ? err.message : "Não foi possível compartilhar a tela do celular.");
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
     if (!support.supported && !isScreenShareEnabled) {
       onError?.(null);
       onNotice?.(support.message);
@@ -106,7 +157,7 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, 
     } finally {
       setPending(false);
     }
-  }, [pending, isScreenShareEnabled, desktop, start, stop, onError, onNotice, support]);
+  }, [pending, android, androidState, room, isScreenShareEnabled, desktop, start, stop, onError, onNotice, support]);
 
   /** App desktop: a pessoa escolheu a tela/janela. O app guarda a escolha e o getDisplayMedia a usa. */
   const confirmSource = useCallback(
@@ -132,7 +183,7 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, 
   const closePicker = useCallback(() => setPickerOpen(false), []);
 
   return {
-    isSharing: isScreenShareEnabled,
+    isSharing: sharing,
     isPending: pending,
     isSupported: support.supported,
     /** Por que não dá para transmitir daqui (null quando dá). */

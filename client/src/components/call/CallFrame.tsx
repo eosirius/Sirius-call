@@ -5,6 +5,7 @@ import { useGroupView } from "../../hooks/useGroupView";
 import { useMetadataRevision } from "../../hooks/useMetadataRevision";
 import { useToast } from "../../hooks/useToast";
 import { avatarFromMetadata } from "../../lib/avatars/descriptor";
+import { isPhoneScreenIdentity } from "../../lib/phoneScreen";
 import { bannerFromMetadata } from "../../lib/banners/catalog";
 import { badgeFromMetadata } from "../../lib/badges/catalog";
 import { frameFromMetadata } from "../../lib/frames/catalog";
@@ -47,7 +48,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
   const chatIsHere = openChannelId !== null && channelIdOfRoom(session.room) === openChannelId;
 
   // Na sala atual usamos a lista ao vivo do LiveKit, que é mais rápida que a consulta ao servidor.
-  const live = liveParticipants.map((p) => ({
+  const live = liveParticipants.filter((p) => !isPhoneScreenIdentity(p.identity)).map((p) => ({
     identity: p.identity,
     name: (p.name || p.identity) + (p.isLocal ? " (você)" : ""),
     avatar: avatarFromMetadata(p.metadata),

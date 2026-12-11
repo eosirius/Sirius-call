@@ -14,6 +14,24 @@ export function participantIdentity(subjectId: string): string {
   return `${subjectId}.${randomBytes(3).toString("hex")}`;
 }
 
+/**
+ * A transmissão de tela do app Android entra na sala como uma segunda conexão da mesma pessoa (o app nativo é quem captura
+ * a tela), com identidade "<id>.scr<hex>". As letras "s" e "r" não existem em hexadecimal: nenhuma identidade comum colide.
+ * O site e o servidor escondem essa conexão da lista de gente (ela só traz o vídeo da tela); quem transmite aparece como "transmitindo".
+ */
+export function phoneScreenIdentity(subjectId: string): string {
+  return `${subjectId}.scr${randomBytes(3).toString("hex")}`;
+}
+
+export function isPhoneScreenIdentity(identity: string): boolean {
+  return /^[^.]+\.scr[0-9a-f]+$/.test(identity);
+}
+
+function subjectOf(identity: string): string {
+  const dot = identity.indexOf(".");
+  return dot === -1 ? identity : identity.slice(0, dot);
+}
+
 function belongsTo(identity: string, subjectId: string): boolean {
   return identity.startsWith(`${subjectId}.`);
 }
@@ -24,11 +42,13 @@ export async function createRoomToken(input: {
   username: string;
   room: string;
   profile: PublicProfile;
+  /** Token do app Android só para transmitir a tela: não escuta ninguém nem envia dados (o som e o resto são do site). */
+  phoneScreen?: boolean;
 }): Promise<string> {
-  const { subjectId, username, room, profile } = input;
+  const { subjectId, username, room, profile, phoneScreen = false } = input;
 
   const token = new AccessToken(env.livekitApiKey, env.livekitApiSecret, {
-    identity: participantIdentity(subjectId),
+    identity: phoneScreen ? phoneScreenIdentity(subjectId) : participantIdentity(subjectId),
     name: username,
     metadata: profileToMetadata(profile),
     ttl: "6h",
@@ -38,8 +58,8 @@ export async function createRoomToken(input: {
     room,
     roomJoin: true,
     canPublish: true,
-    canSubscribe: true,
-    canPublishData: true,
+    canSubscribe: !phoneScreen,
+    canPublishData: !phoneScreen,
   });
 
   return await token.toJwt();
@@ -67,7 +87,12 @@ async function loadRoomSnapshot(): Promise<RoomSummary[]> {
 
   return await Promise.all(
     rooms.map(async (room) => {
-      const participants = await roomService.listParticipants(room.name);
+      const all = await roomService.listParticipants(room.name);
+      // 3 = TrackSource.SCREEN_SHARE no protocolo do LiveKit.
+      const hasScreen = (p: (typeof all)[number]) => (p.tracks ?? []).some((t) => t.source === 3);
+      // A conexão de tela do celular não é uma pessoa a mais: sai da lista e marca a dona como "transmitindo".
+      const phoneSharers = new Set(all.filter((p) => isPhoneScreenIdentity(p.identity) && hasScreen(p)).map((p) => subjectOf(p.identity)));
+      const participants = all.filter((p) => !isPhoneScreenIdentity(p.identity));
       return {
         name: room.name,
         numParticipants: participants.length,
@@ -75,8 +100,7 @@ async function loadRoomSnapshot(): Promise<RoomSummary[]> {
           identity: p.identity,
           name: p.name || p.identity,
           ...profileFromMetadata(p.metadata),
-          // 3 = TrackSource.SCREEN_SHARE no protocolo do LiveKit.
-          sharing: (p.tracks ?? []).some((t) => t.source === 3),
+          sharing: hasScreen(p) || phoneSharers.has(subjectOf(p.identity)),
         })),
       };
     })

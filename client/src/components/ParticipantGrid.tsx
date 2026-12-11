@@ -1,5 +1,6 @@
 import { useTracks } from "@livekit/components-react";
 import { Track } from "livekit-client";
+import { isPhoneScreenIdentity } from "../lib/phoneScreen";
 import ParticipantTile from "./ParticipantTile";
 
 interface ParticipantGridProps {
@@ -11,7 +12,8 @@ interface ParticipantGridProps {
 
 // Uma tile por participante. Quem está sem câmera ligada vira um "placeholder" e mostra o avatar.
 export default function ParticipantGrid({ compact = false, panel = false }: ParticipantGridProps) {
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
+  // A conexão de tela do app Android não é uma pessoa a mais: só o vídeo dela aparece, no palco.
+  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]).filter((t) => !isPhoneScreenIdentity(t.participant.identity));
 
   if (compact) {
     return (

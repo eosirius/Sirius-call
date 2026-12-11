@@ -6,6 +6,8 @@
  * também vira o aviso de "não suportado" (veja `looksLikeInstantRefusal`).
  */
 
+import { getAndroidBridge } from "../android";
+
 export type DevicePlatform = "ios" | "android" | "other";
 
 export interface SupportEnv {
@@ -15,6 +17,8 @@ export interface SupportEnv {
   hasGetDisplayMedia: boolean;
   /** Página em https (ou localhost). A captura de tela só funciona assim. */
   secureContext: boolean;
+  /** Dentro do app Android do Sirius-call: ele captura a tela por conta própria (não usa `getDisplayMedia`). */
+  androidApp?: boolean;
 }
 
 export type ScreenShareSupport =
@@ -45,6 +49,8 @@ export function unsupportedMessage(platform: DevicePlatform, secureContext = tru
 
 export function screenShareSupport(env: SupportEnv): ScreenShareSupport {
   const platform = platformOf(env);
+  // O app Android tem a captura dele (MediaProjection), independente do que o navegador sabe fazer.
+  if (env.androidApp && platform === "android") return { supported: true, platform };
   if (!env.secureContext) return { supported: false, platform, message: MESSAGES.insecure };
   // iOS nunca tem captura de tela: não vale nem tentar (a função costuma nem existir).
   if (!env.hasGetDisplayMedia || platform === "ios") {
@@ -63,6 +69,7 @@ export function readSupportEnv(): SupportEnv {
     maxTouchPoints: navigator.maxTouchPoints ?? 0,
     hasGetDisplayMedia: typeof navigator.mediaDevices?.getDisplayMedia === "function",
     secureContext: typeof window === "undefined" ? true : window.isSecureContext !== false,
+    androidApp: getAndroidBridge() !== null,
   };
 }
 

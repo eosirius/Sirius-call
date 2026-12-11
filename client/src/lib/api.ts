@@ -348,6 +348,11 @@ export function fetchToken(target: JoinTarget): Promise<Session> {
   return postJson<Session>("/api/token", body);
 }
 
+/** Token do app Android para transmitir a tela na sala em que estou (`room` é o nome da sala no LiveKit). */
+export function fetchScreenToken(room: string): Promise<{ token: string; url: string }> {
+  return postJson<{ token: string; url: string }>("/api/token/screen", { room });
+}
+
 export async function fetchRooms(): Promise<RoomInfo[]> {
   const data = await request<{ rooms: RoomInfo[] }>("/api/rooms");
   return data.rooms;

@@ -1,3 +1,4 @@
+import { getAndroidBridge } from "../android";
 import { getDesktopBridge } from "../desktop";
 
 /**
@@ -7,7 +8,7 @@ import { getDesktopBridge } from "../desktop";
  */
 export function registerServiceWorker(): void {
   if (!import.meta.env.PROD || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-  if (getDesktopBridge() !== null) return;
+  if (getDesktopBridge() !== null || getAndroidBridge() !== null) return;
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   });

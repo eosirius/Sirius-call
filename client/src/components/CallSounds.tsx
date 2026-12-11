@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useRoomContext } from "@livekit/components-react";
-import { ConnectionState, DisconnectReason, RoomEvent } from "livekit-client";
+import { ConnectionState, DisconnectReason, RoomEvent, type RemoteParticipant } from "livekit-client";
+import { isPhoneScreenIdentity } from "../lib/phoneScreen";
 import { playSound } from "../lib/sounds/engine";
 
 /** Entradas que chegam logo depois de conectar são quem já estava na sala, não gente nova. */
@@ -24,11 +25,11 @@ export default function CallSounds() {
     function settled() {
       return connectedAt > 0 && Date.now() - connectedAt > SETTLE_MS;
     }
-    function handlePeerJoined() {
-      if (settled()) playSound("peerJoin");
+    function handlePeerJoined(participant: RemoteParticipant) {
+      if (!isPhoneScreenIdentity(participant.identity) && settled()) playSound("peerJoin");
     }
-    function handlePeerLeft() {
-      if (settled()) playSound("peerLeave");
+    function handlePeerLeft(participant: RemoteParticipant) {
+      if (!isPhoneScreenIdentity(participant.identity) && settled()) playSound("peerLeave");
     }
     function handleDisconnected(reason?: DisconnectReason) {
       // Sair pelo botão (ou trocar de canal) já toca o próprio som; aqui só quedas e remoções
