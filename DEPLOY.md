@@ -103,6 +103,7 @@ Depois de trocar a senha (por qualquer caminho), as outras sessões da conta sã
    - `RESEND_API_KEY` e `MAIL_FROM` (para "Esqueci minha senha" por e-mail; veja "Recuperar senha por e-mail ou SMS")
    - `DATA_DIR` (opcional, só vale sem `DATABASE_URL`, se tiver um disco persistente)
    - `DESKTOP_DOWNLOAD_URL` (opcional: link do instalador do app de computador; veja "Botão de baixar o app no site")
+   - `ANDROID_DOWNLOAD_URL`, `ANDROID_PACKAGE`, `ANDROID_SHA256_FINGERPRINTS` (opcionais: o app Android `.apk`; veja "App Android (.apk)")
 5. Clique em **Create Web Service**. Quando terminar, o Render mostra um endereço `https://nome.onrender.com`.
 
 Observações:
@@ -126,6 +127,22 @@ O site pode oferecer, na tela de entrada e em **Configurações → Aplicativo**
 4. Abra o site: o botão **Baixar para Windows** aparece para quem acessa pelo computador. Sem a variável, o botão simplesmente não aparece.
 
 Atenção: o repositório precisa ser **público** para os amigos baixarem sem entrar no GitHub (arquivos de Release de repositório privado exigem login). Se o seu for privado, hospede o `.exe` em outro lugar com link público `https://` (ex.: um link de compartilhamento do Google Drive ou do OneDrive) e use esse link. Só links `https://` são aceitos. O instalador não é assinado, então o Windows mostra o aviso do SmartScreen (o site explica o que clicar).
+
+## App Android (.apk)
+
+Além do atalho do navegador, o site pode oferecer o **app Android de verdade** (um `.apk`): ele abre o Sirius-call em tela cheia, com ícone próprio, e usa sempre a versão atual do site (não precisa gerar outro `.apk` a cada mudança). Você gera o arquivo uma vez, de graça, e não precisa de Android Studio:
+
+1. Abra **pwabuilder.com**, cole o endereço do site (`https://sirius-call.onrender.com`) e clique em **Start**. Quando o relatório aparecer, clique em **Package for stores** e escolha **Android**.
+2. Nas opções, deixe o **Package ID** sugerido (ou use algo como `com.onrender.sirius_call`), o nome **Sirius-call** e a versão `1.0.0`. Em **Signing key**, escolha **Create new** (o PWABuilder cria a chave por você) e gere o pacote. (Os nomes dos botões podem variar um pouco; o resultado é um `.zip`.)
+3. Dentro do `.zip` há o `.apk` (algo como `app-release-signed.apk`), um arquivo de chave (`signing.keystore`), um `signing-key-info.txt` com a senha e um `assetlinks.json`. **Guarde o `.zip` inteiro num lugar seguro e nunca o publique**: sem a chave você não consegue lançar atualizações do app com a mesma assinatura.
+4. Renomeie o `.apk` para `Sirius-call.apk` e anexe na mesma Release do GitHub do instalador do Windows. Como o link `.../releases/latest/download/...` só enxerga a Release mais recente, **anexe os dois arquivos (`.exe` e `.apk`) em toda Release nova**.
+5. No Render, em **Environment**, crie:
+   - `ANDROID_DOWNLOAD_URL` = `https://github.com/SEU-USUARIO/SEU-REPOSITORIO/releases/latest/download/Sirius-call.apk`
+   - `ANDROID_PACKAGE` = o `package_name` que está no `assetlinks.json` do `.zip`
+   - `ANDROID_SHA256_FINGERPRINTS` = o valor de `sha256_cert_fingerprints` do mesmo arquivo (`AA:BB:...`; vários, se houver, separados por vírgula)
+6. Depois do deploy, confira `https://sirius-call.onrender.com/.well-known/assetlinks.json`: deve mostrar o pacote e a impressão digital. Esse arquivo é o que faz o Android esconder a barra de endereço dentro do app. Sem as duas últimas variáveis tudo funciona, só aparece uma barra de endereço no topo do app.
+
+No celular, o botão **Baixar o app Android** aparece na tela de entrada e em **Configurações → Aplicativo**. Ao abrir o arquivo, o Android pede para permitir instalar apps vindos do navegador (uma vez) e o Play Protect pode avisar que o app não é conhecido: escolha **Instalar assim mesmo**. Como no Windows, o repositório precisa ser público (ou use outro link `https://` público).
 
 ## Se algo der errado
 

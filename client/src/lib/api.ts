@@ -193,6 +193,7 @@ export interface ServerConfig {
   smsDelivery?: "twilio" | "log";
   /** Link (https) do instalador do app de computador, quando o servidor tem um configurado. */
   desktopDownloadUrl?: string | null;
+  androidDownloadUrl?: string | null;
 }
 
 // ---- Chamada base -------------------------------------------------------------------------------

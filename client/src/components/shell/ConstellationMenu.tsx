@@ -28,6 +28,11 @@ interface ConstellationMenuProps {
    * Para quando as constelações já estão à vista (ConstellationRail) e a troca é direta.
    */
   manageOnly?: boolean;
+  /**
+   * Botão enxuto (só a figura da constelação e a setinha, o nome fica para leitores de tela), para a barra do celular
+   * ter tudo numa linha só. O menu abre ancorado ao elemento `relative` mais próximo (o cabeçalho), em vez do botão.
+   */
+  compact?: boolean;
 }
 
 const item =
@@ -37,7 +42,7 @@ const item =
  * O seletor de constelações (os grupos): mostra a atual e, ao abrir, lista todas, deixa criar ou entrar
  * por convite e reúne a gestão da constelação vista (convidar, apagar canais, apagar ou sair).
  */
-export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onEdit, onManageMembers, onChanged, manageOnly = false }: ConstellationMenuProps) {
+export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onEdit, onManageMembers, onChanged, manageOnly = false, compact = false }: ConstellationMenuProps) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,21 +73,23 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
   }
 
   return (
-    <div className="relative min-w-0">
+    <div className={compact ? "min-w-0" : "relative min-w-0"}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="menu"
         aria-expanded={open}
         title={manageOnly ? "Menu da constelação" : "Trocar de constelação"}
-        className="flex min-w-0 max-w-[14rem] items-center gap-2 rounded-full bg-surface-700/80 py-1.5 pl-2.5 pr-3 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white sm:max-w-[18rem]"
+        className={`flex min-w-0 max-w-[14rem] items-center rounded-full bg-surface-700/80 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white sm:max-w-[18rem] ${
+          compact ? "gap-1 py-1 pl-1.5 pr-2" : "gap-2 py-1.5 pl-2.5 pr-3"
+        }`}
       >
         {viewed ? (
           <GroupIcon groupId={viewed.id} icon={viewed.icon} glyphClassName="h-6 w-6 shrink-0 text-accent-hover" boxClassName="h-7 w-7" />
         ) : (
           <ConstellationGlyph seed="sirius" className="h-6 w-6 shrink-0 text-gray-400" />
         )}
-        <span className="truncate">{groups === null ? "Carregando..." : (viewed?.name ?? "Sem constelação")}</span>
+        <span className={compact ? "sr-only" : "truncate"}>{groups === null ? "Carregando..." : (viewed?.name ?? "Sem constelação")}</span>
         <ChevronDownIcon className="h-4 w-4 shrink-0 text-gray-400" />
       </button>
 

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { env } from "./config/env.js";
+import { buildAssetLinks } from "./config/assetlinks.js";
 import { createAccessCodeGuard } from "./middleware/accessCode.js";
 import { createInviteOrCodeGuard } from "./middleware/inviteOrCode.js";
 import { requireAccount, requireSession } from "./middleware/requireSession.js";
@@ -99,7 +100,25 @@ app.get("/api/health", (_req, res) => {
 
 // O client pergunta isto para saber se deve mostrar o campo de código de acesso e o botão de baixar o app de computador.
 app.get("/api/config", (_req, res) => {
-  res.json({ requiresCode: Boolean(env.accessCode), emailDelivery: mailer.kind, smsDelivery: sms.kind, desktopDownloadUrl: env.desktopDownloadUrl ?? null });
+  res.json({
+    requiresCode: Boolean(env.accessCode),
+    emailDelivery: mailer.kind,
+    smsDelivery: sms.kind,
+    desktopDownloadUrl: env.desktopDownloadUrl ?? null,
+    androidDownloadUrl: env.androidDownloadUrl ?? null,
+  });
+});
+
+// Liga o site ao app Android (.apk): o Android só esconde a barra de endereço do app se este arquivo confirmar o pacote e a chave.
+// Vem antes do site estático para valer em produção; sem as variáveis, responde 404 (o app funciona igual, com a barra).
+app.get("/.well-known/assetlinks.json", (_req, res) => {
+  const links = buildAssetLinks(env.androidPackage, env.androidFingerprints);
+  if (!links) {
+    res.status(404).type("text/plain").send("Não encontrado.");
+    return;
+  }
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.json(links);
 });
 
 // Cadastro e convidado exigem o código (se houver). Grupos, salas e tokens exigem uma sessão válida.

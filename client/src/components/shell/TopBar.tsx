@@ -3,7 +3,6 @@ import { SearchIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import ChannelStrip from "./ChannelStrip";
 import ConstellationMenu from "./ConstellationMenu";
-import ConstellationRail from "./ConstellationRail";
 
 interface TopBarProps {
   user: AuthUser;
@@ -29,9 +28,9 @@ const iconButton =
   "flex h-9 w-9 items-center justify-center rounded-full text-gray-300 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-white";
 
 /**
- * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel). Duas linhas, para sobrar
- * espaço à chamada: 1) a estrela, as constelações à vista (faixa rolável) e os atalhos de membros e busca;
- * 2) o menu da constelação atual e a faixa de canais de voz.
+ * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel). Uma linha só, para sobrar
+ * espaço à chamada e nada ficar empilhado: a estrela, o seletor da constelação (a figura; toque para trocar de
+ * constelação ou gerir a atual), a faixa rolável de canais de voz e os atalhos de membros e busca.
  */
 export default function TopBar(props: TopBarProps) {
   const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
@@ -43,17 +42,33 @@ export default function TopBar(props: TopBarProps) {
           <span className="sr-only">Sirius-call</span>
         </span>
 
-        {/* as constelações à vista, numa faixa rolável: um toque troca (sem abrir o menu) */}
-        <ConstellationRail
-          groups={groups}
-          viewed={viewed}
-          orientation="horizontal"
-          onView={props.onView}
-          onAddGroup={props.onAddGroup}
+        <div className="shrink-0">
+          <ConstellationMenu
+            groups={groups}
+            viewed={viewed}
+            user={user}
+            onView={props.onView}
+            onAddGroup={props.onAddGroup}
+            onQuickRoom={props.onQuickRoom}
+            onInvite={props.onInvite}
+            onEdit={props.onEdit}
+            onManageMembers={props.onManageMembers}
+            onChanged={props.onChanged}
+            compact
+          />
+        </div>
+
+        <ChannelStrip
+          group={viewed}
+          currentRoom={currentRoom}
+          quickRoom={quickRoom}
+          disabled={busy}
+          onJoinChannel={props.onJoinChannel}
+          onChanged={props.onChanged}
           className="min-w-0 flex-1"
         />
 
-        <div className="flex shrink-0 items-center">
+        <div className="ml-auto flex shrink-0 items-center">
           <button
             type="button"
             onClick={props.onToggleMembers}
@@ -68,34 +83,6 @@ export default function TopBar(props: TopBarProps) {
             <SearchIcon className="h-5 w-5" />
           </button>
         </div>
-      </div>
-
-      <div className="flex items-center gap-2 pb-0.5">
-        <div className="max-w-[45%] shrink-0">
-          <ConstellationMenu
-            groups={groups}
-            viewed={viewed}
-            user={user}
-            onView={props.onView}
-            onAddGroup={props.onAddGroup}
-            onQuickRoom={props.onQuickRoom}
-            onInvite={props.onInvite}
-            onEdit={props.onEdit}
-            onManageMembers={props.onManageMembers}
-            onChanged={props.onChanged}
-            manageOnly
-          />
-        </div>
-
-        <ChannelStrip
-          group={viewed}
-          currentRoom={currentRoom}
-          quickRoom={quickRoom}
-          disabled={busy}
-          onJoinChannel={props.onJoinChannel}
-          onChanged={props.onChanged}
-          className="min-w-0 flex-1"
-        />
       </div>
     </header>
   );

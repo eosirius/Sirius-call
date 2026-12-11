@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { MailConfig } from "../mail/mailer.js";
 import type { SmsConfig } from "../mail/sms.js";
+import { parseAndroidFingerprints, parseAndroidPackage } from "./assetlinks.js";
 import { parseDownloadUrl } from "./downloads.js";
 
 /** Tira espaços e aspas que sobram quando alguém cola o valor num painel (ex.: "abc" em vez de abc). */
@@ -76,6 +77,11 @@ export const env = {
   accessCode: process.env.ACCESS_CODE?.trim() || undefined,
   // Opcional. Link (https) do instalador do app de computador, ex.: o .exe numa Release do GitHub. O site mostra o botão "Baixar".
   desktopDownloadUrl: parseDownloadUrl(process.env.DESKTOP_DOWNLOAD_URL),
+  // Opcional. Link (https) do app Android (.apk), ex.: numa Release do GitHub. O site mostra o botão "Baixar o app Android".
+  androidDownloadUrl: parseDownloadUrl(process.env.ANDROID_DOWNLOAD_URL),
+  // Opcionais, só para o app Android abrir em tela cheia, sem barra de endereço (veja config/assetlinks.ts).
+  androidPackage: parseAndroidPackage(process.env.ANDROID_PACKAGE),
+  androidFingerprints: parseAndroidFingerprints(process.env.ANDROID_SHA256_FINGERPRINTS),
   clientOrigins: (process.env.CLIENT_ORIGIN ?? "http://localhost:5173")
     .split(",")
     .map((origin) => origin.trim())

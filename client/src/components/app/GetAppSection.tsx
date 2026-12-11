@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useDesktopDownloadUrl } from "../../hooks/useDesktopDownload";
+import { useAppDownloads } from "../../hooks/useDesktopDownload";
 import { useInstallApp } from "../../hooks/useInstallApp";
 import { getDesktopBridge } from "../../lib/desktop";
 import { platformOf, readSupportEnv } from "../../lib/screenShare/support";
@@ -7,6 +7,8 @@ import { DownloadIcon } from "../icons";
 
 const buttonClass =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50";
+const secondaryButtonClass =
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium text-white outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-accent";
 
 interface GetAppSectionProps {
   /** "compact": só os botões, para a tela de entrada (some se não houver nada a oferecer). "full": explicações, para as Configurações. */
@@ -14,13 +16,14 @@ interface GetAppSectionProps {
 }
 
 /**
- * Como usar o Sirius-call como app: no Android, instalar pelo navegador (PWA); no computador, baixar o instalador do Windows
- * (o link vem do servidor, `DESKTOP_DOWNLOAD_URL`). Dentro do app de computador não há o que oferecer.
+ * Como usar o Sirius-call como app: no Android, baixar o app (`.apk`, link do servidor em `ANDROID_DOWNLOAD_URL`) ou, como
+ * atalho, instalar pelo navegador (PWA); no computador, baixar o instalador do Windows (`DESKTOP_DOWNLOAD_URL`).
+ * Dentro do app de computador não há o que oferecer.
  */
 export default function GetAppSection({ variant }: GetAppSectionProps) {
   const full = variant === "full";
   const { state, install } = useInstallApp();
-  const desktopUrl = useDesktopDownloadUrl();
+  const { desktop: desktopUrl, android: apkUrl } = useAppDownloads();
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Dentro do app de computador: já é o app.
@@ -32,7 +35,7 @@ export default function GetAppSection({ variant }: GetAppSectionProps) {
   const onAndroid = platform === "android";
   const onComputer = platform === "other";
   // Na tela de entrada (compact) não faz sentido dizer "já instalado" para quem já abriu o app instalado.
-  const showAndroid = onAndroid && (full || state === "available" || state === "manual");
+  const showAndroid = onAndroid && (full || state === "available" || state === "manual" || (apkUrl !== null && state !== "installed"));
   const showWindows = onComputer && desktopUrl !== null;
 
   async function handleInstall() {
@@ -41,23 +44,43 @@ export default function GetAppSection({ variant }: GetAppSectionProps) {
     if (result === "unavailable") setFeedback("O navegador não abriu a instalação. Use o menu ⋮ e toque em “Instalar app” ou “Adicionar à tela inicial”.");
   }
 
+  // Com o .apk disponível, ele é a opção principal; instalar pelo navegador vira um atalho (só nas Configurações).
+  const pwaAsPrimary = apkUrl === null;
   const android = showAndroid && (
     <div className="space-y-2">
       {full && <h4 className="text-sm font-semibold">No celular Android</h4>}
       {state === "installed" ? (
         <p className="text-sm text-gray-300">O Sirius-call já está instalado neste aparelho.</p>
-      ) : state === "available" ? (
-        <>
-          <button type="button" onClick={() => void handleInstall()} className={`${buttonClass} ${full ? "" : "w-full"}`}>
-            <DownloadIcon className="h-4 w-4" />
-            Instalar no celular
-          </button>
-          {full && <p className="text-xs text-gray-400">Abre em tela cheia, com ícone na tela inicial, e se atualiza sozinho.</p>}
-        </>
       ) : (
-        <p className="text-sm text-gray-300">
-          No Chrome, abra o menu <strong>⋮</strong> e toque em <strong>“Instalar app”</strong> (ou <strong>“Adicionar à tela inicial”</strong>).
-        </p>
+        <>
+          {apkUrl !== null && (
+            <>
+              <a href={apkUrl} rel="noopener" className={`${buttonClass} ${full ? "" : "w-full"}`}>
+                <DownloadIcon className="h-4 w-4" />
+                Baixar o app Android
+              </a>
+              {full && (
+                <p className="text-xs text-gray-400">
+                  Ao abrir o arquivo baixado, o Android pode avisar que o navegador não tem permissão para instalar apps. Toque em <strong>Configurações</strong>, ative <strong>Permitir desta fonte</strong>, volte e toque em <strong>Instalar</strong>. Se o Play Protect avisar que o app não é conhecido, escolha <strong>Instalar assim mesmo</strong>.
+                </p>
+              )}
+            </>
+          )}
+          {state === "available" && (pwaAsPrimary || full) && (
+            <>
+              <button type="button" onClick={() => void handleInstall()} className={`${pwaAsPrimary ? buttonClass : secondaryButtonClass} ${full ? "" : "w-full"}`}>
+                <DownloadIcon className="h-4 w-4" />
+                {pwaAsPrimary ? "Instalar no celular" : "Ou instalar como atalho do navegador"}
+              </button>
+              {full && <p className="text-xs text-gray-400">Abre em tela cheia, com ícone na tela inicial, e se atualiza sozinho.</p>}
+            </>
+          )}
+          {state === "manual" && (pwaAsPrimary || full) && (
+            <p className="text-sm text-gray-300">
+              {pwaAsPrimary ? "" : "Ou, como atalho: "}No Chrome, abra o menu <strong>⋮</strong> e toque em <strong>“Instalar app”</strong> (ou <strong>“Adicionar à tela inicial”</strong>).
+            </p>
+          )}
+        </>
       )}
       {feedback && (
         <p role="status" className="text-xs text-gray-400">

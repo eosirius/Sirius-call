@@ -1,29 +1,44 @@
 import { useEffect, useState } from "react";
 import { fetchConfig } from "../lib/api";
 
-let cached: Promise<string | null> | null = null;
+/** Os links de download dos apps que o servidor informa (null = não há). */
+export interface AppDownloads {
+  /** O instalador do app de computador (Windows). */
+  desktop: string | null;
+  /** O app Android (.apk). */
+  android: string | null;
+}
 
-/** O link de download do app de computador que o servidor informa (ou null se não houver). Pergunta uma vez só. */
-function loadDesktopDownloadUrl(): Promise<string | null> {
+const NONE: AppDownloads = { desktop: null, android: null };
+
+let cached: Promise<AppDownloads> | null = null;
+
+/** Só links https chegam aos botões (o servidor já filtra, mas o client não confia em nada que vá para um href). */
+function safeLink(value: unknown): string | null {
+  return typeof value === "string" && value.startsWith("https://") ? value : null;
+}
+
+/** Pergunta uma vez só. */
+function loadDownloads(): Promise<AppDownloads> {
   cached ??= fetchConfig()
-    .then((config) => (typeof config.desktopDownloadUrl === "string" && config.desktopDownloadUrl.startsWith("https://") ? config.desktopDownloadUrl : null))
+    .then((config) => ({ desktop: safeLink(config.desktopDownloadUrl), android: safeLink(config.androidDownloadUrl) }))
     .catch(() => {
       cached = null; // tenta de novo na próxima vez
-      return null;
+      return NONE;
     });
   return cached;
 }
 
-export function useDesktopDownloadUrl(): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+export function useAppDownloads(): AppDownloads {
+  const [downloads, setDownloads] = useState<AppDownloads>(NONE);
   useEffect(() => {
     let cancelled = false;
-    void loadDesktopDownloadUrl().then((value) => {
-      if (!cancelled) setUrl(value);
+    void loadDownloads().then((value) => {
+      if (!cancelled) setDownloads(value);
     });
     return () => {
       cancelled = true;
     };
   }, []);
-  return url;
+  return downloads;
 }

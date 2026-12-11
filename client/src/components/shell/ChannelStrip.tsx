@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { createChannel, type Channel, type Group, type Participant } from "../../lib/api";
 import { can } from "../../lib/roles";
@@ -79,13 +79,20 @@ const pillCurrent = "bg-star-gradient pill-glow font-semibold text-white";
  */
 export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, onJoinChannel, onChanged, className = "" }: ChannelStripProps) {
   const [creating, setCreating] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Na barra estreita do celular nem todos os canais cabem: o canal em que estou (ou o que acabou de entrar) rola para a vista.
+  useEffect(() => {
+    const current = listRef.current?.querySelector('[aria-current="true"]');
+    if (current instanceof HTMLElement) current.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [currentRoom, group?.id]);
 
   // Sem constelação não há canais: a tela inicial já explica o que fazer, então a faixa some em vez de repetir o aviso.
   if (!group && !quickRoom) return null;
 
   return (
     <nav aria-label="Canais de voz" className={`flex min-w-0 items-center gap-2 ${className}`}>
-      <ul className="flex min-w-0 items-center gap-2 overflow-x-auto py-1">
+      <ul ref={listRef} className="rail-scroll flex min-w-0 items-center gap-2 overflow-x-auto py-1">
         {quickRoom && (
           <li className="shrink-0">
             <span
