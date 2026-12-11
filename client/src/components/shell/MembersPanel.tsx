@@ -52,7 +52,7 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
   return (
     <aside
       aria-label="Tripulação"
-      className="absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:right-3 md:top-20 md:w-96"
+      className="absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:right-3 md:top-3 md:w-96"
     >
       <header className="mb-3 flex items-center gap-3">
         {group && <ConstellationGlyph seed={group.id} className="h-8 w-8 shrink-0 text-accent-hover" />}
