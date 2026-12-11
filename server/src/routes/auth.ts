@@ -13,6 +13,11 @@ import { getDb } from "../storage/database.js";
 const signupLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
 const loginLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
 
+/** Libera o limite de tentativas de login de uma conta (usado depois de redefinir a senha por código). */
+export function clearLoginLimit(usernameKey: string): void {
+  loginLimiter.reset(usernameKey);
+}
+
 interface PublicSession {
   token: string;
   kind: "user" | "guest";

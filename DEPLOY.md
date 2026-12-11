@@ -64,6 +64,26 @@ O servidor roda no seu computador e um túnel gratuito da Cloudflare dá um ende
 
 Limitações: o link muda a cada vez que você abre o túnel, e o computador precisa ficar ligado. Quem compartilha a tela usa o próprio PC, então isso não pesa mais no seu.
 
+### Recuperar senha por e-mail ou SMS (opcional)
+
+Cada pessoa pode cadastrar, em **Configurações > Conta**, um e-mail e/ou um celular (os dois são opcionais; quem não cadastra nada continua entrando com usuário e senha). Com isso, na tela de entrada o **"Esqueci minha senha"** envia um código de 6 dígitos (vale 15 minutos, 5 tentativas, uso único) para o e-mail ou o celular confirmado.
+
+**Nenhuma migração de banco é necessária.** Os campos novos são opcionais dentro do mesmo documento das contas: as contas antigas abrem como estão (com Postgres ou com arquivo).
+
+Variáveis no Render, em **Environment**:
+
+| Variável | Para quê |
+|---|---|
+| `RESEND_API_KEY` | Chave do [Resend](https://resend.com) (plano gratuito). **É o caminho recomendado no Render:** o Render gratuito bloqueia as portas de SMTP (25, 465 e 587) desde 26/09/2025, e o Resend usa HTTPS |
+| `MAIL_FROM` | Remetente dos e-mails, de um domínio verificado no Resend. Ex.: `Sirius-call <nao-responda@seudominio.com>`. Para testar sem domínio: `onboarding@resend.dev` (só entrega para o e-mail da sua própria conta Resend) |
+| `AUTH_CODE_SECRET` | Opcional. Qualquer texto longo e aleatório. Sem ele, o servidor deriva um do `LIVEKIT_API_SECRET` |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` e `TWILIO_FROM` (ou `TWILIO_MESSAGING_SERVICE_SID`) | Só se quiser **SMS**. O Twilio é pago e a conta de teste só envia para números já verificados lá |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Alternativa ao Resend, para o seu computador ou um plano pago do Render. Só vale se `RESEND_API_KEY` estiver vazio |
+
+Se nada disso estiver configurado, o servidor avisa no log ("E-mail: NÃO configurado") e, quando alguém pede um código, **o código aparece no log do servidor** em vez de ser enviado (e as telas avisam "modo de teste"). Serve para testar; para os amigos, configure o Resend.
+
+Depois de trocar a senha (por qualquer caminho), as outras sessões da conta são encerradas; no "Esqueci minha senha", todas.
+
 ---
 
 ## Caminho B: publicar de verdade no Render (link fixo, PC desligado)
@@ -80,6 +100,7 @@ Limitações: o link muda a cada vez que você abre o túnel, e o computador pre
    - `ACCESS_CODE`
    - `TRUST_PROXY` com o valor `1`
    - `DATABASE_URL` (a connection string do Neon; veja "Contas e onde elas ficam guardadas")
+   - `RESEND_API_KEY` e `MAIL_FROM` (para "Esqueci minha senha" por e-mail; veja "Recuperar senha por e-mail ou SMS")
    - `DATA_DIR` (opcional, só vale sem `DATABASE_URL`, se tiver um disco persistente)
 5. Clique em **Create Web Service**. Quando terminar, o Render mostra um endereço `https://nome.onrender.com`.
 
@@ -103,6 +124,7 @@ Depois que o servidor estiver no ar (Caminho A ou B), dá para gerar o instalado
 | Contas sumiram depois de um deploy | Falta `DATABASE_URL` (o disco gratuito do Render é apagado); veja "Contas e onde elas ficam guardadas" |
 | Servidor não sobe e o log diz "Não consegui usar o banco" | `DATABASE_URL` errada, copiada pela metade ou senha do banco trocada; copie de novo do painel do Neon |
 | Link de convite abre mas diz "inválido ou expirou" | O convite venceu, foi revogado ou esgotou os usos; o dono cria outro. O link usa o endereço do site em que o dono estava, então gere-o já no endereço público |
+| "Esqueci minha senha" diz que enviou, mas nada chega | Sem `RESEND_API_KEY`/`MAIL_FROM` o código só aparece no **log do servidor**; ou o domínio do `MAIL_FROM` não está verificado no Resend (o log mostra o erro, sem a chave). Olhe também a caixa de spam |
 | "Muitas tentativas" | Limite de segurança do login/cadastro; espere alguns minutos |
 | App desktop mostra "Não consegui abrir…" | Servidor fora do ar (o Render gratuito demora ~1 min para acordar) ou sem internet; use Alt → Sirius-call → Trocar servidor |
 | Página em branco ao abrir o endereço | O build não foi feito: rode `npm run build` antes de `npm start` |

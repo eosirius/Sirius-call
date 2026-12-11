@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
+import { LinkButton, Notice } from "../account/controls";
 import Field, { FormError, SubmitButton } from "./Field";
 
+interface LoginFormProps {
+  /** Abre o "Esqueci minha senha". */
+  onForgot: () => void;
+  /** Aviso mostrado no topo (por exemplo, depois de trocar a senha). */
+  notice?: string | null;
+}
+
 /** Entrar em uma conta que já existe. Não precisa do código de cadastro. */
-export default function LoginForm() {
+export default function LoginForm({ onForgot, notice }: LoginFormProps) {
   const { login } = useAuth();
   const { loading, error, run } = useAsyncAction();
   const [username, setUsername] = useState("");
@@ -17,6 +25,7 @@ export default function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {notice && <Notice>{notice}</Notice>}
       <Field
         id="login-username"
         label="Usuário"
@@ -39,6 +48,9 @@ export default function LoginForm() {
       <SubmitButton disabled={username.trim().length === 0 || password.length === 0} loading={loading}>
         Entrar
       </SubmitButton>
+      <div className="text-center">
+        <LinkButton onClick={onForgot}>Esqueci minha senha</LinkButton>
+      </div>
     </form>
   );
 }

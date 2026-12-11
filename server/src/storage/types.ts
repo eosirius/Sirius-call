@@ -25,6 +25,35 @@ export interface UserRecord {
   achievements?: Record<string, number>;
   /** Como a pessoa aparece para os amigos. Sem o campo = "online". "invisible" = aparece offline (friends/friends.ts). */
   presence?: Presence;
+  /** E-mail de recuperação, sempre em minúsculas e único entre as contas. Só entra aqui depois de confirmado por código. Opcional: sem ele a conta entra só com usuário e senha. */
+  email?: string | null;
+  /** Quando o e-mail foi confirmado. Presente sempre que `email` está. */
+  emailVerifiedAt?: number | null;
+  /** E-mail que a pessoa pediu para vincular e ainda não confirmou (com o código enviado a ele). */
+  pendingEmail?: PendingContact | null;
+  /** Celular de recuperação (por SMS), no formato internacional "+5511999999999" e único entre as contas. Só entra aqui depois de confirmado por código. Opcional. */
+  phone?: string | null;
+  phoneVerifiedAt?: number | null;
+  pendingPhone?: PendingContact | null;
+  /** Código de redefinição de senha em andamento (enviado ao e-mail ou celular confirmado). */
+  passwordReset?: CodeRecord | null;
+  /** Quando a senha foi trocada pela última vez (conta antiga = sem o campo). */
+  passwordChangedAt?: number | null;
+}
+
+/** Um código temporário enviado por e-mail ou SMS. Nunca guardamos o código: só um HMAC com sal (auth/codes.ts). */
+export interface CodeRecord {
+  salt: string;
+  hash: string;
+  expiresAt: number;
+  sentAt: number;
+  /** Tentativas erradas. Ao passar do limite o código deixa de valer. */
+  attempts: number;
+}
+
+/** Um e-mail ou celular que ainda aguarda a confirmação por código. */
+export interface PendingContact extends CodeRecord {
+  value: string;
 }
 
 export type Presence = "online" | "invisible";

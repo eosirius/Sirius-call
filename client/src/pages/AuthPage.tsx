@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import Logo from "../components/Logo";
+import ForgotPasswordForm from "../components/auth/ForgotPasswordForm";
 import GuestForm from "../components/auth/GuestForm";
 import InviteBanner, { type InvitePreviewState } from "../components/auth/InviteBanner";
 import LoginForm from "../components/auth/LoginForm";
 import RegisterForm from "../components/auth/RegisterForm";
-import { ApiError, fetchConfig, previewInvite } from "../lib/api";
+import { ApiError, fetchConfig, previewInvite, type ServerConfig } from "../lib/api";
 import { loadAccessCode } from "../lib/auth/storage";
 import { clearPendingInvite, getPendingInvite } from "../lib/invites/pending";
 
@@ -23,12 +24,19 @@ export default function AuthPage() {
   const [preview, setPreview] = useState<InvitePreviewState>(inviteCode ? { status: "loading" } : { status: "unknown" });
   const [tab, setTab] = useState<Tab>(inviteCode ? "register" : "login");
   const [requiresCode, setRequiresCode] = useState(false);
+  const [delivery, setDelivery] = useState<Pick<ServerConfig, "emailDelivery" | "smsDelivery">>({});
+  // "Esqueci minha senha" ocupa o lugar do formulário de entrar; `notice` avisa que a senha foi trocada.
+  const [forgot, setForgot] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [code, setCode] = useState(loadAccessCode);
 
   // Descobre se o servidor exige código de cadastro (campo só aparece se exigir).
   useEffect(() => {
     fetchConfig()
-      .then((config) => setRequiresCode(config.requiresCode))
+      .then((config) => {
+        setRequiresCode(config.requiresCode);
+        setDelivery({ emailDelivery: config.emailDelivery, smsDelivery: config.smsDelivery });
+      })
       .catch(() => setRequiresCode(false));
   }, []);
 
@@ -75,7 +83,11 @@ export default function AuthPage() {
               type="button"
               role="tab"
               aria-selected={tab === id}
-              onClick={() => setTab(id)}
+              onClick={() => {
+                setTab(id);
+                setForgot(false);
+                setNotice(null);
+              }}
               className={`rounded px-2 py-1.5 text-sm font-medium transition ${
                 tab === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
               }`}
@@ -86,7 +98,25 @@ export default function AuthPage() {
         </div>
 
         <div className="mt-5" role="tabpanel">
-          {tab === "login" && <LoginForm />}
+          {tab === "login" &&
+            (forgot ? (
+              <ForgotPasswordForm
+                emailDelivery={delivery.emailDelivery}
+                smsDelivery={delivery.smsDelivery}
+                onBack={(done) => {
+                  setForgot(false);
+                  setNotice(done ? "Senha trocada. Entre com a nova senha." : null);
+                }}
+              />
+            ) : (
+              <LoginForm
+                notice={notice}
+                onForgot={() => {
+                  setNotice(null);
+                  setForgot(true);
+                }}
+              />
+            ))}
           {tab === "register" && (
             <RegisterForm requiresCode={codeRequired} code={code} onCodeChange={setCode} inviteCode={validInvite} />
           )}

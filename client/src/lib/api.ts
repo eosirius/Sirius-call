@@ -171,6 +171,9 @@ export interface RoomInfo {
 
 export interface ServerConfig {
   requiresCode: boolean;
+  /** Como os e-mails saem: "log" = nenhum provedor configurado (o código só aparece no log do servidor). */
+  emailDelivery?: "resend" | "smtp" | "log";
+  smsDelivery?: "twilio" | "log";
 }
 
 // ---- Chamada base -------------------------------------------------------------------------------
@@ -253,6 +256,70 @@ export function fetchMe(): Promise<AuthUser> {
 
 export function logoutRequest(): Promise<void> {
   return postJson<void>("/api/auth/logout", {});
+}
+
+// ---- Conta e segurança: e-mail, celular e senha ---------------------------------------------------
+
+/** Por onde um código pode ir: e-mail ou celular (SMS). */
+export type ContactChannel = "email" | "phone";
+
+export interface AccountOverview {
+  username: string;
+  email: string | null;
+  emailVerified: boolean;
+  /** E-mail pedido que ainda aguarda o código. */
+  pendingEmail: string | null;
+  phone: string | null;
+  phoneVerified: boolean;
+  pendingPhone: string | null;
+  canResetByEmail: boolean;
+  canResetBySms: boolean;
+  /** "log" = o servidor ainda não tem provedor: o código aparece só no log dele (modo de teste). */
+  delivery: { email: "resend" | "smtp" | "log"; sms: "twilio" | "log" };
+}
+
+export function fetchAccount(): Promise<AccountOverview> {
+  return request<AccountOverview>("/api/account");
+}
+
+/** Pede o código para vincular (ou trocar) o e-mail ou o celular. A senha atual confirma que é você. */
+export function startContactLink(channel: ContactChannel, value: string, password: string): Promise<{ value: string; ttlMinutes: number }> {
+  return postJson(`/api/account/${channel}`, { value, password });
+}
+
+export function confirmContactLink(channel: ContactChannel, code: string): Promise<{ value: string }> {
+  return postJson(`/api/account/${channel}/confirm`, { code });
+}
+
+export function cancelContactLink(channel: ContactChannel): Promise<void> {
+  return postJson<void>(`/api/account/${channel}/cancel`, {});
+}
+
+export function removeContact(channel: ContactChannel, password: string): Promise<void> {
+  return postJson<void>(`/api/account/${channel}/remove`, { password });
+}
+
+/** Troca a senha sabendo a atual. As outras sessões (outros aparelhos) são encerradas. */
+export function changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<void> {
+  return postJson<void>("/api/account/password", { currentPassword, newPassword, confirmPassword });
+}
+
+/** Já logado: pede um código para trocar a senha sem digitar a atual (vai para o contato confirmado). */
+export function requestPasswordCode(channel: ContactChannel): Promise<{ ttlMinutes: number }> {
+  return postJson("/api/account/password/code", { channel });
+}
+
+export function changePasswordWithCode(code: string, newPassword: string, confirmPassword: string): Promise<void> {
+  return postJson<void>("/api/account/password/reset", { code, newPassword, confirmPassword });
+}
+
+/** "Esqueci minha senha": pede o código. `no-contact` = a conta não tem aquele e-mail/celular confirmado. */
+export function forgotPassword(identifier: string, channel: ContactChannel): Promise<{ status: "sent" | "no-contact"; channel: ContactChannel; ttlMinutes: number }> {
+  return postJson("/api/auth/forgot", { identifier, channel });
+}
+
+export function resetForgottenPassword(identifier: string, code: string, newPassword: string, confirmPassword: string): Promise<void> {
+  return postJson<void>("/api/auth/reset", { identifier, code, newPassword, confirmPassword });
 }
 
 /** Pede o token para entrar. O nome de quem entra vem da sessão, não é enviado por aqui. */

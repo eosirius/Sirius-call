@@ -34,6 +34,7 @@ Veja o [DEPLOY.md](DEPLOY.md). Resumo: `npm run build` e depois `npm start` serv
 ## Contas e convidados
 
 - **Conta:** usuário e senha (mínimo 8 caracteres). Fica salva no servidor, a sessão dura 30 dias.
+- **E-mail e celular (opcionais):** em Configurações > Conta a pessoa pode vincular um e-mail e/ou um celular (confirmados por um código), trocar a senha (com a atual ou por código) e, na tela de entrada, usar o "Esqueci minha senha". Veja a configuração de envio em [DEPLOY.md](DEPLOY.md).
 - **Convidado:** só um nome temporário, sessão de 12 horas. Pode entrar em grupos por convite e participar das chamadas, mas não cria grupos nem convites. Ao sair ou expirar a sessão, perde a vaga nos grupos.
 - Se o servidor tiver `ACCESS_CODE`, criar conta e entrar como convidado pedem esse código (quem chega por um **link de convite válido** não precisa dele).
 

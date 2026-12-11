@@ -1,0 +1,151 @@
+import type { Request, Response } from "express";
+import { Router } from "express";
+import {
+  accountOverview,
+  cancelPendingContact,
+  changePassword,
+  changePasswordWithCode,
+  confirmContactLink,
+  isChannel,
+  removeContact,
+  sendPasswordCode,
+  startContactLink,
+  type Channel,
+  type Outcome,
+  type SecurityDeps,
+} from "../auth/accountSecurity.js";
+import { createRateLimiter } from "../auth/rateLimit.js";
+
+const MINUTE = 60 * 1000;
+const TOO_MANY = "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
+
+/**
+ * Segurança da conta (só contas, nunca convidado): e-mail e celular de recuperação, e senha.
+ * Montado atrás de `requireSession` + `requireAccount`. Erros de senha atual/código usam 403/400, nunca 401:
+ * 401 com sessão significa "sessão vencida" e o app deslogaria a pessoa.
+ */
+export function createAccountRouter(deps: SecurityDeps) {
+  const router = Router();
+  // Por pessoa. `guess`: toda rota que confere a senha atual (impede adivinhar a senha com uma sessão roubada).
+  const guess = createRateLimiter({ max: 10, windowMs: 15 * MINUTE });
+  const sends = createRateLimiter({ max: 6, windowMs: 60 * MINUTE });
+  const codes = createRateLimiter({ max: 15, windowMs: 15 * MINUTE });
+
+  function reply<T extends object>(res: Response, outcome: Outcome<T>): void {
+    if (outcome.ok) {
+      const { ok: _ok, ...rest } = outcome;
+      res.json({ ok: true, ...rest });
+    } else {
+      res.status(outcome.status).json({ error: outcome.error });
+    }
+  }
+  const limited = (res: Response): void => void res.status(429).json({ error: TOO_MANY });
+  const me = (req: Request): string => req.auth!.subjectId;
+
+  // GET /api/account
+  router.get("/", (req, res) => {
+    const user = deps.db.get().users.find((u) => u.id === me(req));
+    if (!user) {
+      res.status(404).json({ error: "Conta não encontrada." });
+      return;
+    }
+    res.json(accountOverview(user, deps, (deps.now ?? Date.now)()));
+  });
+
+  // E-mail e celular têm as mesmas rotas, mudando só o prefixo: /email/... e /phone/...
+  const channels: Channel[] = ["email", "phone"];
+  for (const channel of channels) {
+    // POST /api/account/<canal>  { value, password } -> manda o código para o endereço/número novo
+    router.post(`/${channel}`, async (req, res, next) => {
+      try {
+        if (!sends.consume(me(req)) || !guess.consume(me(req))) return limited(res);
+        const outcome = await startContactLink(deps, me(req), channel, req.body?.value, req.body?.password);
+        if (outcome.ok) guess.reset(me(req));
+        reply(res, outcome);
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    // POST /api/account/<canal>/confirm  { code }
+    router.post(`/${channel}/confirm`, async (req, res, next) => {
+      try {
+        if (!codes.consume(me(req))) return limited(res);
+        reply(res, await confirmContactLink(deps, me(req), channel, req.body?.code));
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    // POST /api/account/<canal>/cancel  (desiste de um vínculo ainda não confirmado)
+    router.post(`/${channel}/cancel`, async (req, res, next) => {
+      try {
+        await cancelPendingContact(deps, me(req), channel);
+        res.json({ ok: true });
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    // POST /api/account/<canal>/remove  { password }
+    router.post(`/${channel}/remove`, async (req, res, next) => {
+      try {
+        if (!guess.consume(me(req))) return limited(res);
+        const outcome = await removeContact(deps, me(req), channel, req.body?.password);
+        if (outcome.ok) guess.reset(me(req));
+        reply(res, outcome);
+      } catch (err) {
+        next(err);
+      }
+    });
+  }
+
+  // POST /api/account/password  { currentPassword, newPassword, confirmPassword }
+  router.post("/password", async (req, res, next) => {
+    try {
+      if (!guess.consume(me(req))) return limited(res);
+      const outcome = await changePassword(deps, me(req), req.auth!.token, {
+        current: req.body?.currentPassword,
+        password: req.body?.newPassword,
+        confirm: req.body?.confirmPassword,
+      });
+      if (outcome.ok) guess.reset(me(req));
+      reply(res, outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/account/password/code  { channel: "email" | "phone" }  (manda o código para o contato confirmado)
+  router.post("/password/code", async (req, res, next) => {
+    try {
+      if (!isChannel(req.body?.channel)) {
+        res.status(400).json({ error: "Escolha receber o código por e-mail ou por SMS." });
+        return;
+      }
+      if (!sends.consume(me(req))) return limited(res);
+      reply(res, await sendPasswordCode(deps, me(req), req.body.channel));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/account/password/reset  { code, newPassword, confirmPassword }
+  router.post("/password/reset", async (req, res, next) => {
+    try {
+      if (!codes.consume(me(req))) return limited(res);
+      reply(
+        res,
+        await changePasswordWithCode(deps, me(req), req.auth!.token, {
+          code: req.body?.code,
+          password: req.body?.newPassword,
+          confirm: req.body?.confirmPassword,
+        })
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

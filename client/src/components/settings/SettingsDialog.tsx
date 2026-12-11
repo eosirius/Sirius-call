@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import Avatar from "../Avatar";
 import { HeadphonesIcon } from "../icons";
+import AccountTab from "./AccountTab";
 import AppearanceTab from "./AppearanceTab";
 import AudioVideoTab from "./AudioVideoTab";
 import CollectionTab from "./CollectionTab";
@@ -40,7 +41,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
   if (!open) return null;
 
   const scope = scopeOfTab(tab);
-  const tabs = SETTINGS_TABS.filter((t) => t.scope === scope);
+  // Senha e e-mail são só de contas: convidado não tem a aba Conta.
+  const tabs = SETTINGS_TABS.filter((t) => t.scope === scope && (t.id !== "account" || user?.kind === "user"));
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   return (
@@ -136,6 +138,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
             <div className="mx-auto max-w-2xl">
               {current.id === "profile" ? (
                 <ProfileTab />
+              ) : current.id === "account" ? (
+                <AccountTab />
               ) : current.id === "appearance" ? (
                 <AppearanceTab />
               ) : current.id === "collection" ? (

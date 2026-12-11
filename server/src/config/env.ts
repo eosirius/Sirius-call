@@ -1,5 +1,8 @@
 import "dotenv/config";
+import { createHash } from "node:crypto";
 import path from "node:path";
+import type { MailConfig } from "../mail/mailer.js";
+import type { SmsConfig } from "../mail/sms.js";
 
 /** Tira espaços e aspas que sobram quando alguém cola o valor num painel (ex.: "abc" em vez de abc). */
 function clean(value: string | undefined): string | undefined {
@@ -32,6 +35,37 @@ function readDatabaseUrl(): string | undefined {
   return match[0];
 }
 
+/** Configuração de e-mail (códigos de confirmação e recuperação de senha). Tudo opcional. */
+function readMailConfig(): MailConfig {
+  const host = clean(process.env.SMTP_HOST);
+  const port = Number(clean(process.env.SMTP_PORT) ?? 587) || 587;
+  const secureRaw = clean(process.env.SMTP_SECURE)?.toLowerCase();
+  return {
+    resendApiKey: clean(process.env.RESEND_API_KEY) || undefined,
+    from: clean(process.env.MAIL_FROM) || undefined,
+    smtp: host
+      ? {
+          host,
+          port,
+          // Porta 465 = TLS direto; qualquer outra sobe para TLS com STARTTLS. SMTP_SECURE=true/false força.
+          secure: secureRaw ? secureRaw === "true" || secureRaw === "1" : port === 465,
+          user: clean(process.env.SMTP_USER) || undefined,
+          pass: clean(process.env.SMTP_PASS) || undefined,
+        }
+      : undefined,
+  };
+}
+
+/** Configuração de SMS (Twilio). Tudo opcional. */
+function readSmsConfig(): SmsConfig {
+  return {
+    twilioAccountSid: clean(process.env.TWILIO_ACCOUNT_SID) || undefined,
+    twilioAuthToken: clean(process.env.TWILIO_AUTH_TOKEN) || undefined,
+    twilioFrom: clean(process.env.TWILIO_FROM) || undefined,
+    twilioMessagingServiceSid: clean(process.env.TWILIO_MESSAGING_SERVICE_SID) || undefined,
+  };
+}
+
 export const env = {
   livekitUrl: required("LIVEKIT_URL"),
   livekitApiKey: required("LIVEKIT_API_KEY"),
@@ -51,4 +85,10 @@ export const env = {
   // Quantos proxies existem na frente do servidor (Render = 1). Necessário para o limite de tentativas
   // enxergar o IP real de cada pessoa. Deixe 0 ao rodar localmente.
   trustProxy: Number(process.env.TRUST_PROXY ?? 0) || 0,
+  mail: readMailConfig(),
+  sms: readSmsConfig(),
+  // Segredo que protege os códigos enviados por e-mail (HMAC). Sem AUTH_CODE_SECRET, derivamos um da chave do LiveKit.
+  authCodeSecret:
+    clean(process.env.AUTH_CODE_SECRET) ||
+    createHash("sha256").update(`sirius-auth-codes:${required("LIVEKIT_API_SECRET")}`).digest("hex"),
 };

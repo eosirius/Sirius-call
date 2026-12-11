@@ -6,7 +6,12 @@ import { env } from "./config/env.js";
 import { createAccessCodeGuard } from "./middleware/accessCode.js";
 import { createInviteOrCodeGuard } from "./middleware/inviteOrCode.js";
 import { requireAccount, requireSession } from "./middleware/requireSession.js";
+import { createAccountRouter } from "./routes/account.js";
 import { createAuthRouter } from "./routes/auth.js";
+import { createRecoveryRouter } from "./routes/recovery.js";
+import { pruneAuthCodes, type SecurityDeps } from "./auth/accountSecurity.js";
+import { createMailer } from "./mail/mailer.js";
+import { createSmsSender } from "./mail/sms.js";
 import { friendsRouter } from "./routes/friends.js";
 import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
@@ -70,6 +75,13 @@ const messages = setMessageStore(pool ? openPgMessageStore(pool) : await openFil
 await pruneGuestMembers(db);
 setInterval(() => void pruneGuestMembers(db).catch(() => undefined), 60 * 60 * 1000).unref();
 
+// E-mail (códigos de confirmação e de recuperação de senha). Sem provedor configurado, o código aparece só no log.
+const mailer = createMailer(env.mail);
+const sms = createSmsSender(env.sms);
+const security: SecurityDeps = { db, mailer, sms, secret: env.authCodeSecret };
+await pruneAuthCodes(db).catch(() => 0);
+setInterval(() => void pruneAuthCodes(db).catch(() => 0), 60 * 60 * 1000).unref();
+
 const app = express();
 app.disable("x-powered-by");
 
@@ -87,12 +99,14 @@ app.get("/api/health", (_req, res) => {
 
 // O client pergunta isto para saber se deve mostrar o campo de código de acesso.
 app.get("/api/config", (_req, res) => {
-  res.json({ requiresCode: Boolean(env.accessCode) });
+  res.json({ requiresCode: Boolean(env.accessCode), emailDelivery: mailer.kind, smsDelivery: sms.kind });
 });
 
 // Cadastro e convidado exigem o código (se houver). Grupos, salas e tokens exigem uma sessão válida.
 // Um convite válido vale como o código de acesso: o amigo convidado não precisa saber o código do servidor.
 app.use("/api/auth", createAuthRouter(createInviteOrCodeGuard(accessCodeGuard)));
+app.use("/api/auth", createRecoveryRouter(security));
+app.use("/api/account", requireSession, requireAccount, createAccountRouter(security));
 app.use("/api/invites", invitesRouter);
 app.use("/api/avatars", avatarsRouter);
 app.use("/api/profile", requireSession, profileRouter);
@@ -134,6 +148,16 @@ const server = app.listen(env.port, () => {
     pool ? `Dados no Postgres: ${describeDatabase(env.databaseUrl ?? "")}` : `Dados em ${env.dataDir} (arquivos locais)`
   );
   if (env.accessCode) console.log("Código de cadastro ativado.");
+  console.log(
+    mailer.kind === "log"
+      ? "E-mail: nenhum provedor configurado. Os códigos por e-mail aparecerão só neste log (veja RESEND_API_KEY e MAIL_FROM no DEPLOY.md)."
+      : `E-mail: envio por ${mailer.kind === "resend" ? "Resend" : "SMTP"}.`
+  );
+  console.log(
+    sms.kind === "log"
+      ? "SMS: nenhum provedor configurado. Os códigos por SMS aparecerão só neste log (veja TWILIO_* no DEPLOY.md)."
+      : "SMS: envio pela Twilio."
+  );
   void logLiveKitDiagnostics();
 });
 
