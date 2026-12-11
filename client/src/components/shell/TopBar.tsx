@@ -25,13 +25,13 @@ const iconButton =
   "flex h-9 items-center justify-center gap-2 rounded-full px-2.5 text-gray-300 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-white";
 
 /**
- * O horizonte, no alto da tela: a estrela do Sirius-call, o seletor de constelações, a faixa de canais de voz
+ * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel): a estrela do Sirius-call, o seletor de constelações, a faixa de canais de voz
  * e os atalhos (tripulação e busca). No celular a faixa de canais desce para uma segunda linha.
  */
 export default function TopBar(props: TopBarProps) {
   const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
   return (
-    <header className="relative z-20 mx-2 mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-surface-800/75 px-3 py-2 panel md:mx-3 md:mt-3">
+    <header className="relative z-20 mx-2 mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-surface-800/75 px-3 py-2 panel md:hidden">
       <span className="flex shrink-0 items-center" title="Sirius-call">
         <StarMark className="h-7 w-7" />
         <span className="sr-only">Sirius-call</span>

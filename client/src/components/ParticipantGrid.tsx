@@ -5,10 +5,12 @@ import ParticipantTile from "./ParticipantTile";
 interface ParticipantGridProps {
   /** Modo compacto: uma tira horizontal pequena, usada quando há uma tela em destaque. */
   compact?: boolean;
+  /** Painel lateral estreito (chamada ao lado do chat, no computador): duas colunas fixas. */
+  panel?: boolean;
 }
 
 // Uma tile por participante. Quem está sem câmera ligada vira um "placeholder" e mostra o avatar.
-export default function ParticipantGrid({ compact = false }: ParticipantGridProps) {
+export default function ParticipantGrid({ compact = false, panel = false }: ParticipantGridProps) {
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
 
   if (compact) {
@@ -19,6 +21,18 @@ export default function ParticipantGrid({ compact = false }: ParticipantGridProp
             <div key={trackRef.participant.identity} className="w-44 shrink-0">
               <ParticipantTile trackRef={trackRef} />
             </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (panel) {
+    return (
+      <section className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div className="grid grid-cols-2 gap-2">
+          {tracks.map((trackRef) => (
+            <ParticipantTile key={trackRef.participant.identity} trackRef={trackRef} />
           ))}
         </div>
       </section>

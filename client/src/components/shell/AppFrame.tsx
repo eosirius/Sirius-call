@@ -16,6 +16,7 @@ import QuickRoomDialog from "../lobby/QuickRoomDialog";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import CommandPalette from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
+import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
 
 /** O chat aberto, para a área principal decidir onde colocá-lo. */
@@ -65,8 +66,9 @@ interface AppFrameProps {
 }
 
 /**
- * O quadro do app, igual no lobby e na chamada: o horizonte no alto (constelações e canais),
- * a área principal no meio e o dock flutuante embaixo. Também guarda as janelas que a navegação abre.
+ * O quadro do app, igual no lobby e na chamada. No computador: a barra lateral à esquerda (constelações, salas de voz,
+ * canais de texto), a área principal ao lado e o dock embaixo dela. No celular: o horizonte no alto (TopBar), a área
+ * principal e o dock embaixo. Também guarda as janelas que a navegação abre.
  */
 export default function AppFrame(props: AppFrameProps) {
   const { user, groups, viewed, onOpenSettings } = props;
@@ -180,8 +182,8 @@ export default function AppFrame(props: AppFrameProps) {
   );
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
-      <TopBar
+    <div className="relative flex h-full overflow-hidden">
+      <Sidebar
         user={user}
         groups={groups}
         viewed={viewed}
@@ -196,13 +198,35 @@ export default function AppFrame(props: AppFrameProps) {
         onJoinChannel={onJoinChannel}
         onOpenPalette={actions.openPalette}
         onToggleMembers={actions.toggleMembers}
+        onToggleFriends={actions.toggleFriends}
+        onOpenSettings={onOpenSettings}
+        onLogout={onLogout}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col px-2 pt-2 md:px-3 md:pt-3">
-        {typeof props.children === "function" ? props.children(actions, chat) : props.children}
-      </div>
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        <TopBar
+          user={user}
+          groups={groups}
+          viewed={viewed}
+          currentRoom={currentRoom}
+          quickRoom={props.quickRoom}
+          busy={props.busy}
+          onView={onView}
+          onAddGroup={actions.openAddGroup}
+          onQuickRoom={actions.openQuickRoom}
+          onInvite={setInvitingTo}
+          onChanged={props.refresh}
+          onJoinChannel={onJoinChannel}
+          onOpenPalette={actions.openPalette}
+          onToggleMembers={actions.toggleMembers}
+        />
 
-      {props.dock(actions)}
+        <div className="flex min-h-0 flex-1 flex-col px-2 pt-2 md:px-3 md:pt-3">
+          {typeof props.children === "function" ? props.children(actions, chat) : props.children}
+        </div>
+
+        {props.dock(actions)}
+      </div>
 
       {membersOpen && <MembersPanel group={viewed} onClose={() => setMembersOpen(false)} onChanged={props.refresh} />}
 

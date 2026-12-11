@@ -3,9 +3,9 @@ import type { AuthUser } from "../../lib/api";
 import Avatar from "../Avatar";
 
 /** A barra flutuante de baixo: uma pílula com os controles. Ocupa seu próprio espaço, então nada fica escondido atrás dela. */
-export function DockShell({ label, children }: { label: string; children: ReactNode }) {
+export function DockShell({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className="pointer-events-none flex shrink-0 justify-center px-2 pb-3 pt-2 md:pb-4">
+    <div className={`pointer-events-none flex shrink-0 justify-center px-2 pb-3 pt-2 md:pb-4 ${className}`}>
       <div
         role="toolbar"
         aria-label={label}

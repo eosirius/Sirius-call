@@ -24,7 +24,7 @@ interface ChannelStripProps {
 const MAX_FACES = 3;
 
 /** Rostinhos sobrepostos de quem está no canal, com "+N" quando passa de três. */
-function Faces({ participants }: { participants: Participant[] }) {
+export function Faces({ participants }: { participants: Participant[] }) {
   if (participants.length === 0) return null;
   const extra = participants.length - MAX_FACES;
   return (

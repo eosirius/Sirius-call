@@ -82,9 +82,9 @@ export default function ProfileTab() {
 
       <section aria-labelledby="orion-title" className="space-y-2">
         <h3 id="orion-title" className="text-xs font-semibold uppercase text-gray-400">
-          Bonecos de Órion
+          Bonecos
         </h3>
-        <p className="text-sm text-gray-300">Cada boneco representa uma estrela da constelação. Escolha o seu.</p>
+        <p className="text-sm text-gray-300">Cada boneco é uma estrela de Órion (ou a Estrela escura). Escolha o seu, no Feminino ou no Masculino.</p>
         <AvatarPicker selected={parsed?.kind === "preset" ? parsed.id : null} onSelect={chooseStar} disabled={loading} />
       </section>
 
@@ -94,7 +94,7 @@ export default function ProfileTab() {
         </h3>
         {isGuest ? (
           <p className="text-sm text-gray-300">
-            Convidados usam os bonecos de Órion. Crie uma conta para enviar uma foto sua.
+            Convidados usam os bonecos. Crie uma conta para enviar uma foto sua.
           </p>
         ) : (
           <>

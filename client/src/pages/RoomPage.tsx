@@ -2,6 +2,8 @@ import { useState } from "react";
 import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { DisconnectReason } from "livekit-client";
 import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
+import CallPanelHeader from "../components/call/CallPanelHeader";
+import ParticipantsList from "../components/call/ParticipantsList";
 import CallSounds from "../components/CallSounds";
 import ControlBar from "../components/ControlBar";
 import MicNoiseFilter from "../components/MicNoiseFilter";
@@ -120,13 +122,21 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
               chat.panel
             ) : (
               <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-3">
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {/* Sem chat aberto, a sala ocupa o meio. Com o chat do canal aberto, no computador o chat vira o meio
+                    e a sala vai para o painel da direita (nome, cronômetro, duas colunas e a lista de participantes). */}
+                <div
+                  className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+                    chat.panel ? "md:order-2 md:w-[24rem] md:flex-none md:overflow-hidden md:rounded-2xl md:bg-surface-800 md:panel lg:w-[27rem]" : ""
+                  }`}
+                >
+                  {chat.panel && <CallPanelHeader title={session.title.replace(/^#\s*/, "")} className="hidden md:block" />}
                   {error && (
                     <p role="alert" className="mb-2 rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-400">
                       {error}
                     </p>
                   )}
-                  <RoomLayout />
+                  <RoomLayout panel={chat.panel !== null} />
+                  {chat.panel && <ParticipantsList className="hidden max-h-[40%] md:flex" />}
                 </div>
                 {chat.panel}
               </div>

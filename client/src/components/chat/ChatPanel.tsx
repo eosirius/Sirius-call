@@ -154,15 +154,16 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     }
   }
 
+  // A conversa tem superfície própria e sólida (a cor vem do tema): o fundo da tela nunca vaza por trás do texto.
   const remaining = MAX_CHARS - draft.length;
   const frame =
     layout === "side"
-      ? "h-[45%] w-full shrink-0 md:h-auto md:w-80 lg:w-96"
+      ? "h-[45%] w-full shrink-0 md:order-1 md:h-auto md:min-w-0 md:flex-1"
       : "min-w-0 flex-1";
 
   return (
-    <section aria-label={`Chat de ${channelName}`} className={`flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800/60 panel ${frame}`}>
-      <header className="flex items-center gap-2 border-b border-surface-600/60 px-3 py-2">
+    <section aria-label={`Chat de ${channelName}`} className={`flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}>
+      <header className="flex items-center gap-2 border-b border-surface-600/60 bg-surface-700 px-3 py-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
           <p className="truncate text-xs text-gray-400">{groupName}</p>

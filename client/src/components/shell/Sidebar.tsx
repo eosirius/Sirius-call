@@ -1,0 +1,289 @@
+import { useState, type ReactNode } from "react";
+import { useChat, useUnread } from "../../hooks/useChat";
+import { useFriends } from "../../hooks/useFriends";
+import { createChannel, type AuthUser, type Channel, type Group, type Participant } from "../../lib/api";
+import { can } from "../../lib/roles";
+import Avatar from "../Avatar";
+import InlineCreateForm from "../groups/InlineCreateForm";
+import { BoltIcon, GearIcon, HashIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { StarMark } from "../Logo";
+import type { SettingsTabId } from "../settings/settingsTabs";
+import { Faces } from "./ChannelStrip";
+import ConstellationMenu from "./ConstellationMenu";
+
+interface SidebarProps {
+  user: AuthUser;
+  groups: Group[] | null;
+  viewed: Group | null;
+  /** Sala (LiveKit) da chamada em que estou, para destacar o canal. Ausente no lobby. */
+  currentRoom?: string;
+  quickRoom?: { name: string; participants: Participant[] };
+  busy: boolean;
+  onView: (groupId: string) => void;
+  onAddGroup: () => void;
+  onQuickRoom: () => void;
+  onInvite: (group: Group) => void;
+  onChanged: () => Promise<void>;
+  onJoinChannel: (channel: Channel) => void;
+  onOpenPalette: () => void;
+  onToggleMembers: () => void;
+  onToggleFriends: () => void;
+  onOpenSettings: (tab?: SettingsTabId) => void;
+  /** Só no lobby: mostra o botão de sair da conta. */
+  onLogout?: () => void;
+}
+
+const railButton =
+  "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-300 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-accent";
+
+function RailButton(props: { label: string; active?: boolean; badge?: number; onClick: () => void; children: ReactNode }) {
+  const { label, active = false, badge = 0, onClick, children } = props;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={badge > 0 ? `${label} (${badge} ${badge === 1 ? "nova" : "novas"})` : label}
+      aria-pressed={active}
+      title={label}
+      className={`${railButton} ${active ? "bg-surface-700 text-white" : ""}`}
+    >
+      {children}
+      {badge > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white"
+        >
+          {badge > 99 ? "99+" : badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-1 mt-4 flex items-center justify-between px-2">
+      <h2 className="text-xs font-semibold text-gray-400">{children}</h2>
+      {action}
+    </div>
+  );
+}
+
+const rowBase =
+  "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
+
+/** Um canal de texto da lista: abre ou fecha o chat dele, com o número de mensagens novas. */
+function TextChannelRow({ channel }: { channel: Channel }) {
+  const { openChannelId, openChat, closeChat } = useChat();
+  const unread = useUnread(channel.id);
+  const open = openChannelId === channel.id;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => (open ? closeChat() : openChat(channel.id))}
+        aria-pressed={open}
+        aria-label={unread > 0 ? `Chat de ${channel.name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${channel.name}`}
+        className={`${rowBase} ${open ? "bg-surface-700 font-semibold text-white" : unread > 0 ? "font-semibold text-white hover:bg-surface-700/70" : "text-gray-300 hover:bg-surface-700/70 hover:text-white"}`}
+      >
+        <HashIcon className="h-4 w-4 shrink-0 opacity-80" />
+        <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+        {unread > 0 && (
+          <span aria-hidden="true" className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+/**
+ * A barra lateral do computador (a partir de md): a constelação no alto, os atalhos numa coluna de ícones,
+ * as salas de voz e os canais de texto, e quem sou eu embaixo. No celular quem faz esse papel é a TopBar.
+ */
+export default function Sidebar(props: SidebarProps) {
+  const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
+  const { openChannelId, closeChat } = useChat();
+  const friends = useFriends();
+  const [creating, setCreating] = useState(false);
+  const canCreate = viewed !== null && can(viewed, "channels.create");
+  const inCall = currentRoom !== undefined;
+
+  return (
+    <aside aria-label="Navegação" className="relative z-20 m-3 mr-0 hidden w-[19.5rem] shrink-0 rounded-2xl bg-surface-800/90 panel md:flex">
+      {/* coluna de ícones */}
+      <nav aria-label="Atalhos" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-surface-600/50 py-3">
+        <span className="mb-2 flex h-10 w-10 items-center justify-center" title="Sirius-call">
+          <StarMark className="h-7 w-7" />
+          <span className="sr-only">Sirius-call</span>
+        </span>
+        <RailButton label="Início" active={openChannelId === null} onClick={closeChat}>
+          <HomeIcon className="h-5 w-5" />
+        </RailButton>
+        <RailButton label="Ver tripulação" onClick={props.onToggleMembers}>
+          <UsersIcon className="h-5 w-5" />
+        </RailButton>
+        {friends.enabled && (
+          <RailButton label="Amigos" badge={friends.overview?.attention ?? 0} onClick={props.onToggleFriends}>
+            <UserPlusIcon className="h-5 w-5" />
+          </RailButton>
+        )}
+        <RailButton label="Sala rápida" onClick={props.onQuickRoom}>
+          <BoltIcon className="h-5 w-5" />
+        </RailButton>
+        <RailButton label="Buscar e comandos (Ctrl K)" onClick={props.onOpenPalette}>
+          <SearchIcon className="h-5 w-5" />
+        </RailButton>
+        <span className="flex-1" />
+        <RailButton label="Configurações" onClick={() => props.onOpenSettings()}>
+          <GearIcon className="h-5 w-5" />
+        </RailButton>
+      </nav>
+
+      {/* coluna principal: constelação, salas, canais e eu */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="shrink-0 border-b border-surface-600/50 px-3 py-3">
+          <ConstellationMenu
+            groups={groups}
+            viewed={viewed}
+            user={user}
+            onView={props.onView}
+            onAddGroup={props.onAddGroup}
+            onQuickRoom={props.onQuickRoom}
+            onInvite={props.onInvite}
+            onChanged={props.onChanged}
+          />
+          <p className="mt-1.5 truncate px-1 text-xs text-gray-400">
+            {viewed ? (viewed.memberCount === 1 ? "1 tripulante" : `${viewed.memberCount} tripulantes`) : "Conecte-se. Converse. Explore."}
+          </p>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {!viewed && !quickRoom && (
+            <p className="mt-4 px-2 text-sm text-gray-400">Escolha ou crie uma constelação para ver os canais.</p>
+          )}
+
+          {(viewed || quickRoom) && (
+            <>
+              <SectionTitle
+                action={
+                  canCreate ? (
+                    <button
+                      type="button"
+                      onClick={() => setCreating((open) => !open)}
+                      aria-label="Criar canal de voz"
+                      aria-expanded={creating}
+                      title="Criar canal de voz"
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-gray-400 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <PlusIcon className="h-4 w-4" />
+                    </button>
+                  ) : undefined
+                }
+              >
+                Salas de Voz
+              </SectionTitle>
+
+              {creating && viewed && (
+                <div className="mb-2 rounded-xl bg-surface-700 p-2">
+                  <InlineCreateForm
+                    autoFocus
+                    label="Nome do novo canal"
+                    placeholder="Novo canal"
+                    buttonLabel="Criar"
+                    onCreate={async (name) => {
+                      await createChannel(viewed.id, name);
+                      await props.onChanged();
+                      setCreating(false);
+                    }}
+                  />
+                </div>
+              )}
+
+              <ul className="space-y-0.5">
+                {quickRoom && (
+                  <li>
+                    <span aria-current="true" className={`${rowBase} bg-surface-700 font-semibold text-white`}>
+                      <BoltIcon className="h-4 w-4 shrink-0 text-accent-hover" />
+                      <span className="min-w-0 flex-1 truncate">{quickRoom.name}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-gray-300">{quickRoom.participants.length}</span>
+                    </span>
+                  </li>
+                )}
+                {viewed?.channels.map((channel) => {
+                  const current = currentRoom !== undefined && channel.room === currentRoom;
+                  return (
+                    <li key={channel.id}>
+                      <button
+                        type="button"
+                        disabled={busy || current}
+                        onClick={() => props.onJoinChannel(channel)}
+                        aria-current={current ? "true" : undefined}
+                        aria-label={current ? `Você está em ${channel.name}` : `Entrar no canal ${channel.name}`}
+                        title={channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : undefined}
+                        className={`${rowBase} disabled:cursor-default ${
+                          current
+                            ? "bg-surface-700 font-semibold text-white"
+                            : "text-gray-300 hover:bg-surface-700/70 hover:text-white disabled:cursor-wait disabled:opacity-60"
+                        }`}
+                      >
+                        <SpeakerIcon className={`h-4 w-4 shrink-0 ${current ? "text-accent-hover" : "opacity-80"}`} />
+                        <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+                        <Faces participants={channel.participants} />
+                        {channel.participants.length > 0 && (
+                          <span className="shrink-0 text-xs tabular-nums text-gray-300">{channel.participants.length}</span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {viewed && viewed.channels.length > 0 && (
+                <>
+                  <SectionTitle>Canais de Texto</SectionTitle>
+                  <ul className="space-y-0.5">
+                    {viewed.channels.map((channel) => (
+                      <TextChannelRow key={channel.id} channel={channel} />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* quem sou eu */}
+        <div className="flex shrink-0 items-center gap-1 border-t border-surface-600/50 p-2">
+          <button
+            type="button"
+            onClick={() => props.onOpenSettings("profile")}
+            title="Editar perfil e avatar"
+            aria-label={`Editar perfil de ${user.displayName}`}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-xl p-1 text-left outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Avatar avatar={user.avatar} name={user.displayName} frame={user.frame} className="h-10 w-10 text-xs" />
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold leading-tight">{user.displayName}</span>
+              <span className="block truncate text-xs leading-tight text-gray-400">
+                {inCall ? "Em chamada" : user.kind === "guest" ? "Convidado" : "Online"}
+              </span>
+            </span>
+          </button>
+          {props.onLogout && (
+            <button
+              type="button"
+              onClick={props.onLogout}
+              aria-label={user.kind === "guest" ? "Sair ou criar conta" : "Sair da conta"}
+              title={user.kind === "guest" ? "Sair ou criar conta" : "Sair da conta"}
+              className={`${railButton} h-9 w-9 hover:text-red-400`}
+            >
+              <LeaveIcon className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

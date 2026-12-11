@@ -5,7 +5,7 @@ import type { ComponentType } from "react";
 // "personalidade" dela. Os desenhos são estáticos (nada se mexe), para não pesar durante as chamadas.
 
 /** Mesma lista do servidor (server/src/profile/avatars.ts). */
-export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph", "escura"] as const;
+export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph", "escura", "meissa", "hatysa", "tabit"] as const;
 export type OrionId = (typeof ORION_IDS)[number];
 
 export function isOrionId(value: string): value is OrionId {
@@ -17,8 +17,12 @@ interface ArtProps {
   u: string;
 }
 
+/** Em qual aba do seletor o boneco aparece. */
+export type AvatarGender = "feminino" | "masculino";
+
 export interface OrionInfo {
   id: OrionId;
+  gender: AvatarGender;
   name: string;
   /** Uma frase sobre o boneco, mostrada na escolha do avatar. */
   blurb: string;
@@ -30,24 +34,28 @@ export interface OrionInfo {
 // ---------------------------------------------------------------------------------------------
 // Peças compartilhadas: o fundo, a estrelinha e o rosto de anime.
 
-/** Fundo do boneco: um brilho no céu na cor da estrela, com poeira de estrelas. */
+/** Fundo do boneco: céu noturno escuro, um brilho suave na cor da estrela e um anel fino de luz, como nos retratos de anime. */
 function Sky({ id, inner, mid, outer }: { id: string; inner: string; mid: string; outer: string }) {
   return (
     <>
       <defs>
-        <radialGradient id={`sky-${id}`} cx="32%" cy="22%" r="95%">
-          <stop offset="0" stopColor={inner} />
-          <stop offset="0.5" stopColor={mid} />
-          <stop offset="1" stopColor={outer} />
+        <radialGradient id={`sky-${id}`} cx="30%" cy="20%" r="100%">
+          <stop offset="0" stopColor={mid} stopOpacity="0.85" />
+          <stop offset="0.55" stopColor={outer} />
+          <stop offset="1" stopColor="#03020A" />
         </radialGradient>
       </defs>
+      <rect width="64" height="64" fill="#03020A" />
       <rect width="64" height="64" fill={`url(#sky-${id})`} />
       <g fill="#fff">
-        <circle cx="9" cy="12" r="0.9" opacity="0.8" />
-        <circle cx="55" cy="9" r="0.7" opacity="0.7" />
-        <circle cx="57" cy="34" r="0.8" opacity="0.6" />
-        <circle cx="6" cy="38" r="0.7" opacity="0.6" />
+        <circle cx="9" cy="12" r="0.8" opacity="0.85" />
+        <circle cx="55" cy="9" r="0.7" opacity="0.75" />
+        <circle cx="57" cy="34" r="0.7" opacity="0.6" />
+        <circle cx="6" cy="38" r="0.6" opacity="0.6" />
+        <circle cx="14" cy="5" r="0.5" opacity="0.5" />
+        <circle cx="50" cy="22" r="0.5" opacity="0.5" />
       </g>
+      <circle cx="32" cy="32" r="30.200" fill="none" stroke={inner} strokeWidth="1.400" opacity="0.9" />
     </>
   );
 }
@@ -93,48 +101,62 @@ function Face({ id, skin, iris, ink, line = "#9A3412", blush = "#FB7185", blushO
   const eye = (x: number, side: -1 | 1) => (
     <g key={x}>
       {glow && <ellipse cx={x} cy="32" rx="5" ry="5.8" fill={glow} opacity="0.3" />}
-      <ellipse cx={x} cy="31.6" rx={male ? 3.6 : 3.9} ry={male ? 4.2 : 4.8} fill="#fff" />
-      <ellipse cx={x} cy={male ? 32.2 : 32.1} rx={male ? 3.1 : 3.3} ry={male ? 3.8 : 4.4} fill={`url(#${id}-iris)`} />
-      <ellipse cx={x} cy={male ? 32.6 : 32.5} rx={male ? 1.4 : 1.5} ry={male ? 2.1 : 2.4} fill={ink} />
+      <ellipse cx={x} cy="31.6" rx={male ? 3.5 : 3.9} ry={male ? 3.7 : 4.8} fill="#fff" />
+      <ellipse cx={x} cy={male ? 32.4 : 32.1} rx={male ? 3.0 : 3.3} ry={male ? 3.4 : 4.4} fill={`url(#${id}-iris)`} />
+      <ellipse cx={x} cy={male ? 32.7 : 32.5} rx={male ? 1.4 : 1.5} ry={male ? 1.9 : 2.4} fill={ink} />
       <ellipse cx={x - 1} cy="29.9" rx="1.3" ry="1.5" fill="#fff" />
       <circle cx={x + 1.3} cy="34.4" r="0.65" fill="#fff" opacity="0.85" />
+      <circle cx={x + 2} cy="33" r="0.35" fill="#fff" opacity="0.7" />
+      <path d={`M${x - 3.2} 33.6Q${x} 37.2 ${x + 3.2} 33.6`} fill="none" stroke={iris[1]} strokeWidth="0.6" strokeLinecap="round" opacity="0.5" />
       {/* cílio de cima, com a pontinha para fora */}
-      <path d={`M${x - 4.4} 30.6Q${x} 26 ${x + 4.4} 30.6`} fill="none" stroke={ink} strokeWidth={male ? 1.9 : 1.6} strokeLinecap="round" />
-      <path d={`M${x + side * 4.3} 30.3l${side * 1.5} -1`} stroke={ink} strokeWidth="1.1" strokeLinecap="round" />
+      <path d={`M${x - 4.4} 30.6Q${x} 26 ${x + 4.4} 30.6`} fill="none" stroke={ink} strokeWidth={male ? 2.3 : 1.9} strokeLinecap="round" />
+      <path d={`M${x + side * 4.3} 30.3l${side * 1.5} ${male ? 0.8 : -1}`} stroke={ink} strokeWidth="1.2" strokeLinecap="round" />
     </g>
   );
 
+  // Rosto masculino: maxilar angular e queixo reto; feminino: queixo fino.
+  const facePath = male
+    ? "M20.800 27C20.800 20.500 26 17 32 17s11.200 3.500 11.200 10c0 4.500-.8 8-2.800 10.800L37.500 43h-11l-2.900-5.200C21.600 35 20.800 31.500 20.800 27z"
+    : "M21 28C21 21 26 17 32 17s11 4 11 11c0 7-5 14-11 15.500C26 42 21 35 21 28z";
+
   const browPaths: Record<Brows, string> = {
     soft: "M22.5 26.4q3.4-1.8 7-.4M34.5 26q3.6-1.4 7 .4",
-    flat: "M22.5 26.6h7M34.5 26.6h7",
+    flat: male ? "M22.2 26.2l7.4 1M41.8 26.2l-7.4 1" : "M22.5 26.6h7M34.5 26.6h7",
     fierce: "M22.5 25l7 2.4M41.5 25l-7 2.4",
   };
 
   return (
     <>
       <defs>
-        <radialGradient id={`${id}-skin`} cx="40%" cy="32%" r="80%">
-          <stop offset="0" stopColor={skin[0]} />
-          <stop offset="1" stopColor={skin[1]} />
-        </radialGradient>
+        {/* íris em dois tons com a divisão dura (sombra da pálpebra em cima), como no cel anime */}
         <linearGradient id={`${id}-iris`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={iris[0]} />
+          <stop offset="0.5" stopColor={iris[0]} />
+          <stop offset="0.5" stopColor={iris[1]} />
           <stop offset="1" stopColor={iris[1]} />
         </linearGradient>
+        <clipPath id={`${id}-clip`}>
+          <path d={facePath} />
+        </clipPath>
       </defs>
       {/* pescoço */}
-      <path d={male ? "M26.500 41h11v7q-5.500 3-11 0z" : "M28 41h8v7q-4 2.600-8 0z"} fill={skin[1]} />
-      {/* rosto: queixo fino, como no anime (no masculino, o maxilar é mais largo) */}
-      <path
-        d={male ? "M20.800 27.500C20.800 20.500 26 17 32 17s11.200 3.500 11.200 10.500c0 7.500-4.200 14.500-11.200 16C25 42 20.800 35 20.800 27.500z" : "M21 28C21 21 26 17 32 17s11 4 11 11c0 7-5 14-11 15.500C26 42 21 35 21 28z"}
-        fill={`url(#${id}-skin)`}
-      />
-      {!male && <ellipse cx="23.500" cy="36.500" rx="2.500" ry="1.300" fill={blush} opacity={blushOpacity} />}
-      {!male && <ellipse cx="40.500" cy="36.500" rx="2.500" ry="1.300" fill={blush} opacity={blushOpacity} />}
+      <path d={male ? "M25.500 41h13v8q-6.500 3-13 0z" : "M28 41h8v7q-4 2.600-8 0z"} fill={skin[1]} stroke={ink} strokeWidth="0.5" strokeOpacity="0.5" />
+      {/* rosto: pele chapada com contorno fino e sombras de bordas duras (2D) */}
+      <path d={facePath} fill={skin[0]} />
+      <g clipPath={`url(#${id}-clip)`} fill={skin[1]}>
+        {/* sombra da franja na testa, com a borda recortada */}
+        <path d="M18 15h28v10.500l-3-1.500-3 2.500-3-2.500-3 2.500-3-2.500-3 2.500-3-2.500-3 2.500-3-1.500z" opacity="0.8" />
+        {/* sombra do lado direito do rosto e embaixo do queixo */}
+        <path d="M43.500 24c0 8-3 15-7 19.500l-2.500-.5c4-4 6-11 5.500-19z" opacity="0.7" />
+        <path d="M24 41.500q8 3.500 16 0v4H24z" opacity="0.75" />
+      </g>
+      <path d={facePath} fill="none" stroke={ink} strokeWidth="0.7" strokeOpacity="0.55" strokeLinejoin="round" />
+      {!male && <ellipse cx="23.500" cy="36.500" rx="2.500" ry="1.300" fill={blush} opacity={blushOpacity * 0.6} />}
+      {!male && <ellipse cx="40.500" cy="36.500" rx="2.500" ry="1.300" fill={blush} opacity={blushOpacity * 0.6} />}
       {eye(26, -1)}
       {eye(38, 1)}
-      <path d={browPaths[brows]} fill="none" stroke={ink} strokeWidth={male ? 1.6 : 0.9} strokeLinecap="round" opacity={male ? 0.85 : 0.6} />
-      <path d="M32 35.700q.7.900 1.400.500" fill="none" stroke={line} strokeWidth="0.800" strokeLinecap="round" opacity="0.7" />
+      <path d={browPaths[brows]} fill="none" stroke={ink} strokeWidth={male ? 1.8 : 1.1} strokeLinecap="round" opacity={male ? 0.95 : 0.75} />
+      <path d="M32 35.200q.8 1.300 1.700.6" fill="none" stroke={line} strokeWidth={male ? 1 : 0.8} strokeLinecap="round" opacity="0.7" />
       {mouth === "calm" && <path d="M29.800 39.200q2.200 1.100 4.400 0" fill="none" stroke={line} strokeWidth="1.100" strokeLinecap="round" />}
       {mouth === "smile" && <path d="M29.400 38.800q2.600 2.600 5.200 0" fill="none" stroke={line} strokeWidth="1.200" strokeLinecap="round" />}
       {mouth === "open" && (
@@ -165,9 +187,37 @@ function SideLocks({ fill }: { fill: string }) {
 
 /** Corpo (ombros) padrão: o que muda é a cor e os detalhes de cada roupa. */
 const SHOULDERS = "M5 64C5 54 15 49 27 48l5 5 5-5c12 1 22 6 22 16z";
+/** Ombros masculinos: mais largos. */
+const SHOULDERS_M = "M2 64C2 54 14 49 26 48l6 5 6-5c12 1 26 6 26 16z";
+
+/** Mechas finas de cabelo (claras e escuras) e uma vinheta escura embaixo, por cima do desenho: o ar de retrato de anime. */
+function styled(Art: ComponentType<ArtProps>, strands: boolean): ComponentType<ArtProps> {
+  return function Styled({ u }: ArtProps) {
+    const id = `sty-${u}`;
+    return (
+      <>
+        <Art u={u} />
+        {strands && (
+          <g fill="none" strokeLinecap="round">
+            <path d="M32 9q-7 3-10 14M32 9q-2 6-4 15M32 9q3 6 3 15M32 9q7 3 10 14M28 10q-6 6-6 15M36 10q6 6 6 15" stroke="#000" strokeWidth="0.55" opacity="0.32" />
+            <path d="M30 10q-6 4-8 12M34 10q5 4 7 12M29.500 11q-2 5-2.500 11M35 11q3 5 3 10" stroke="#fff" strokeWidth="0.45" opacity="0.2" />
+            <path d="M19.500 24q-.8 8 1.500 14M44.500 24q.8 8-1.500 14" stroke="#fff" strokeWidth="0.45" opacity="0.2" />
+          </g>
+        )}
+        <defs>
+          <linearGradient id={`${id}-vig`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0.55" stopColor="#000" stopOpacity="0" />
+            <stop offset="1" stopColor="#000" stopOpacity="0.55" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" fill={`url(#${id}-vig)`} />
+      </>
+    );
+  };
+}
 
 // ---------------------------------------------------------------------------------------------
-// Betelgeuse: supergigante vermelha, o ombro flamejante. Pavio curto e coração quente.
+// Betelgeuse: supergigante vermelha, o ombro flamejante. Rapaz de pavio curto e coração quente.
 function Betelgeuse({ u }: ArtProps) {
   const id = `bet-${u}`;
   return (
@@ -183,11 +233,11 @@ function Betelgeuse({ u }: ArtProps) {
       {/* cabelo em chamas, atrás */}
       <path d="M17 31L11 15l9 5 1-14 8 11 3-15 4 15 8-11 1 14 9-5-6 16z" fill={`url(#${id}-hair)`} />
       {/* jaqueta */}
-      <path d={SHOULDERS} fill="#B91C1C" />
-      <path d="M27 48l5 9 5-9-5 3z" fill="#FED7AA" />
-      <path d="M12 56l8-5M52 56l-8-5" stroke="#FCA5A5" strokeWidth="1.400" strokeLinecap="round" opacity="0.8" />
-      <circle cx="32" cy="60" r="1.100" fill="#FDE047" />
-      <Face id={id} skin={["#FFEBD8", "#F7B98F"]} iris={["#7C2D12", "#FBBF24"]} ink="#4A1D0C" line="#9A3412" mouth="smirk" brows="fierce" blush="#F87171" />
+      <path d={SHOULDERS_M} fill="#B91C1C" />
+      <path d="M26 48l6 10 6-10-6 3z" fill="#FED7AA" />
+      <path d="M10 57l9-6M54 57l-9-6" stroke="#FCA5A5" strokeWidth="1.400" strokeLinecap="round" opacity="0.8" />
+      <circle cx="32" cy="61" r="1.100" fill="#FDE047" />
+      <Face id={id} male skin={["#FFEBD8", "#F7B98F"]} iris={["#7C2D12", "#FBBF24"]} ink="#4A1D0C" line="#9A3412" mouth="smirk" brows="fierce" blushOpacity={0} />
       {/* franja espetada */}
       <path d="M20.500 29C18.500 17 26 12.500 32 12.500S45.500 17 43.500 29l-3-6-2.500 4.500-3-6-3 5.500-3-5.500-3 6-2.500-4.500z" fill={`url(#${id}-hair)`} />
       <path d="M24 17q8-5 16 0" fill="none" stroke="#FEF08A" strokeWidth="1.300" strokeLinecap="round" opacity="0.6" />
@@ -395,99 +445,166 @@ function Saiph({ u }: ArtProps) {
   );
 }
 
-// Estrela escura: metade homem, metade mulher. Os dois de cabelo e roupa pretos, com um buraco negro por trás
-// (disco de luz e anel de lente gravitacional). A mulher (lado direito) é desenhada inteira; o homem (lado esquerdo)
-// vem por cima, recortado no meio, com os dois lados se encontrando na linha do nariz.
+// Estrela escura: o rapaz de cabelo preto bagunçado e olhos azuis, de jaqueta preta de gola alta, dentro de um aro
+// violeta de luz, com céu estrelado e um buraco negro (disco de luz e sombra) ao fundo. É o retrato do GabrielT da
+// imagem de referência do tema Escuro.
 function Escura({ u }: ArtProps) {
   const id = `esc-${u}`;
-  const disk = "rotate(-16 32 28)";
-  const skin: [string, string] = ["#F8ECF4", "#D7C2D8"];
-  const iris: [string, string] = ["#1E1B4B", "#A78BFA"];
   return (
     <>
       <defs>
         <radialGradient id={`${id}-sky`} cx="50%" cy="44%" r="75%">
-          <stop offset="0" stopColor="#000000" />
-          <stop offset="0.55" stopColor="#07031A" />
-          <stop offset="1" stopColor="#1B0B3F" />
+          <stop offset="0" stopColor="#0B0A2A" />
+          <stop offset="0.6" stopColor="#060418" />
+          <stop offset="1" stopColor="#000000" />
         </radialGradient>
-        <linearGradient id={`${id}-disk`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#7C3AED" stopOpacity="0.1" />
-          <stop offset="0.25" stopColor="#F97316" />
-          <stop offset="0.5" stopColor="#FFF7ED" />
-          <stop offset="0.75" stopColor="#F97316" />
-          <stop offset="1" stopColor="#7C3AED" stopOpacity="0.1" />
-        </linearGradient>
         <linearGradient id={`${id}-hair`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#1B1733" />
+          <stop offset="0" stopColor="#262345" />
           <stop offset="0.45" stopColor="#07060F" />
           <stop offset="1" stopColor="#000000" />
         </linearGradient>
-        <clipPath id={`${id}-left`}>
-          <rect x="0" y="0" width="32" height="64" />
-        </clipPath>
-        <clipPath id={`${id}-right`}>
-          <rect x="31.700" y="0" width="32.300" height="64" />
-        </clipPath>
+        <radialGradient id={`${id}-orb`} cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="0.45" stopColor="#C4B5FD" />
+          <stop offset="1" stopColor="#7C3AED" stopOpacity="0" />
+        </radialGradient>
       </defs>
       <rect width="64" height="64" fill={`url(#${id}-sky)`} />
-      {/* poeira de estrelas sendo puxada para o centro */}
+      {/* estrelas e a sombra do buraco negro, à esquerda */}
       <g fill="#fff">
-        <circle cx="8" cy="10" r="0.8" opacity="0.8" />
-        <circle cx="56" cy="8" r="0.7" opacity="0.7" />
-        <circle cx="58" cy="38" r="0.8" opacity="0.6" />
-        <circle cx="5" cy="40" r="0.7" opacity="0.6" />
-        <circle cx="14" cy="52" r="0.6" opacity="0.5" />
+        <circle cx="9" cy="10" r="0.7" opacity="0.8" />
+        <circle cx="55" cy="12" r="0.8" opacity="0.7" />
+        <circle cx="57" cy="40" r="0.6" opacity="0.6" />
+        <circle cx="13" cy="24" r="0.6" opacity="0.5" />
       </g>
-      {/* disco de acreção, atrás das duas metades */}
-      <g transform={disk} fill="none">
-        <ellipse cx="32" cy="28" rx="30" ry="9.500" stroke="#7C3AED" strokeWidth="7" opacity="0.28" />
-        <ellipse cx="32" cy="28" rx="30" ry="9.500" stroke="#F97316" strokeWidth="3.600" opacity="0.6" />
-        <ellipse cx="32" cy="28" rx="30" ry="9.500" stroke={`url(#${id}-disk)`} strokeWidth="2.200" />
-      </g>
+      <circle cx="9" cy="40" r="8" fill="#000" />
+      <ellipse cx="9" cy="40" rx="13" ry="3" fill="none" stroke="#F97316" strokeWidth="1" opacity="0.55" transform="rotate(-18 9 40)" />
+      {/* aro violeta de luz */}
+      <circle cx="32" cy="32" r="29" fill="none" stroke="#7C3AED" strokeWidth="4" opacity="0.25" />
+      <circle cx="32" cy="32" r="29" fill="none" stroke="#A78BFA" strokeWidth="1.600" opacity="0.95" />
+      {/* cabelo: atrás, com um fio solto no alto */}
+      <path d="M17.500 22C15 31 16.500 38 21 42l3-9-1-9z" fill={`url(#${id}-hair)`} />
+      <path d="M17 20C17 9 24 6 32 6s15 3 15 14z" fill={`url(#${id}-hair)`} />
+      <path d="M31 7.500q1.500-4 4-2.500" fill="none" stroke="#07060F" strokeWidth="1.300" strokeLinecap="round" />
+      {/* jaqueta preta de gola alta, com friso violeta */}
+      <path d={SHOULDERS_M} fill="#08080F" />
+      <path d="M2 64C2 54 14 49 26 48" fill="none" stroke="#7C5CF0" strokeWidth="0.900" opacity="0.8" />
+      <path d="M62 64C62 54 50 49 38 48" fill="none" stroke="#7C5CF0" strokeWidth="0.900" opacity="0.8" />
+      <path d="M23 46.500l3 9 6-2 6 2 3-9-9 5z" fill="#14121F" stroke="#4C1D95" strokeWidth="0.800" strokeLinejoin="round" />
+      <path d="M32 53v11" stroke="#4C1D95" strokeWidth="0.900" />
+      <Face id={id} male skin={["#F6E3D6", "#D9B49C"]} iris={["#0B1A6B", "#60A5FA"]} ink="#05030F" line="#7A4A3A" mouth="calm" brows="flat" blushOpacity={0} glow="#93C5FD" />
+      {/* franja bagunçada e mechas sobre a testa */}
+      <path d="M20.800 29C18.500 16.500 25 11 32 11s13.500 5.500 11.200 18l-2.200-6-2.800 3.800-2.700-6.800-3 5.800-3-5.800-2.700 5-2.200-4.500z" fill={`url(#${id}-hair)`} />
+      <path d="M20.800 28l.6 8.500 2-7zM43.200 28l-.6 8.500-2-7z" fill="#07060F" />
+      <path d="M23 16.500q9-5.500 18 0" fill="none" stroke="#A78BFA" strokeWidth="1.200" strokeLinecap="round" opacity="0.6" />
+      <path d="M26 14q-1.500 4-1 8M38 14q1.500 4 1 8" fill="none" stroke="#A78BFA" strokeWidth="0.700" strokeLinecap="round" opacity="0.5" />
+      {/* a pequena espiral de luz no ombro */}
+      <circle cx="50" cy="50" r="5" fill={`url(#${id}-orb)`} />
+      <circle cx="50" cy="50" r="2.600" fill="none" stroke="#EDE9FE" strokeWidth="0.800" opacity="0.9" />
+      <Spark x={50} y={50} s={0.6} fill="#FFFFFF" />
+    </>
+  );
+}
 
-      {/* ---- lado direito: ela (cabelo longo, olhos grandes) ---- */}
-      <g clipPath={`url(#${id}-right)`}>
-        <path d="M16 26C10 40 11 54 17 63l9-8-2-26zM48 26C54 40 53 54 47 63l-9-8 2-26z" fill={`url(#${id}-hair)`} />
-        <path d="M17 18C17 9 24 6 32 6s15 3 15 12z" fill={`url(#${id}-hair)`} />
-        <path d="M48 26C54 40 53 54 47 63" fill="none" stroke="#8B5CF6" strokeWidth="0.800" strokeLinecap="round" opacity="0.7" />
-        <path d={SHOULDERS} fill="#0A0A12" />
-        <path d="M59 64c0-10-10-15-22-16" fill="none" stroke="#6D28D9" strokeWidth="0.900" opacity="0.8" />
-        <path d="M24 47l3 9 5-3 5 3 3-9-8 5z" fill="#14121F" stroke="#4C1D95" strokeWidth="0.800" strokeLinejoin="round" />
-        <Face id={`${id}-f`} skin={skin} iris={iris} ink="#05030F" line="#7C3A6B" mouth="calm" brows="flat" blush="#C084FC" blushOpacity={0.25} glow="#C4B5FD" />
-        <path d="M20.500 29C18.500 16 25 11.500 32 11.500S45.500 16 43.500 29c-1.500-3-4-5.500-7.500-6.500-2 2.500-5.500 3.500-9 2.500-2.500 1-5 2.500-6.500 4z" fill={`url(#${id}-hair)`} />
-        <path d="M20.500 28C20 34 20.800 39.500 23.200 43.500 22.600 38 22.800 33.500 24 29.500zM43.500 28C44 34 43.200 39.500 40.800 43.500 41.400 38 41.200 33.500 40 29.500z" fill="#07060F" />
-        <path d="M24 16q8-5 16 0" fill="none" stroke="#A78BFA" strokeWidth="1.200" strokeLinecap="round" opacity="0.6" />
-      </g>
+// Meissa: a cabeça de Órion. Rapaz de cabelo azul-petróleo bagunçado e olhos verdes, de jaqueta escura com gola ciano.
+function Meissa({ u }: ArtProps) {
+  const id = `mei-${u}`;
+  return (
+    <>
+      <Sky id={id} inner="#2DD4BF" mid="#0F766E" outer="#042F2E" />
+      <defs>
+        <linearGradient id={`${id}-hair`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#134E4A" />
+          <stop offset="0.5" stopColor="#042F2E" />
+          <stop offset="1" stopColor="#01110F" />
+        </linearGradient>
+      </defs>
+      <path d="M17.500 22C15 31 16.500 38 21 42l3-9-1-9z" fill={`url(#${id}-hair)`} />
+      <path d="M17 20C17 9 24 6 32 6s15 3 15 14z" fill={`url(#${id}-hair)`} />
+      <path d={SHOULDERS_M} fill="#0B1F20" />
+      <path d="M2 64C2 54 14 49 26 48" fill="none" stroke="#2DD4BF" strokeWidth="0.9" opacity="0.8" />
+      <path d="M62 64C62 54 50 49 38 48" fill="none" stroke="#2DD4BF" strokeWidth="0.9" opacity="0.8" />
+      <path d="M23 47l4 8 5-2 5 2 4-8-9 6z" fill="#0B3B38" stroke="#0F766E" strokeWidth="0.800" strokeLinejoin="round" />
+      <path d="M32 53v11" stroke="#0F766E" strokeWidth="0.900" />
+      <Face id={id} male skin={["#FFEFE2", "#E8BFA3"]} iris={["#064E3B", "#6EE7B7"]} ink="#05030F" line="#8A4B3A" mouth="calm" brows="flat" blushOpacity={0} />
+      {/* franja bagunçada */}
+      <path d="M20.800 29C18.500 16.500 25 11 32 11s13.500 5.500 11.200 18l-2.200-6-2.800 3.800-2.700-6.800-3 5.800-3-5.800-2.700 5-2.200-4.500z" fill={`url(#${id}-hair)`} />
+      <path d="M20.800 28l.6 8.500 2-7zM43.200 28l-.6 8.500-2-7z" fill="#042F2E" />
+      <path d="M23 16.500q9-5.500 18 0" fill="none" stroke="#5EEAD4" strokeWidth="1.200" strokeLinecap="round" opacity="0.6" />
+      <path d="M26 14q-1.500 4-1 8M38 14q1.500 4 1 8" fill="none" stroke="#5EEAD4" strokeWidth="0.700" strokeLinecap="round" opacity="0.5" />
+    </>
+  );
+}
 
-      {/* ---- lado esquerdo: ele (cabelo curto bagunçado, maxilar marcado, ombros largos) ---- */}
-      <g clipPath={`url(#${id}-left)`}>
-        <path d="M17.500 22C15 31 16.500 38 21 42l3-9-1-9z" fill={`url(#${id}-hair)`} />
-        <path d="M17 20C17 9 24 6 32 6s15 3 15 14z" fill={`url(#${id}-hair)`} />
-        <path d="M2 64C2 54 14 49 26 48l6 5 6-5c12 1 26 6 26 16z" fill="#0A0A12" />
-        <path d="M2 64C2 54 14 49 26 48" fill="none" stroke="#6D28D9" strokeWidth="0.900" opacity="0.8" />
-        <path d="M23 47l4 8 5-2 5 2 4-8-9 6z" fill="#14121F" stroke="#4C1D95" strokeWidth="0.800" strokeLinejoin="round" />
-        <path d="M32 53v11" stroke="#312E81" strokeWidth="0.900" />
-        <Face id={`${id}-m`} male skin={skin} iris={iris} ink="#05030F" line="#7C3A6B" mouth="calm" brows="flat" blushOpacity={0} glow="#C4B5FD" />
-        <path d="M20.800 29C18.500 16.500 25 11 32 11s13.500 5.500 11.200 18l-2.200-6-2.800 3.800-2.700-6.800-3 5.800-3-5.800-2.700 5-2.200-4.500z" fill={`url(#${id}-hair)`} />
-        <path d="M20.800 28l.6 8.500 2-7zM43.200 28l-.6 8.500-2-7z" fill="#07060F" />
-        <path d="M23 16.500q9-5.500 18 0" fill="none" stroke="#A78BFA" strokeWidth="1.200" strokeLinecap="round" opacity="0.6" />
-      </g>
-      {/* gola e brilho da estrela no meio */}
-      <Spark x={32} y={59} s={0.9} fill="#EDE9FE" />
+// Hatysa: a espada de Órion. Rapaz de cabelo prateado e olhos vermelhos, sério, de sobretudo cinza e camisa branca.
+function Hatysa({ u }: ArtProps) {
+  const id = `hat-${u}`;
+  return (
+    <>
+      <Sky id={id} inner="#E2E8F0" mid="#64748B" outer="#0F172A" />
+      <defs>
+        <linearGradient id={`${id}-hair`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#B6C2D4" />
+        </linearGradient>
+      </defs>
+      <path d="M17.500 21C15 30 17 38 21 41l3-9-1-9z" fill={`url(#${id}-hair)`} />
+      <path d="M17 20C17 9 24 6 32 6s15 3 15 14z" fill={`url(#${id}-hair)`} />
+      <path d={SHOULDERS_M} fill="#334155" />
+      <path d="M24 47l4 17h8l4-17-8 5z" fill="#F8FAFC" />
+      <path d="M2 64C2 54 14 49 26 48l-2 16zM62 64c0-10-12-15-24-16l2 16z" fill="#1E293B" />
+      <path d="M32 52l-2 4 2 2 2-2z" fill="#DC2626" />
+      <Face id={id} male skin={["#FFF3EA", "#EBC9B5"]} iris={["#7F1D1D", "#FB7185"]} ink="#1E293B" line="#8A4B3A" mouth="calm" brows="fierce" blushOpacity={0} />
+      {/* franja repartida para o lado */}
+      <path d="M20.800 29C18.500 16 26 11 33 11c8 0 12 6 10.200 18-1-4-3-6.500-6-7.500-3 3-8 3.500-12 1.500-1.800 1-3 3-4.200 6z" fill={`url(#${id}-hair)`} />
+      <path d="M20.800 28l.6 8.500 2-7zM43.200 28l-.6 8.500-2-7z" fill="#CBD5E1" />
+      <path d="M23 16.500q9-5.500 18 0" fill="none" stroke="#fff" strokeWidth="1.200" strokeLinecap="round" opacity="0.8" />
+    </>
+  );
+}
+
+// Tabit: o arco de Órion. Rapaz de cabelo dourado e sorriso aberto, de colete e bandana de aventura.
+function Tabit({ u }: ArtProps) {
+  const id = `tab-${u}`;
+  return (
+    <>
+      <Sky id={id} inner="#FDE68A" mid="#D97706" outer="#451A03" />
+      <defs>
+        <linearGradient id={`${id}-hair`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FCD34D" />
+          <stop offset="1" stopColor="#B45309" />
+        </linearGradient>
+      </defs>
+      <path d="M17.500 21C15 30 17 38 21 41l3-9-1-9z" fill={`url(#${id}-hair)`} />
+      <path d="M16.500 21C16.500 9 24 5.500 32 5.500s15.500 3.500 15.500 15.500z" fill={`url(#${id}-hair)`} />
+      <path d={SHOULDERS_M} fill="#92400E" />
+      <path d="M26 48l6 9 6-9-6 3z" fill="#FEF3C7" />
+      <path d="M10 54l10 10M54 54L44 64" stroke="#FCD34D" strokeWidth="1.600" strokeLinecap="round" />
+      <circle cx="32" cy="60" r="1.200" fill="#FDE68A" />
+      <Face id={id} male skin={["#FFEBD0", "#EDB88B"]} iris={["#78350F", "#FCD34D"]} ink="#3B1D08" line="#9A3412" mouth="open" brows="soft" blushOpacity={0} />
+      {/* franja arrepiada */}
+      <path d="M20.800 29C18.500 16 25 11 32 11s13.500 5 11.200 18l-3-5-2.500 4-3-6-2.500 5-3-5.500-3 6-2.500-4z" fill={`url(#${id}-hair)`} />
+      <path d="M20.800 28l.6 8.500 2-7zM43.200 28l-.6 8.500-2-7z" fill="#B45309" />
+      {/* bandana */}
+      <path d="M19.500 20.500Q32 13 44.500 20.500l-.8 3.500Q32 17.500 20.300 24z" fill="#DC2626" />
+      <path d="M44 22l5 3-5 1.500zM20 22l-5 3 5 1.500z" fill="#B91C1C" />
+      <path d="M24 16q8-4 16 0" fill="none" stroke="#FEF3C7" strokeWidth="1.100" strokeLinecap="round" opacity="0.7" />
     </>
   );
 }
 
 export const ORION: readonly OrionInfo[] = [
-  { id: "betelgeuse", name: "Betelgeuse", blurb: "Supergigante vermelha, o ombro flamejante de Órion.", color: "#F97316", Art: Betelgeuse },
-  { id: "rigel", name: "Rigel", blurb: "Supergigante azul-gelo, a mais brilhante de Órion.", color: "#38BDF8", Art: Rigel },
-  { id: "bellatrix", name: "Bellatrix", blurb: "A guerreira, o outro ombro de Órion.", color: "#818CF8", Art: Bellatrix },
-  { id: "alnilam", name: "Alnilam", blurb: "O fio de pérolas, no centro do Cinturão.", color: "#22D3EE", Art: Alnilam },
-  { id: "alnitak", name: "Alnitak", blurb: "A mística do Cinturão, com suas estrelas companheiras.", color: "#A78BFA", Art: Alnitak },
-  { id: "mintaka", name: "Mintaka", blurb: "A exploradora, na ponta do Cinturão.", color: "#2DD4BF", Art: Mintaka },
-  { id: "saiph", name: "Saiph", blurb: "A travessa de brilho ultravioleta, no pé de Órion.", color: "#E879F9", Art: Saiph },
-  { id: "escura", name: "Estrela escura", blurb: "Metade homem, metade mulher: cabelo e roupa pretos, com um buraco negro às costas.", color: "#8B5CF6", Art: Escura },
+  { id: "betelgeuse", gender: "masculino", name: "Betelgeuse", blurb: "O rapaz flamejante, ombro de Órion.", color: "#F97316", Art: styled(Betelgeuse, false) },
+  { id: "rigel", gender: "feminino", name: "Rigel", blurb: "Supergigante azul-gelo, a mais brilhante de Órion.", color: "#38BDF8", Art: styled(Rigel, true) },
+  { id: "bellatrix", gender: "feminino", name: "Bellatrix", blurb: "A guerreira, o outro ombro de Órion.", color: "#818CF8", Art: styled(Bellatrix, false) },
+  { id: "alnilam", gender: "feminino", name: "Alnilam", blurb: "O fio de pérolas, no centro do Cinturão.", color: "#22D3EE", Art: styled(Alnilam, true) },
+  { id: "alnitak", gender: "feminino", name: "Alnitak", blurb: "A mística do Cinturão, com suas estrelas companheiras.", color: "#A78BFA", Art: styled(Alnitak, false) },
+  { id: "mintaka", gender: "feminino", name: "Mintaka", blurb: "A exploradora, na ponta do Cinturão.", color: "#2DD4BF", Art: styled(Mintaka, false) },
+  { id: "saiph", gender: "feminino", name: "Saiph", blurb: "A travessa de brilho ultravioleta, no pé de Órion.", color: "#E879F9", Art: styled(Saiph, true) },
+  { id: "meissa", gender: "masculino", name: "Meissa", blurb: "A cabeça de Órion: cabelo azul-petróleo bagunçado e gola ciano.", color: "#14B8A6", Art: styled(Meissa, true) },
+  { id: "hatysa", gender: "masculino", name: "Hatysa", blurb: "A espada de Órion: cabelo prateado, olhar vermelho e calma.", color: "#94A3B8", Art: styled(Hatysa, true) },
+  { id: "tabit", gender: "masculino", name: "Tabit", blurb: "O arco de Órion: cabelo dourado, sorriso aberto e espírito de aventura.", color: "#F59E0B", Art: styled(Tabit, true) },
+  { id: "escura", gender: "masculino", name: "Estrela escura", blurb: "Rapaz de cabelo e jaqueta pretos, aro violeta e um buraco negro às costas.", color: "#8B5CF6", Art: styled(Escura, true) },
 ];
 
 export function orionInfo(id: OrionId): OrionInfo {

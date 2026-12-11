@@ -12,12 +12,12 @@ interface LobbyDockProps {
   onLogout: () => void;
 }
 
-/** O dock fora da chamada: perfil, atalhos e Sair. */
+/** O dock fora da chamada: perfil, atalhos e Sair. Só no celular: no computador, a barra lateral faz esse papel. */
 export default function LobbyDock({ user, actions, onOpenSettings, onLogout }: LobbyDockProps) {
   const isGuest = user.kind === "guest";
   const friends = useFriends();
   return (
-    <DockShell label="Controles">
+    <DockShell label="Controles" className="md:hidden">
       <DockIdentity user={user} onClick={() => onOpenSettings("profile")} />
       <DockDivider />
       <DockButton label="Buscar e comandos" shortcut="Ctrl K" tone="ghost" onClick={actions.openPalette}>
