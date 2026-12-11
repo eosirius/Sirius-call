@@ -191,6 +191,8 @@ export interface ServerConfig {
   /** Como os e-mails saem: "log" = nenhum provedor configurado (o código só aparece no log do servidor). */
   emailDelivery?: "resend" | "smtp" | "log";
   smsDelivery?: "twilio" | "log";
+  /** Link (https) do instalador do app de computador, quando o servidor tem um configurado. */
+  desktopDownloadUrl?: string | null;
 }
 
 // ---- Chamada base -------------------------------------------------------------------------------

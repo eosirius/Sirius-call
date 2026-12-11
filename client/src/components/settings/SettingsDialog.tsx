@@ -3,6 +3,7 @@ import { useAuth } from "../../hooks/useAuth";
 import Avatar from "../Avatar";
 import { HeadphonesIcon } from "../icons";
 import AccountTab from "./AccountTab";
+import AppTab from "./AppTab";
 import AppearanceTab from "./AppearanceTab";
 import AudioVideoTab from "./AudioVideoTab";
 import CollectionTab from "./CollectionTab";
@@ -144,6 +145,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
                 <AppearanceTab />
               ) : current.id === "collection" ? (
                 <CollectionTab />
+              ) : current.id === "app" ? (
+                <AppTab />
               ) : current.id === "audio-video" ? (
                 <AudioVideoTab />
               ) : (

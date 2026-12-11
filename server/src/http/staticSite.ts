@@ -11,8 +11,8 @@ import { brotliCompress, constants, gzip } from "node:zlib";
  * - Cada arquivo é lido uma vez e fica na memória (o site inteiro tem poucos MB).
  * - JavaScript, CSS, HTML, SVG e wasm são comprimidos uma única vez (Brotli ou gzip, conforme o navegador aceita)
  *   e a versão pronta é reaproveitada: o custo de CPU por pedido é praticamente zero.
- * - `/assets/*` tem o hash no nome, então fica em cache por 1 ano; `index.html` sempre é revalidado
- *   (é ele que aponta para os arquivos novos depois de um deploy); o resto fica 1 hora.
+ * - `/assets/*` tem o hash no nome, então fica em cache por 1 ano; `index.html` e `sw.js` sempre são revalidados
+ *   (o primeiro aponta para os arquivos novos depois de um deploy; o segundo é como o app instalado descobre a versão nova); o resto fica 1 hora.
  * - Arquivo de `/assets` que não existe devolve 404 de verdade (e não o index.html): depois de um deploy, uma aba antiga
  *   que pede um pedaço velho recebe erro claro em vez de uma página HTML no lugar do JavaScript.
  */
@@ -53,6 +53,8 @@ interface Entry {
   raw: Buffer;
   etag: string;
   immutable: boolean;
+  /** Sempre revalidado: o index.html e o service worker (sw.js), que é quem o navegador consulta para saber se há versão nova. */
+  revalidate: boolean;
   compressible: boolean;
   /** Versões comprimidas, calculadas uma vez. */
   encoded: Partial<Record<"br" | "gzip", Promise<Buffer>>>;
@@ -123,6 +125,7 @@ export function createStaticSite(root: string): StaticSite {
         raw,
         etag: createHash("sha1").update(raw).digest("base64url").slice(0, 27),
         immutable: relative.startsWith("assets/"),
+        revalidate: relative === "sw.js" || ext === ".html",
         compressible: COMPRESSIBLE.has(ext) && raw.length >= MIN_COMPRESS_BYTES,
         encoded: {},
       };
@@ -153,7 +156,7 @@ export function createStaticSite(root: string): StaticSite {
     res.setHeader("Content-Type", entry.type);
     res.setHeader("ETag", etag);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", entry.immutable ? "public, max-age=31536000, immutable" : entry.type.startsWith("text/html") ? "no-cache" : "public, max-age=3600");
+    res.setHeader("Cache-Control", entry.immutable ? "public, max-age=31536000, immutable" : entry.revalidate ? "no-cache" : "public, max-age=3600");
     if (entry.compressible) res.setHeader("Vary", "Accept-Encoding");
     if (encoding !== "identity") res.setHeader("Content-Encoding", encoding);
 

@@ -224,12 +224,19 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 - **Topo mais baixo**: duas linhas (constelações e atalhos de membros/busca; menu da constelação e canais), cerca de metade da altura de antes. Na grade da chamada, 1 ou 2 pessoas ocupam uma coluna e 3 ou mais usam duas colunas.
 - **Transmitir a tela no celular**: o botão de compartilhar tela sempre aparece. **Hoje nenhum navegador de celular grande (Chrome e Firefox no Android, Safari e Chrome no iPhone/iPad) permite capturar a tela**, então nesses aparelhos o botão fica apagado e, ao tocar, o app explica o motivo ("O navegador do Android não permite compartilhar a tela. Para transmitir, use o Sirius-call no computador."), sem erro e sem travar. Se algum navegador de celular passar a suportar, a transmissão funciona com as mesmas configurações de qualidade do computador. **Assistir** a transmissão de alguém funciona normalmente no celular. Em páginas sem https o aviso pede conexão segura.
 
+## Instalar e baixar o app (Etapa 11)
+
+- **Android (instalar como app)**: o site é um app instalável (PWA, com `manifest.webmanifest`, ícones e um service worker mínimo que **não guarda nada em cache**, então os deploys chegam sempre inteiros). Na tela de entrada e em **Configurações → Aplicativo** aparece o botão **Instalar no celular** (no Chrome do Android). Em outros navegadores o app mostra o passo a passo: menu ⋮ → "Instalar app" ou "Adicionar à tela inicial". O app instalado abre em tela cheia, com ícone próprio, e se atualiza sozinho. Sem internet ele mostra um aviso "Sem conexão".
+- **Windows (baixar o app de computador)**: com `DESKTOP_DOWNLOAD_URL` configurada no servidor, o site mostra o botão **Baixar para Windows** para quem acessa pelo computador (tela de entrada e Configurações → Aplicativo). O instalador é gerado no seu computador e hospedado fora do Render, por exemplo numa Release do GitHub: veja "Botão de baixar o app no site" no `DEPLOY.md`. Sem a variável o botão não aparece. Dentro do app de computador nada disso é oferecido.
+- **iPhone**: instalar como app ainda não está disponível; o site mostra um aviso.
+- A transmissão de tela continua indisponível no celular, mesmo com o app instalado (é o mesmo navegador por dentro).
+
 ## Rotas do backend
 
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/api/health` | Confere se o servidor está de pé |
-| GET | `/api/config` | Informa se o servidor exige código de cadastro |
+| GET | `/api/config` | Informa se o servidor exige código de cadastro, como saem e-mail e SMS e o link de download do app de computador (`desktopDownloadUrl`, ou `null`) |
 | POST | `/api/auth/register` | `{ username, password }` (+ cabeçalho `x-access-code`): cria a conta e devolve a sessão |
 | POST | `/api/auth/login` | `{ username, password }`: devolve a sessão |
 | POST | `/api/auth/guest` | `{ displayName }` (+ `x-access-code`): sessão de convidado |

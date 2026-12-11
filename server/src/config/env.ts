@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { MailConfig } from "../mail/mailer.js";
 import type { SmsConfig } from "../mail/sms.js";
+import { parseDownloadUrl } from "./downloads.js";
 
 /** Tira espaços e aspas que sobram quando alguém cola o valor num painel (ex.: "abc" em vez de abc). */
 function clean(value: string | undefined): string | undefined {
@@ -73,6 +74,8 @@ export const env = {
   port: Number(process.env.PORT ?? 3001),
   // Opcional. Se definido, vira o "código de cadastro": é exigido para criar conta ou entrar como convidado.
   accessCode: process.env.ACCESS_CODE?.trim() || undefined,
+  // Opcional. Link (https) do instalador do app de computador, ex.: o .exe numa Release do GitHub. O site mostra o botão "Baixar".
+  desktopDownloadUrl: parseDownloadUrl(process.env.DESKTOP_DOWNLOAD_URL),
   clientOrigins: (process.env.CLIENT_ORIGIN ?? "http://localhost:5173")
     .split(",")
     .map((origin) => origin.trim())

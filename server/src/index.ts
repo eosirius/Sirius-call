@@ -97,9 +97,9 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
 
-// O client pergunta isto para saber se deve mostrar o campo de código de acesso.
+// O client pergunta isto para saber se deve mostrar o campo de código de acesso e o botão de baixar o app de computador.
 app.get("/api/config", (_req, res) => {
-  res.json({ requiresCode: Boolean(env.accessCode), emailDelivery: mailer.kind, smsDelivery: sms.kind });
+  res.json({ requiresCode: Boolean(env.accessCode), emailDelivery: mailer.kind, smsDelivery: sms.kind, desktopDownloadUrl: env.desktopDownloadUrl ?? null });
 });
 
 // Cadastro e convidado exigem o código (se houver). Grupos, salas e tokens exigem uma sessão válida.

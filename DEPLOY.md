@@ -102,6 +102,7 @@ Depois de trocar a senha (por qualquer caminho), as outras sessões da conta sã
    - `DATABASE_URL` (a connection string do Neon; veja "Contas e onde elas ficam guardadas")
    - `RESEND_API_KEY` e `MAIL_FROM` (para "Esqueci minha senha" por e-mail; veja "Recuperar senha por e-mail ou SMS")
    - `DATA_DIR` (opcional, só vale sem `DATABASE_URL`, se tiver um disco persistente)
+   - `DESKTOP_DOWNLOAD_URL` (opcional: link do instalador do app de computador; veja "Botão de baixar o app no site")
 5. Clique em **Create Web Service**. Quando terminar, o Render mostra um endereço `https://nome.onrender.com`.
 
 Observações:
@@ -114,6 +115,17 @@ Observações:
 ## App desktop para os amigos
 
 Depois que o servidor estiver no ar (Caminho A ou B), dá para gerar o instalador do app desktop: veja "App desktop (Electron)" no README. Preencha `siriusDefaultServer` em `desktop/package.json` com o endereço público (`https://...`) antes de rodar `npm run desktop:dist`, e mande o `.exe` de `desktop/release/` para os amigos. O deploy no Render **não** inclui nem compila o Electron.
+
+## Botão de baixar o app no site
+
+O site pode oferecer, na tela de entrada e em **Configurações → Aplicativo**, o botão **Baixar para Windows** (no computador) e **Instalar no celular** (no Android). O segundo não precisa de nada: funciona sozinho depois do deploy. O primeiro precisa que você diga ao servidor onde está o instalador:
+
+1. Gere o instalador no seu computador: `npm run desktop:dist` (antes, preencha `siriusDefaultServer` em `desktop/package.json`). O arquivo sai em `desktop/release/Sirius-call-Setup-0.1.0.exe`.
+2. No GitHub, abra o repositório → **Releases → Draft a new release**, crie uma versão (ex.: `v0.1.0`) e **anexe o `.exe`**. **Renomeie o arquivo para `Sirius-call-Setup.exe` antes de anexar**: assim o link abaixo continua valendo nas versões seguintes.
+3. No Render, em **Environment**, crie `DESKTOP_DOWNLOAD_URL` com o valor `https://github.com/SEU-USUARIO/SEU-REPOSITORIO/releases/latest/download/Sirius-call-Setup.exe` e salve (o Render reinicia o serviço).
+4. Abra o site: o botão **Baixar para Windows** aparece para quem acessa pelo computador. Sem a variável, o botão simplesmente não aparece.
+
+Atenção: o repositório precisa ser **público** para os amigos baixarem sem entrar no GitHub (arquivos de Release de repositório privado exigem login). Se o seu for privado, hospede o `.exe` em outro lugar com link público `https://` (ex.: um link de compartilhamento do Google Drive ou do OneDrive) e use esse link. Só links `https://` são aceitos. O instalador não é assinado, então o Windows mostra o aviso do SmartScreen (o site explica o que clicar).
 
 ## Se algo der errado
 

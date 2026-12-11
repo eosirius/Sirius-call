@@ -5,6 +5,7 @@ import GuestForm from "../components/auth/GuestForm";
 import InviteBanner, { type InvitePreviewState } from "../components/auth/InviteBanner";
 import LoginForm from "../components/auth/LoginForm";
 import RegisterForm from "../components/auth/RegisterForm";
+import GetAppSection from "../components/app/GetAppSection";
 import { ApiError, fetchConfig, previewInvite, type ServerConfig } from "../lib/api";
 import { loadAccessCode } from "../lib/auth/storage";
 import { clearPendingInvite, getPendingInvite } from "../lib/invites/pending";
@@ -123,6 +124,11 @@ export default function AuthPage() {
           {tab === "guest" && (
             <GuestForm requiresCode={codeRequired} code={code} onCodeChange={setCode} inviteCode={validInvite} />
           )}
+        </div>
+
+        {/* instalar no Android ou baixar o app de computador (some sozinho quando não há o que oferecer) */}
+        <div className="mt-5 empty:hidden">
+          <GetAppSection variant="compact" />
         </div>
       </div>
     </main>
