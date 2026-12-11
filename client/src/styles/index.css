@@ -265,7 +265,7 @@ body::after {
 
 /* Quem pediu menos movimento no sistema não vê a estrela pulsar (o brilho fixo continua). */
 @media (prefers-reduced-motion: reduce) {
-  .animate-star-pulse {
+  html:not([data-motion-force="on"]) .animate-star-pulse {
     animation: none;
   }
 }
@@ -469,10 +469,11 @@ html[data-banner-motion="off"] .fx-anim,
 html[data-banner-motion="off"] .sky-anim:not(.sky-preview) {
   animation: none !important;
 }
+/* A preferência do sistema só vale se a pessoa não pediu para ignorá-la (<html data-motion-force="on">, lib/motion/force.ts). */
 @media (prefers-reduced-motion: reduce) {
-  .bn-anim,
-  .fx-anim,
-  .sky-anim:not(.sky-preview) {
+  html:not([data-motion-force="on"]) .bn-anim,
+  html:not([data-motion-force="on"]) .fx-anim,
+  html:not([data-motion-force="on"]) .sky-anim:not(.sky-preview) {
     animation: none !important;
   }
 }

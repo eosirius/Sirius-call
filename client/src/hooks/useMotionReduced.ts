@@ -5,6 +5,7 @@ function readReduced(): boolean {
   if (typeof document === "undefined") return false;
   const dataset = document.documentElement.dataset;
   if (dataset.bannerMotion === "off" || dataset.perf === "sharing") return true;
+  if (dataset.motionForce === "on") return false; // a pessoa pediu para ignorar a preferência do sistema
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -18,7 +19,7 @@ export function useMotionReduced(): boolean {
   useEffect(() => {
     const update = () => setReduced(readReduced());
     const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-banner-motion", "data-perf"] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-banner-motion", "data-perf", "data-motion-force"] });
     const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     media?.addEventListener("change", update);
     update();

@@ -179,7 +179,7 @@ export default function ProfileTab() {
             Reduzir animações dos banners
             <span className="block text-xs text-gray-400">
               Para o movimento dos banners e das molduras animadas, de 1 mês a 1 ano (os seus e os dos outros) e deixa tudo estático. Fica salvo neste navegador. Se o
-              seu sistema já pede menos movimento, eles ficam parados de qualquer jeito.
+              seu sistema já pede menos movimento, eles ficam parados, a não ser que você ligue "Animar mesmo com o sistema pedindo menos movimento" em Aparência.
             </span>
           </span>
         </label>

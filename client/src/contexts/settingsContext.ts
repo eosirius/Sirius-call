@@ -15,6 +15,9 @@ export interface SettingsContextValue {
   /** true = os banners de perfil ficam parados (visual estático). */
   reduceBannerMotion: boolean;
   setReduceBannerMotion: (reduce: boolean) => void;
+  /** true = animar mesmo quando o sistema pede menos movimento (só ignora a preferência do sistema; "reduzir animações" do app e o modo desempenho continuam valendo). */
+  forceMotion: boolean;
+  setForceMotion: (force: boolean) => void;
   /** O tema visual do app (cores de tudo). Vale na hora e fica salvo neste navegador. */
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;

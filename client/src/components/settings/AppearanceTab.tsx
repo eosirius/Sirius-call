@@ -5,7 +5,7 @@ import ThemePreview from "./ThemePreview";
 
 /** Configurações → Aparência: os três temas, cada um num cartão com prévia e o seu fundo especial. A troca vale na hora, em todo o app. */
 export default function AppearanceTab() {
-  const { theme, setTheme, backdrop, setBackdrop } = useSettings();
+  const { theme, setTheme, backdrop, setBackdrop, forceMotion, setForceMotion, reduceBannerMotion } = useSettings();
   const motionReduced = useMotionReduced();
 
   return (
@@ -21,9 +21,21 @@ export default function AppearanceTab() {
 
       {motionReduced && (
         <p className="rounded-lg bg-surface-800 px-3 py-2 text-xs text-gray-300">
-          As animações do fundo (meteoros do Azul, gás da Nebulosa) estão paradas: o modo desempenho, a opção de menos movimento ou a configuração do sistema (no Windows, "Mostrar animações") as desligou. As prévias abaixo continuam se mexendo para você ver como ficam.
+          As animações do fundo (meteoros do Azul, gás da Nebulosa) estão paradas: o modo desempenho, a opção "Reduzir animações dos banners" (Configurações &gt; Perfil) ou a configuração do sistema (no Windows, "Efeitos de animação") as desligou. As prévias abaixo continuam se mexendo para você ver como ficam.
         </p>
       )}
+
+      <label className="flex cursor-pointer items-start gap-3 rounded border border-surface-600 px-2 py-2 hover:bg-surface-600">
+        <input type="checkbox" className="mt-1" checked={forceMotion} onChange={(e) => setForceMotion(e.target.checked)} />
+        <span>
+          Animar mesmo com o sistema pedindo menos movimento
+          <span className="block text-xs text-gray-400">
+            Se o seu computador tem as animações desligadas (comum em máquina virtual e área de trabalho remota), o fundo, os banners e as molduras ficam parados. Ligando
+            isto, o Sirius-call ignora só essa preferência do sistema.
+            {reduceBannerMotion && " A opção \"Reduzir animações dos banners\" está ligada em Configurações > Perfil e continua valendo."}
+          </span>
+        </span>
+      </label>
 
       <div role="radiogroup" aria-labelledby="theme-title" className="grid gap-3">
         {THEMES.map((t) => {
