@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { deleteChannel, deleteGroup, leaveGroup, type AuthUser, type Group } from "../../lib/api";
 import { can } from "../../lib/roles";
 import ConfirmButton from "../groups/ConfirmButton";
-import { BoltIcon, CheckIcon, ChevronDownIcon, PlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, UsersIcon } from "../icons";
 import ConstellationGlyph from "./ConstellationGlyph";
+import GroupIcon from "../groups/GroupIcon";
 import { peopleInCall } from "./ConstellationRail";
 
 interface ConstellationMenuProps {
@@ -16,6 +17,10 @@ interface ConstellationMenuProps {
   onAddGroup: () => void;
   onQuickRoom: () => void;
   onInvite: (group: Group) => void;
+  /** Abre "Editar constelação" (nome e foto), só para quem tem a permissão. */
+  onEdit: (group: Group) => void;
+  /** Abre a tela detalhada de membros, só para quem tem a permissão. */
+  onManageMembers: (group: Group) => void;
   /** Consulta a lista de grupos de novo (depois de apagar canal ou grupo, ou de sair). */
   onChanged: () => Promise<void>;
   /**
@@ -32,7 +37,7 @@ const item =
  * O seletor de constelações (os grupos): mostra a atual e, ao abrir, lista todas, deixa criar ou entrar
  * por convite e reúne a gestão da constelação vista (convidar, apagar canais, apagar ou sair).
  */
-export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onChanged, manageOnly = false }: ConstellationMenuProps) {
+export default function ConstellationMenu({ groups, viewed, user, onView, onAddGroup, onQuickRoom, onInvite, onEdit, onManageMembers, onChanged, manageOnly = false }: ConstellationMenuProps) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,7 +78,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
         className="flex min-w-0 max-w-[14rem] items-center gap-2 rounded-full bg-surface-700/80 py-1.5 pl-2.5 pr-3 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white sm:max-w-[18rem]"
       >
         {viewed ? (
-          <ConstellationGlyph seed={viewed.id} className="h-6 w-6 shrink-0 text-accent-hover" />
+          <GroupIcon groupId={viewed.id} icon={viewed.icon} glyphClassName="h-6 w-6 shrink-0 text-accent-hover" boxClassName="h-7 w-7" />
         ) : (
           <ConstellationGlyph seed="sirius" className="h-6 w-6 shrink-0 text-gray-400" />
         )}
@@ -113,7 +118,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
                           }}
                           className={`${item} ${selected ? "bg-surface-600" : ""}`}
                         >
-                          <ConstellationGlyph seed={group.id} className={`h-7 w-7 shrink-0 ${selected ? "text-accent-hover" : "text-gray-300"}`} />
+                          <GroupIcon groupId={group.id} icon={group.icon} glyphClassName={`h-7 w-7 shrink-0 ${selected ? "text-accent-hover" : "text-gray-300"}`} boxClassName="h-8 w-8" />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium">{group.name}</span>
                             <span className="block truncate text-xs text-gray-400">
@@ -174,6 +179,36 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
                   >
                     <UsersIcon className="h-5 w-5 shrink-0 text-gray-300" />
                     <span>Convidar amigos</span>
+                  </button>
+                )}
+
+                {can(viewed, "group.edit") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      onEdit(viewed);
+                    }}
+                    className={item}
+                  >
+                    <PencilIcon className="h-5 w-5 shrink-0 text-gray-300" />
+                    <span>Editar nome e foto</span>
+                  </button>
+                )}
+
+                {can(viewed, "members.manage") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      onManageMembers(viewed);
+                    }}
+                    className={item}
+                  >
+                    <UsersIcon className="h-5 w-5 shrink-0 text-gray-300" />
+                    <span>Membros (gestão)</span>
                   </button>
                 )}
 

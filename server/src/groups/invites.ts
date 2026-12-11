@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import type { DbStore } from "../storage/database.js";
 import type { GroupRecord, InviteRecord } from "../storage/types.js";
-import { authorizedGroup, GROUP_LIMITS } from "./groups.js";
+import { authorizedGroup, GROUP_LIMITS, recordJoin } from "./groups.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { pushAudit } from "./audit.js";
 import { outranks, roleOf } from "./roles.js";
@@ -187,6 +187,7 @@ export async function joinWithInvite(
     if (group.memberIds.length >= GROUP_LIMITS.membersPerGroup) return fail("full");
 
     group.memberIds.push(subjectId);
+    recordJoin(group, subjectId, { joinedAt: now, via: "invite", code: invite.code });
     invite.uses += 1;
     return ok({ group, alreadyMember: false });
   });

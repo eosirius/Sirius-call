@@ -1,5 +1,7 @@
-import type { Response } from "express";
-import { Router } from "express";
+import type { NextFunction, Request, Response } from "express";
+import express, { Router } from "express";
+import { createRateLimiter } from "../auth/rateLimit.js";
+import { getChatHub } from "../chat/hub.js";
 import { getMessageStore } from "../chat/store.js";
 import {
   channelIdOfRoom,
@@ -19,8 +21,10 @@ import {
   authorizedGroup,
   listGroupsFor,
   setMemberRole,
+  updateGroup,
   type GroupError,
 } from "../groups/groups.js";
+import { parseGalleryIcon, photoIcon } from "../groups/icons.js";
 import {
   createInvite,
   INVITE_LIMITS,
@@ -36,9 +40,26 @@ import { buildGroupViews } from "../groups/view.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { requireAccount } from "../middleware/requireSession.js";
 import { closeRoom, getRoomSnapshot, removeSubjectFromRooms } from "../services/livekit.js";
+import { PHOTO_MAX_BYTES, getPhotoStore } from "../profile/photoStore.js";
 import { getDb } from "../storage/database.js";
 
 export const groupsRouter = Router();
+
+// Cada troca de foto de constelação grava um arquivo: limite por pessoa para ninguém encher o disco.
+const iconPhotoLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
+const readIconImage = express.raw({ type: ["image/jpeg", "image/webp"], limit: PHOTO_MAX_BYTES });
+
+/** Lê o corpo como bytes; se for grande demais ou de outro tipo, responde com uma mensagem clara. */
+function iconImageBody(req: Request, res: Response, next: NextFunction): void {
+  readIconImage(req, res, (err?: unknown) => {
+    if (err) {
+      const tooLarge = (err as { status?: number }).status === 413;
+      res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? "Foto grande demais." : "Não foi possível ler a foto." });
+      return;
+    }
+    next();
+  });
+}
 
 const ERRORS: Record<GroupError, { status: number; message: string }> = {
   "not-found": { status: 404, message: "Grupo ou canal não encontrado." },
@@ -90,7 +111,7 @@ groupsRouter.get("/", async (req, res, next) => {
   }
 });
 
-// POST /api/groups  { name }   (só conta)
+// POST /api/groups  { name, icon?: "g:<id da galeria>" }   (só conta)
 groupsRouter.post("/", requireAccount, async (req, res, next) => {
   try {
     const name = sanitizeLabel(req.body?.name);
@@ -98,7 +119,14 @@ groupsRouter.post("/", requireAccount, async (req, res, next) => {
       res.status(400).json({ error: "Nome do grupo inválido (use de 1 a 32 caracteres)." });
       return;
     }
-    const result = await createGroup(getDb(), req.auth!.subjectId, name);
+    // A foto da galeria já pode vir na criação; a foto enviada vem depois, por PUT /:groupId/icon/photo.
+    const rawIcon: unknown = req.body?.icon;
+    const icon = rawIcon === undefined || rawIcon === null ? null : parseGalleryIcon(rawIcon);
+    if (rawIcon !== undefined && rawIcon !== null && icon === null) {
+      res.status(400).json({ error: "Foto da galeria inválida." });
+      return;
+    }
+    const result = await createGroup(getDb(), req.auth!.subjectId, name, Date.now(), icon);
     if (!result.ok) return sendGroupError(res, result.error);
 
     const view = (await viewsFor(req.auth!.subjectId)).find((g) => g.id === result.value.id);
@@ -118,7 +146,83 @@ groupsRouter.delete("/:groupId", requireAccount, async (req, res, next) => {
     await Promise.all(result.value.roomNames.map(closeRoom));
     // As conversas dos canais apagados vão embora junto.
     await getMessageStore().removeChannels(result.value.roomNames.map(channelIdOfRoom));
+    // A foto enviada da constelação apagada vai embora junto.
+    if (result.value.photoKey) await getPhotoStore().remove(result.value.photoKey);
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/groups/:groupId  { name?, icon?: "g:<id>" | null }   (só o Comandante)
+// Troca o nome e/ou a foto da galeria (null = volta à figura de constelação). A foto enviada tem rota própria, logo abaixo.
+groupsRouter.patch("/:groupId", requireAccount, async (req, res, next) => {
+  try {
+    const body: { name?: unknown; icon?: unknown } = req.body ?? {};
+    const edit: { name?: string; icon?: string | null } = {};
+    if (body.name !== undefined) {
+      const name = sanitizeLabel(body.name);
+      if (!name) {
+        res.status(400).json({ error: "Nome do grupo inválido (use de 1 a 32 caracteres)." });
+        return;
+      }
+      edit.name = name;
+    }
+    if (body.icon !== undefined) {
+      if (body.icon === null) edit.icon = null;
+      else {
+        const icon = parseGalleryIcon(body.icon);
+        if (!icon) {
+          res.status(400).json({ error: "Foto da galeria inválida." });
+          return;
+        }
+        edit.icon = icon;
+      }
+    }
+    if (edit.name === undefined && edit.icon === undefined) {
+      res.status(400).json({ error: "Nada para alterar." });
+      return;
+    }
+    const result = await updateGroup(getDb(), req.auth!.subjectId, req.params.groupId, edit);
+    if (!result.ok) return sendGroupError(res, result.error);
+    if (result.value.previousPhotoKey) await getPhotoStore().remove(result.value.previousPhotoKey);
+
+    const view = (await viewsFor(req.auth!.subjectId)).find((g) => g.id === req.params.groupId);
+    res.json({ group: view });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/groups/:groupId/icon/photo  (corpo = a imagem em JPEG ou WebP, já recortada e reduzida pelo app)   (só o Comandante)
+groupsRouter.put("/:groupId/icon/photo", requireAccount, iconImageBody, async (req, res, next) => {
+  try {
+    const actorId = req.auth!.subjectId;
+    // Confere a permissão ANTES de gravar o arquivo: quem não é o Comandante não cria nem uma foto solta.
+    const allowed = authorizedGroup(getDb().get().groups, actorId, req.params.groupId, "group.edit");
+    if (!allowed.ok) return sendGroupError(res, allowed.error);
+    if (!iconPhotoLimiter.consume(actorId)) {
+      res.status(429).json({ error: "Muitas trocas de foto. Tente de novo mais tarde." });
+      return;
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      res.status(415).json({ error: "Envie a foto em JPEG ou WebP." });
+      return;
+    }
+    const key = await getPhotoStore().save(req.body, "avatar");
+    if (!key) {
+      res.status(400).json({ error: "Arquivo inválido. Envie uma imagem JPEG ou WebP de até 64 KB." });
+      return;
+    }
+    const result = await updateGroup(getDb(), actorId, req.params.groupId, { icon: photoIcon(key) });
+    if (!result.ok) {
+      await getPhotoStore().remove(key); // o grupo mudou no meio do caminho (ex.: apagado): não deixa o arquivo solto
+      return sendGroupError(res, result.error);
+    }
+    if (result.value.previousPhotoKey) await getPhotoStore().remove(result.value.previousPhotoKey);
+
+    const view = (await viewsFor(actorId)).find((g) => g.id === req.params.groupId);
+    res.json({ group: view });
   } catch (err) {
     next(err);
   }
@@ -207,11 +311,19 @@ groupsRouter.delete("/:groupId/invites/:code", requireAccount, async (req, res, 
 
 // ---- Tripulação e cargos ------------------------------------------------------------------------
 
-// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canDisconnect, canBan, canTransfer, canSetRole }] }
+// GET /api/groups/:groupId/members  -> { members: [{ id, name, guest, role, avatar, banner, frame, badge, status, joinedAt, (só o Comandante: username, accountCreatedAt, origin), canKick, canDisconnect, canBan, canTransfer, canSetRole }] }
 // Qualquer membro do grupo (inclusive convidado) vê a lista; os campos canKick/canSetRole dizem o que ELE pode fazer com cada pessoa.
-groupsRouter.get("/:groupId/members", (req, res, next) => {
+groupsRouter.get("/:groupId/members", async (req, res, next) => {
   try {
-    const result = listMembers(getDb(), req.auth!.subjectId, req.params.groupId);
+    let rooms: Awaited<ReturnType<typeof getRoomSnapshot>> = [];
+    try {
+      rooms = await getRoomSnapshot();
+    } catch (err) {
+      // Quem está em chamada é só um complemento do status: sem o LiveKit a lista continua, só sem esse detalhe.
+      console.error("Não consegui consultar o LiveKit (status dos membros):", err);
+    }
+    const hub = getChatHub();
+    const result = listMembers(getDb(), req.auth!.subjectId, req.params.groupId, { rooms, isOnline: (id) => hub.count(id) > 0 });
     if (!result.ok) return sendGroupError(res, result.error);
     res.json({ members: result.value });
   } catch (err) {

@@ -211,6 +211,13 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 
 **Eco (importante)**: como o áudio do sistema inclui o som da própria chamada, quem compartilha **sem fones de ouvido** pode mandar de volta a voz dos amigos na transmissão. O app já pede ao Chromium para excluir o próprio áudio (`restrictOwnAudio`), mas isso ainda não é garantido no Electron. **Use fones de ouvido ao compartilhar com áudio**, ou desmarque a caixa de áudio.
 
+## Foto, lista de membros e tela Membros (Etapa 9)
+
+- **Foto da constelação**: ao criar (botão "+" → "Nova constelação") e depois em "Editar nome e foto" (menu da constelação, só o Comandante). Escolha uma das 24 ilustrações da **galeria do universo** (galáxias, buraco negro, quasar, nebulosas, supernova, pulsar, Sirius, planetas e luas...) ou **envie a sua** (recortada em quadrado e reduzida no navegador, no máximo 64 KB). "Remover foto" volta à figura de estrelas. A foto aparece na coluna de constelações, no cabeçalho, nos menus e na busca. A galeria é feita de ilustrações vetoriais do próprio app (não são fotografias reais).
+- **Lista de membros** (todos os membros veem): painel à direita com o botão de abrir/fechar no alto. Agrupa em **Comandante**, **Online** (inclui quem está em chamada) e **Offline**, com avatar, indicador de presença e coroa no Comandante. Clicar em alguém abre o cartão (avatar, banner, status, "na constelação desde..."). Atualiza a cada 15 s. Quem está invisível aparece como offline para os outros. No celular a lista abre por cima da tela. O painel antigo (Em chamada, Todos, Banidos, Registro) abre pelo rodapé da lista.
+- **Tela Membros** (só o Comandante; menu da constelação → "Membros (gestão)" ou o item "Membros" na barra lateral): tabela com Membro (avatar, nome, @usuário), Membro desde, Ingressou no Sirius-call, Forma de entrada (Criador ou o código do convite usado), Cargo e Ações (tornar/tirar Oficial, expulsar, banir). Tem busca por nome ou @usuário e ordenação por mais recentes / mais antigos. Todas as ações são validadas de novo no servidor.
+- **Membros antigos**: a data de entrada e o convite só passam a ser registrados a partir desta versão. Quem já estava aparece com "Antes do registro" e "Não registrada"; o Comandante original aparece como "Criador" (a menos que o comando tenha sido transferido). Não há migração de banco.
+
 ## Rotas do backend
 
 | Método | Rota | Descrição |
@@ -225,14 +232,16 @@ O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** num
 | POST | `/api/token` | Logado. `{ "room": "..." }` (sala rápida) ou `{ "channelId": "..." }` (canal de grupo, só membros). Devolve `{ token, url, room, title, subtitle }` |
 | GET | `/api/rooms` | Logado. Lista as salas rápidas ativas e quem está em cada uma (canais de grupo ficam de fora) |
 | GET | `/api/groups` | Logado. Seus grupos, com os canais e quem está conectado em cada um |
-| POST | `/api/groups` | Só conta. `{ name }`: cria um grupo (com o canal "Geral") |
+| POST | `/api/groups` | Só conta. `{ name, icon? }` (`icon` = `"g:<id da galeria>"`): cria um grupo (com o canal "Geral") |
+| PATCH | `/api/groups/:groupId` | Só o Comandante. `{ name?, icon?: "g:<id>" \| null }`: muda nome e/ou foto da galeria (`null` volta à figura padrão). `403` outro cargo, `400` inválido |
+| PUT | `/api/groups/:groupId/icon/photo` | Só o Comandante. Corpo bruto `image/jpeg` ou `image/webp` (até 64 KB): foto enviada da constelação. `415`, `413`, `429` (20 por hora) |
 | DELETE | `/api/groups/:groupId` | Só o Comandante. Apaga o grupo |
 | POST | `/api/groups/:groupId/channels` | Comandante e Oficiais. `{ name }`: cria um canal |
 | DELETE | `/api/groups/:groupId/channels/:channelId` | Só o Comandante. Apaga um canal (o último não pode) |
 | GET | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. Lista os convites ativos, cada um com `canRevoke` |
 | POST | `/api/groups/:groupId/invites` | Só conta, Comandante ou Oficial. `{ expiresIn: "1h"\|"1d"\|"7d"\|"never", maxUses: número ou null }`: cria um convite |
 | DELETE | `/api/groups/:groupId/invites/:code` | Só conta, Comandante ou Oficial (Oficial só os próprios ou de quem está abaixo). `403` se o nível não permite |
-| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name, guest, role, avatar, banner, frame, badge, canKick, canDisconnect, canBan, canTransfer, canSetRole }] }` |
+| GET | `/api/groups/:groupId/members` | Qualquer membro. `{ members: [{ id, name, guest, role, avatar, banner, frame, badge, status (in-call\|online\|offline), joinedAt, username*, accountCreatedAt*, origin* (*só para o Comandante), canKick, canDisconnect, canBan, canTransfer, canSetRole }] }` |
 | PUT | `/api/groups/:groupId/members/:userId/role` | Só o Comandante. `{ role: "moderator"\|"member" }`; `403` hierarquia, `409` si mesmo ou convidado ou teto de 5 Oficiais |
 | POST | `/api/groups/:groupId/members/:userId/disconnect` | Comandante e Oficiais, só em quem tem nível menor. **Tira da chamada** (a pessoa segue na constelação). `409` se não está em chamada, `502` se o servidor de chamadas não responde |
 | DELETE | `/api/groups/:groupId/members/:userId` | Comandante e Oficiais, só em quem tem nível menor. **Expulsa da constelação** e desconecta da chamada |

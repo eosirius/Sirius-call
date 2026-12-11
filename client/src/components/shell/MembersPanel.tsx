@@ -7,7 +7,7 @@ import FriendAction, { accountIdOf } from "../friends/FriendAction";
 import ConfirmButton from "../groups/ConfirmButton";
 import ProfileCard from "../profile/ProfileCard";
 import RoleTag from "../RoleTag";
-import ConstellationGlyph from "./ConstellationGlyph";
+import GroupIcon from "../groups/GroupIcon";
 import AuditLog from "./AuditLog";
 import BansList from "./BansList";
 import MembersList from "./MembersList";
@@ -18,13 +18,15 @@ interface MembersPanelProps {
   onClose: () => void;
   /** Consulta a lista de grupos de novo (depois de mudar um cargo ou expulsar alguém). */
   onChanged: () => Promise<void>;
+  /** A lista lateral de membros está aberta no computador: este painel abre ao lado dela, não por cima. */
+  besideMembers?: boolean;
 }
 
 /**
  * A tripulação, num painel flutuante que abre pelo botão do topo (não é uma coluna fixa).
  * Duas abas: quem está em chamada agora (por canal) e a lista completa, com cargos e, para quem pode, gestão.
  */
-export default function MembersPanel({ group, onClose, onChanged }: MembersPanelProps) {
+export default function MembersPanel({ group, onClose, onChanged, besideMembers = false }: MembersPanelProps) {
   const [requestedTab, setTab] = useState<"call" | "all" | "bans" | "audit">("call");
   const disconnect = useAsyncAction();
   // Quem está com o cartão de perfil aberto (clique no nome).
@@ -52,10 +54,10 @@ export default function MembersPanel({ group, onClose, onChanged }: MembersPanel
   return (
     <aside
       aria-label="Tripulação"
-      className="absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:right-3 md:top-3 md:w-96"
+      className={`absolute inset-x-2 top-24 z-30 max-h-[60vh] overflow-y-auto rounded-2xl bg-surface-700 p-4 panel md:inset-x-auto md:top-3 md:w-96 ${besideMembers ? "md:right-[16.5rem]" : "md:right-3"}`}
     >
       <header className="mb-3 flex items-center gap-3">
-        {group && <ConstellationGlyph seed={group.id} className="h-8 w-8 shrink-0 text-accent-hover" />}
+        {group && <GroupIcon groupId={group.id} icon={group.icon} glyphClassName="h-8 w-8 shrink-0 text-accent-hover" boxClassName="h-9 w-9" />}
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-semibold">Tripulação{group ? ` de ${group.name}` : ""}</h2>
           {group && <p className="text-xs text-gray-400">{group.memberCount === 1 ? "1 tripulante" : `${group.memberCount} tripulantes`}</p>}

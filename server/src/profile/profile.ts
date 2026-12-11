@@ -5,6 +5,7 @@ import { ageDays, bannerPhotoId, isBannerUnlocked, isPhotoBanner, migrateBannerI
 import { earnedBadges, earnedRewards } from "./achievements.js";
 import { isBadgeId } from "./badges.js";
 import { isFrameId, isFrameUnlocked } from "./frames.js";
+import { iconPhotoKey } from "../groups/icons.js";
 import type { PhotoStore } from "./photoStore.js";
 
 /** Quem é a pessoa: o que as rotas têm em `req.auth`. */
@@ -133,6 +134,11 @@ export function photoKeysInUse(db: DbStore): Set<string> {
     const key = photoKeyOf(user.avatar);
     if (key) keys.add(key);
     if (user.bannerPhoto) keys.add(user.bannerPhoto);
+  }
+  // As fotos das constelações também são arquivos deste armazenamento.
+  for (const group of db.get().groups) {
+    const key = iconPhotoKey(group.icon);
+    if (key) keys.add(key);
   }
   return keys;
 }

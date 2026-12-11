@@ -14,6 +14,8 @@ export interface Command {
   disabled?: boolean;
   /** Id do grupo do item: dá a figura da constelação desenhada ao lado dele. */
   glyphSeed?: string;
+  /** A foto da constelação (se tiver), desenhada no lugar da figura. */
+  glyphIcon?: string | null;
   run: () => void;
 }
 
@@ -32,6 +34,10 @@ export interface CommandContext {
   openQuickRoom: () => void;
   inviteTo: (group: Group) => void;
   toggleMembers: () => void;
+  /** Editar nome e foto da constelação (só aparece para quem tem a permissão). */
+  editGroup?: (group: Group) => void;
+  /** Abre a tela detalhada de membros (só aparece para quem tem a permissão). */
+  manageMembers?: () => void;
   /** Abre a lista de amigos (só contas). */
   openFriends?: () => void;
   /** Os amigos, para abrir a conversa direta pela busca. */
@@ -70,6 +76,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
         keywords: "entrar canal voz chamada",
         disabled: here,
         glyphSeed: group.id,
+        glyphIcon: group.icon,
         run: () => ctx.joinChannel(channel),
       };
     });
@@ -83,6 +90,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
           subtitle: `${group.name} · mensagens de texto`,
           keywords: "chat mensagem mensagens texto conversa escrever",
           glyphSeed: group.id,
+          glyphIcon: group.icon,
           run: () => ctx.openChat?.(channel),
         }))
       : [];
@@ -101,6 +109,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
       subtitle: `Constelação · ${group.channels.length === 1 ? "1 canal" : `${group.channels.length} canais`}`,
       keywords: "constelacao grupo trocar",
       glyphSeed: group.id,
+      glyphIcon: group.icon,
       run: () => ctx.viewGroup(group.id),
     });
   }
@@ -157,12 +166,37 @@ export function buildCommands(ctx: CommandContext): Command[] {
     {
       id: "action:members",
       kind: "action",
-      title: "Ver tripulação",
+      title: "Mostrar ou esconder a lista de membros",
       subtitle: ctx.viewed ? `Quem está em ${ctx.viewed.name}` : undefined,
-      keywords: "membros pessoas amigos online",
+      keywords: "membros tripulacao pessoas amigos online offline lista",
       run: ctx.toggleMembers,
     }
   );
+
+  const editable = ctx.viewed;
+  if (editable && ctx.editGroup && can(editable, "group.edit")) {
+    const edit = ctx.editGroup;
+    commands.push({
+      id: "action:edit-group",
+      kind: "action",
+      title: "Editar nome e foto da constelação",
+      subtitle: editable.name,
+      keywords: "foto imagem icone galeria universo nome renomear constelacao editar",
+      glyphSeed: editable.id,
+      glyphIcon: editable.icon,
+      run: () => edit(editable),
+    });
+  }
+  if (ctx.viewed && ctx.manageMembers && can(ctx.viewed, "members.manage")) {
+    commands.push({
+      id: "action:manage-members",
+      kind: "action",
+      title: "Gerenciar membros",
+      subtitle: "Tabela com datas de entrada, convites usados e cargos",
+      keywords: "membros gerenciar gestao tabela expulsar banir convite entrada cargo",
+      run: ctx.manageMembers,
+    });
+  }
 
   if (ctx.openFriends) {
     commands.push({

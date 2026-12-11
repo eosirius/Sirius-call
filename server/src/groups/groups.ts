@@ -1,7 +1,8 @@
 import type { DbStore } from "../storage/database.js";
-import type { BanRecord, ChannelRecord, GroupRecord } from "../storage/types.js";
+import type { BanRecord, ChannelRecord, GroupRecord, MemberJoin } from "../storage/types.js";
 import { isGuestId, newId } from "../auth/sessions.js";
 import { displayNameOf, pushAudit } from "./audit.js";
+import { iconPhotoKey } from "./icons.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { can, isAssignableRole, MAX_MODERATORS, outranks, roleOf, type AssignableRole, type Permission, type Role } from "./roles.js";
 
@@ -66,7 +67,8 @@ export async function createGroup(
   db: DbStore,
   ownerId: string,
   name: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  icon: string | null = null
 ): Promise<GroupResult<GroupRecord>> {
   return db.update((data) => {
     if (data.groups.filter((g) => g.ownerId === ownerId).length >= GROUP_LIMITS.groupsPerOwner) {
@@ -79,6 +81,8 @@ export async function createGroup(
       memberIds: [ownerId],
       channels: [{ id: newId("chn"), name: DEFAULT_CHANNEL_NAME, createdAt: now }],
       createdAt: now,
+      ...(icon ? { icon } : {}),
+      memberInfo: { [ownerId]: { joinedAt: now, via: "creator" } },
     };
     data.groups.push(group);
     return ok(group);
@@ -107,6 +111,53 @@ export function authorizedGroup(
 function removeMember(group: GroupRecord, subjectId: string): void {
   group.memberIds = group.memberIds.filter((id) => id !== subjectId);
   if (group.moderatorIds) group.moderatorIds = group.moderatorIds.filter((id) => id !== subjectId);
+  // Quem sai e volta é uma entrada nova: o registro de quando/como entrou não sobra.
+  if (group.memberInfo) delete group.memberInfo[subjectId];
+}
+
+/** Anota quando e como a pessoa entrou (chame dentro de `db.update`, logo depois de pô-la em `memberIds`). */
+export function recordJoin(group: GroupRecord, subjectId: string, join: MemberJoin): void {
+  group.memberInfo = { ...(group.memberInfo ?? {}), [subjectId]: join };
+}
+
+/** Nome e foto da constelação, que só o Comandante muda. `icon` undefined = não mexe; null = tira a foto (volta à figura de constelação). */
+export interface GroupEdit {
+  name?: string;
+  icon?: string | null;
+}
+
+/**
+ * Edita nome e/ou foto da constelação. Exige "group.edit" (só o Comandante). Devolve a chave da foto que deixou de ser usada
+ * (se a anterior era um arquivo enviado), para quem chama apagar o arquivo.
+ */
+export async function updateGroup(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  edit: GroupEdit,
+  now: number = Date.now()
+): Promise<GroupResult<{ previousPhotoKey: string | null }>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "group.edit");
+    if (!found.ok) return found;
+    const { group } = found.value;
+
+    const changed: string[] = [];
+    let previousPhotoKey: string | null = null;
+    if (edit.name !== undefined && edit.name !== group.name) {
+      group.name = edit.name;
+      changed.push("nome");
+    }
+    if (edit.icon !== undefined && (edit.icon ?? null) !== (group.icon ?? null)) {
+      const previous = iconPhotoKey(group.icon);
+      if (previous && previous !== iconPhotoKey(edit.icon)) previousPhotoKey = previous;
+      if (edit.icon === null) delete group.icon;
+      else group.icon = edit.icon;
+      changed.push("foto");
+    }
+    if (changed.length > 0) pushAudit(data, group, { at: now, action: "group.edit", actorId, detail: changed.join(" e ") });
+    return ok({ previousPhotoKey });
+  });
 }
 
 export async function createChannel(
@@ -156,15 +207,16 @@ export async function deleteGroup(
   db: DbStore,
   actorId: string,
   groupId: string
-): Promise<GroupResult<{ roomNames: string[] }>> {
+): Promise<GroupResult<{ roomNames: string[]; photoKey: string | null }>> {
   return db.update((data) => {
     const found = authorizedGroup(data.groups, actorId, groupId, "group.delete");
     if (!found.ok) return found;
 
     const roomNames = found.value.group.channels.map((c) => channelRoomName(c.id));
+    const photoKey = iconPhotoKey(found.value.group.icon);
     data.groups = data.groups.filter((g) => g.id !== groupId);
     data.invites = data.invites.filter((i) => i.groupId !== groupId); // convites do grupo apagado morrem junto
-    return ok({ roomNames });
+    return ok({ roomNames, photoKey });
   });
 }
 

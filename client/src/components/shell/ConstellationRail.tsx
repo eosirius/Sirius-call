@@ -1,6 +1,6 @@
 import type { Group } from "../../lib/api";
 import { PlusIcon } from "../icons";
-import ConstellationGlyph from "./ConstellationGlyph";
+import GroupIcon, { hasGroupImage } from "../groups/GroupIcon";
 
 /** Quantas pessoas estão em chamada, somando os canais de voz da constelação. */
 export function peopleInCall(group: Group): number {
@@ -54,11 +54,11 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
               title={`${group.name} · ${status}`}
               className={`${button} ${
                 selected
-                  ? "bg-surface-600 text-accent-hover ring-2 ring-accent/70"
-                  : "bg-surface-700/70 text-gray-300 hover:bg-surface-600 hover:text-white"
+                  ? `${hasGroupImage(group.icon) ? "" : "bg-surface-600 "}text-accent-hover ring-2 ring-accent/70`
+                  : `${hasGroupImage(group.icon) ? "opacity-80 hover:opacity-100" : "bg-surface-700/70 text-gray-300 hover:bg-surface-600 hover:text-white"}`
               }`}
             >
-              <ConstellationGlyph seed={group.id} className="h-6 w-6" />
+              <GroupIcon groupId={group.id} icon={group.icon} glyphClassName="h-6 w-6" boxClassName="h-full w-full" />
               {online > 0 && (
                 <span
                   aria-hidden="true"

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { filterCommands, type Command } from "../../lib/commands";
 import { SearchIcon } from "../icons";
-import ConstellationGlyph from "./ConstellationGlyph";
+import GroupIcon from "../groups/GroupIcon";
 
 interface CommandPaletteProps {
   commands: Command[];
@@ -107,7 +107,7 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
                   className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 ${selected ? "bg-surface-600" : ""} ${command.disabled ? "cursor-default opacity-60" : ""}`}
                 >
                   {command.glyphSeed ? (
-                    <ConstellationGlyph seed={command.glyphSeed} className="h-6 w-6 shrink-0 text-accent-hover" />
+                    <GroupIcon groupId={command.glyphSeed} icon={command.glyphIcon} glyphClassName="h-6 w-6 shrink-0 text-accent-hover" boxClassName="h-7 w-7" />
                   ) : (
                     <span className="h-6 w-6 shrink-0 text-center text-lg leading-6 text-gray-400" aria-hidden="true">
                       ✦

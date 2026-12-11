@@ -74,7 +74,9 @@ export type Permission =
   | "messages.moderate"
   | "members.ban"
   | "audit.view"
-  | "owner.transfer";
+  | "owner.transfer"
+  | "group.edit"
+  | "members.manage";
 
 export interface Channel {
   id: string;
@@ -88,6 +90,8 @@ export interface Channel {
 export interface Group {
   id: string;
   name: string;
+  /** A foto da constelação: "g:<id>" (galeria do universo), "u:<chave>" (foto enviada) ou null (figura de constelação padrão). */
+  icon: string | null;
   /** True se você é o Comandante (dono). Para decidir o que mostrar, use `permissions` (lib/roles.ts `can`). */
   isOwner: boolean;
   /** Seu cargo nesta constelação. */
@@ -113,6 +117,11 @@ export interface Invite {
   canRevoke?: boolean;
 }
 
+export type MemberStatus = "in-call" | "online" | "offline";
+
+/** Como a pessoa entrou: criou a constelação, usou o convite com este código, ou "unknown" (membro antigo, de antes do registro). */
+export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string } | { type: "unknown" };
+
 /** Uma pessoa da tripulação (a lista completa, esteja ou não numa chamada). */
 export interface GroupMember {
   id: string;
@@ -123,6 +132,14 @@ export interface GroupMember {
   banner: string | null;
   frame: string | null;
   badge: string | null;
+  /** Em chamada (num canal desta constelação), online (app aberto) ou offline (ou invisível). */
+  status: MemberStatus;
+  /** Quando entrou na constelação, ou null em membros antigos (a data não foi registrada). */
+  joinedAt: number | null;
+  /** Só o Comandante recebe estes três (para os outros vêm null): o @usuário, quando a conta foi criada e como a pessoa entrou. */
+  username: string | null;
+  accountCreatedAt: number | null;
+  origin: MemberOrigin | null;
   /** Você pode expulsar esta pessoa DA CONSTELAÇÃO (ela perde o acesso e só volta com convite). */
   canKick: boolean;
   /** Você pode tirar esta pessoa DA CHAMADA (ela continua na constelação e pode entrar de novo). */
@@ -340,8 +357,29 @@ export async function fetchGroups(): Promise<Group[]> {
   return data.groups;
 }
 
-export async function createGroup(name: string): Promise<Group> {
-  const data = await postJson<{ group: Group }>("/api/groups", { name });
+/** Cria a constelação. `icon` é opcional e só aceita uma da galeria ("g:sol"); a foto enviada vem depois, por `uploadGroupIcon`. */
+export async function createGroup(name: string, icon?: string | null): Promise<Group> {
+  const data = await postJson<{ group: Group }>("/api/groups", icon ? { name, icon } : { name });
+  return data.group;
+}
+
+/** Só o Comandante: troca o nome e/ou a foto da galeria (`icon: null` volta à figura de constelação). */
+export async function updateGroup(groupId: string, edit: { name?: string; icon?: string | null }): Promise<Group> {
+  const data = await request<{ group: Group }>(`/api/groups/${encodeURIComponent(groupId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(edit),
+  });
+  return data.group;
+}
+
+/** Só o Comandante: envia a foto da constelação (já recortada e reduzida por `prepareAvatarPhoto`). */
+export async function uploadGroupIcon(groupId: string, photo: Blob): Promise<Group> {
+  const data = await request<{ group: Group }>(`/api/groups/${encodeURIComponent(groupId)}/icon/photo`, {
+    method: "PUT",
+    headers: { "Content-Type": photo.type },
+    body: photo,
+  });
   return data.group;
 }
 
@@ -424,6 +462,7 @@ export type AuditAction =
   | "member.ban"
   | "member.unban"
   | "owner.transfer"
+  | "group.edit"
   | "channel.create"
   | "channel.delete"
   | "invite.revoke"

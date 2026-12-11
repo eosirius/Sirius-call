@@ -4,13 +4,16 @@ import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
 import { isDirectChannel } from "../../lib/chat/direct";
-import { canModerateMessage } from "../../lib/roles";
+import { can, canModerateMessage } from "../../lib/roles";
 import { buildCommands } from "../../lib/commands";
 import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
 import DirectChat from "../chat/DirectChat";
 import FriendsPanel from "../friends/FriendsPanel";
+import EditGroupDialog from "../groups/EditGroupDialog";
 import InviteDialog from "../invites/InviteDialog";
+import MemberSidebar from "../members/MemberSidebar";
+import MembersManager from "../members/MembersManager";
 import AddGroupDialog from "../lobby/AddGroupDialog";
 import QuickRoomDialog from "../lobby/QuickRoomDialog";
 import type { SettingsTabId } from "../settings/settingsTabs";
@@ -18,6 +21,28 @@ import CommandPalette from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
+
+const MEMBERS_OPEN_KEY = "discord-lite:members-open";
+
+/** A lista lateral de membros lembra se estava aberta. Na primeira vez, abre só em telas largas (para não apertar a chamada). */
+function loadMembersOpen(): boolean {
+  try {
+    const saved = window.localStorage.getItem(MEMBERS_OPEN_KEY);
+    if (saved === "1") return true;
+    if (saved === "0") return false;
+  } catch {
+    // Sem armazenamento (modo privado): vale o padrão.
+  }
+  return window.innerWidth >= 1280;
+}
+
+function saveMembersOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(MEMBERS_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Só uma comodidade: se não der para guardar, tudo continua funcionando.
+  }
+}
 
 /** O chat aberto, para a área principal decidir onde colocá-lo. */
 export interface ChatSlot {
@@ -73,7 +98,12 @@ interface AppFrameProps {
 export default function AppFrame(props: AppFrameProps) {
   const { user, groups, viewed, onOpenSettings } = props;
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [membersOpen, setMembersOpen] = useState(false);
+  // A lista lateral de membros (fixa no computador). O painel de tripulação com abas (em chamada, banidos, registro) abre por cima dela.
+  const [membersOpen, setMembersOpen] = useState(loadMembersOpen);
+  const [crewOpen, setCrewOpen] = useState(false);
+  // A tela detalhada de membros e a edição de nome/foto (só o Comandante).
+  const [managing, setManaging] = useState(false);
+  const [editing, setEditing] = useState<Group | null>(null);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const friends = useFriends();
   const [addingGroup, setAddingGroup] = useState(false);
@@ -83,14 +113,32 @@ export default function AppFrame(props: AppFrameProps) {
   const togglePalette = useCallback(() => setPaletteOpen((open) => !open), []);
   useCommandShortcut(togglePalette);
 
+  const toggleMembers = useCallback(() => {
+    setFriendsOpen(false);
+    setMembersOpen((open) => {
+      saveMembersOpen(!open);
+      return !open;
+    });
+  }, []);
+
+  // Trocar de constelação fecha a gestão de membros (ela é da constelação em que foi aberta).
+  const viewedId = viewed?.id ?? null;
+  useEffect(() => {
+    setManaging(false);
+    setCrewOpen(false);
+  }, [viewedId]);
+  // Se o cargo muda (ou a constelação some), a tela de gestão não fica aberta sem a permissão.
+  const managingAllowed = viewed !== null && can(viewed, "members.manage");
+  useEffect(() => {
+    if (!managingAllowed) setManaging(false);
+  }, [managingAllowed]);
+
   const actions: FrameActions = {
     openPalette: () => setPaletteOpen(true),
-    toggleMembers: () => {
-      setFriendsOpen(false);
-      setMembersOpen((open) => !open);
-    },
+    toggleMembers,
     toggleFriends: () => {
       if (!friends.enabled) return;
+      // A lista de amigos abre no mesmo canto: a de membros sai da frente (sem mudar o que a pessoa escolheu guardar).
       setMembersOpen(false);
       setFriendsOpen((open) => !open);
     },
@@ -160,10 +208,9 @@ export default function AppFrame(props: AppFrameProps) {
         openAddGroup: () => setAddingGroup(true),
         openQuickRoom: () => setQuickRoomOpen(true),
         inviteTo: setInvitingTo,
-        toggleMembers: () => {
-          setFriendsOpen(false);
-          setMembersOpen((open) => !open);
-        },
+        toggleMembers,
+        editGroup: setEditing,
+        manageMembers: () => setManaging(true),
         openFriends: friends.enabled
           ? () => {
               setMembersOpen(false);
@@ -178,7 +225,7 @@ export default function AppFrame(props: AppFrameProps) {
         })),
         logout: onLogout,
       }),
-    [groups, viewed, currentRoom, onJoinChannel, openChat, onView, onOpenSettings, onLogout, friends.enabled, friends.overview]
+    [groups, viewed, currentRoom, onJoinChannel, openChat, onView, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers]
   );
 
   return (
@@ -194,16 +241,19 @@ export default function AppFrame(props: AppFrameProps) {
         onAddGroup={actions.openAddGroup}
         onQuickRoom={actions.openQuickRoom}
         onInvite={setInvitingTo}
+        onEdit={setEditing}
+        onManageMembers={() => setManaging(true)}
         onChanged={props.refresh}
         onJoinChannel={onJoinChannel}
         onOpenPalette={actions.openPalette}
         onToggleMembers={actions.toggleMembers}
+        membersOpen={membersOpen}
         onToggleFriends={actions.toggleFriends}
         onOpenSettings={onOpenSettings}
         onLogout={onLogout}
       />
 
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <TopBar
           user={user}
           groups={groups}
@@ -215,10 +265,13 @@ export default function AppFrame(props: AppFrameProps) {
           onAddGroup={actions.openAddGroup}
           onQuickRoom={actions.openQuickRoom}
           onInvite={setInvitingTo}
+          onEdit={setEditing}
+          onManageMembers={() => setManaging(true)}
           onChanged={props.refresh}
           onJoinChannel={onJoinChannel}
           onOpenPalette={actions.openPalette}
           onToggleMembers={actions.toggleMembers}
+          membersOpen={membersOpen}
         />
 
         <div className="flex min-h-0 flex-1 flex-col px-2 pt-2 md:px-3 md:pt-3">
@@ -226,9 +279,21 @@ export default function AppFrame(props: AppFrameProps) {
         </div>
 
         {props.dock(actions)}
+
+        {managing && viewed && managingAllowed && <MembersManager key={viewed.id} group={viewed} onClose={() => setManaging(false)} onChanged={props.refresh} />}
       </div>
 
-      {membersOpen && <MembersPanel group={viewed} onClose={() => setMembersOpen(false)} onChanged={props.refresh} />}
+      {membersOpen && viewed && (
+        <MemberSidebar
+          key={viewed.id}
+          group={viewed}
+          onClose={toggleMembers}
+          onOpenCrew={() => setCrewOpen(true)}
+          onManage={() => setManaging(true)}
+        />
+      )}
+
+      {crewOpen && <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />}
 
       {friendsOpen && friends.enabled && (
         <FriendsPanel
@@ -261,6 +326,8 @@ export default function AppFrame(props: AppFrameProps) {
       )}
 
       {invitingTo && <InviteDialog group={invitingTo} onClose={() => setInvitingTo(null)} />}
+
+      {editing && <EditGroupDialog group={editing} onClose={() => setEditing(null)} onSaved={props.refresh} />}
 
       {quickRoomOpen && (
         <QuickRoomDialog

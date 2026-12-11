@@ -24,10 +24,14 @@ interface SidebarProps {
   onAddGroup: () => void;
   onQuickRoom: () => void;
   onInvite: (group: Group) => void;
+  onEdit: (group: Group) => void;
+  onManageMembers: (group: Group) => void;
   onChanged: () => Promise<void>;
   onJoinChannel: (channel: Channel) => void;
   onOpenPalette: () => void;
   onToggleMembers: () => void;
+  /** A lista lateral de membros está aberta (destaca o botão). */
+  membersOpen: boolean;
   onToggleFriends: () => void;
   onOpenSettings: (tab?: SettingsTabId) => void;
   /** Só no lobby: mostra o botão de sair da conta. */
@@ -122,7 +126,7 @@ export default function Sidebar(props: SidebarProps) {
         <RailButton label="Início" active={openChannelId === null} onClick={closeChat}>
           <HomeIcon className="h-5 w-5" />
         </RailButton>
-        <RailButton label="Ver tripulação" onClick={props.onToggleMembers}>
+        <RailButton label={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"} active={props.membersOpen} onClick={props.onToggleMembers}>
           <UsersIcon className="h-5 w-5" />
         </RailButton>
         {friends.enabled && (
@@ -170,6 +174,8 @@ export default function Sidebar(props: SidebarProps) {
             onAddGroup={props.onAddGroup}
             onQuickRoom={props.onQuickRoom}
             onInvite={props.onInvite}
+            onEdit={props.onEdit}
+            onManageMembers={props.onManageMembers}
             onChanged={props.onChanged}
             manageOnly
           />
@@ -181,6 +187,18 @@ export default function Sidebar(props: SidebarProps) {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {!viewed && !quickRoom && (
             <p className="mt-4 px-2 text-sm text-gray-400">Escolha ou crie uma constelação para ver os canais.</p>
+          )}
+
+          {/* o Comandante abre a tela detalhada de membros por aqui (também está no menu da constelação) */}
+          {viewed && can(viewed, "members.manage") && (
+            <button
+              type="button"
+              onClick={() => props.onManageMembers(viewed)}
+              className={`${rowBase} mt-3 text-gray-300 hover:bg-surface-700/70 hover:text-white`}
+            >
+              <UsersIcon className="h-4 w-4 shrink-0 opacity-80" />
+              <span className="min-w-0 flex-1 truncate">Membros</span>
+            </button>
           )}
 
           {(viewed || quickRoom) && (

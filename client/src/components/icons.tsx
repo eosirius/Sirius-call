@@ -227,3 +227,24 @@ export const HashIcon = (p: IconProps) => (
     <line x1="16" x2="14" y1="3" y2="21" />
   </Svg>
 );
+
+export const CrownIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8z" />
+    <line x1="5" x2="19" y1="19" y2="19" />
+  </Svg>
+);
+
+export const LinkIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1" />
+    <path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
+  </Svg>
+);
+
+export const PencilIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
+    <line x1="14" x2="18" y1="7" y2="11" />
+  </Svg>
+);

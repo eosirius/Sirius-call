@@ -27,6 +27,8 @@ export function describeAudit(entry: AuditEntry): string {
       const now = entry.detail === "moderator" ? " (agora Oficial)" : entry.detail === "member" ? " (agora Tripulante)" : "";
       return `${actor} passou o comando para ${target}${now}`;
     }
+    case "group.edit":
+      return `${actor} alterou ${entry.detail ?? "os dados"} da constelação`;
     case "channel.create":
       return `${actor} criou o canal ${channel}`;
     case "channel.delete":

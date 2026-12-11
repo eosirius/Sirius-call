@@ -35,6 +35,8 @@ export interface ChannelView {
 export interface GroupView {
   id: string;
   name: string;
+  /** A foto da constelação ("g:<id>" da galeria, "u:<chave>" enviada) ou null (figura de constelação padrão). */
+  icon: string | null;
   /** True se quem pediu é o Comandante (dono). Continua aqui por compatibilidade; o app usa `role` e `permissions`. */
   isOwner: boolean;
   /** O cargo de quem pediu neste grupo. */
@@ -56,6 +58,7 @@ export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], su
     return {
       id: group.id,
       name: group.name,
+      icon: group.icon ?? null,
       isOwner: role === "owner",
       role,
       permissions: permissionsOf(role),

@@ -143,6 +143,24 @@ export interface GroupRecord {
   audit?: AuditEntry[];
   channels: ChannelRecord[];
   createdAt: number;
+  /**
+   * A foto da constelação: "g:<id>" (galeria do universo, groups/icons.ts) ou "u:<chave>" (foto enviada pelo Comandante).
+   * Sem o campo (grupos antigos) ou null = sem foto: o app mostra a figura de constelação de sempre.
+   */
+  icon?: string | null;
+  /**
+   * Quando e como cada pessoa entrou (id da pessoa -> registro). Só existe para quem entrou depois que este recurso foi ao ar
+   * (e para o criador de grupos novos); quem não tem registro é membro antigo: a data de entrada é desconhecida.
+   */
+  memberInfo?: Record<string, MemberJoin>;
+}
+
+/** Como uma pessoa entrou na constelação. */
+export interface MemberJoin {
+  joinedAt: number;
+  /** "creator" = criou a constelação; "invite" = entrou com um convite (o código fica gravado mesmo que o convite seja revogado depois). */
+  via: "creator" | "invite";
+  code?: string;
 }
 
 /** Alguém banido de uma constelação (só contas: o id de convidado é temporário). */
@@ -161,6 +179,7 @@ export type AuditAction =
   | "member.ban"
   | "member.unban"
   | "owner.transfer"
+  | "group.edit"
   | "channel.create"
   | "channel.delete"
   | "invite.revoke"

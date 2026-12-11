@@ -24,7 +24,9 @@ export type Permission =
   | "messages.moderate"
   | "members.ban"
   | "audit.view"
-  | "owner.transfer";
+  | "owner.transfer"
+  | "group.edit"
+  | "members.manage";
 
 export const PERMISSIONS: readonly Permission[] = [
   "channels.create",
@@ -38,6 +40,9 @@ export const PERMISSIONS: readonly Permission[] = [
   "members.ban",
   "audit.view",
   "owner.transfer",
+  // Só o Comandante: trocar o nome e a foto da constelação, e ver a tabela detalhada de membros (de onde entraram, convites usados).
+  "group.edit",
+  "members.manage",
 ];
 
 const GRANTS: Record<Role, ReadonlySet<Permission>> = {

@@ -1,8 +1,24 @@
 import { isGuestId } from "../auth/sessions.js";
+import { presenceOf } from "../friends/friends.js";
+import type { CallRoom } from "../friends/view.js";
+import { subjectOfIdentity } from "../profile/activity.js";
 import { getPublicProfile } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
+import { channelRoomName } from "./groups.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { can, outranks, rankOf, roleOf, type Role } from "./roles.js";
+
+/** O que a lista mostra de cada pessoa: em chamada (num canal desta constelação), online (com o app aberto) ou offline (ou invisível). */
+export type MemberStatus = "in-call" | "online" | "offline";
+
+/** Como a pessoa entrou. "unknown" = membro antigo, de antes de o app registrar isso. */
+export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string } | { type: "unknown" };
+
+/** O que o servidor sabe agora sobre quem está conectado (as salas do LiveKit e as conexões de tempo real). */
+export interface PresenceContext {
+  rooms: CallRoom[];
+  isOnline: (id: string) => boolean;
+}
 
 /** Uma pessoa da tripulação, para a lista completa (quem está ou não numa chamada). */
 export interface MemberView {
@@ -15,6 +31,13 @@ export interface MemberView {
   banner: string | null;
   frame: string | null;
   badge: string | null;
+  status: MemberStatus;
+  /** Quando entrou na constelação (ms), ou null se é um membro antigo e a data não foi registrada. */
+  joinedAt: number | null;
+  /** SÓ para quem tem "members.manage" (o Comandante), senão null: o @usuário, a criação da conta e como a pessoa entrou. */
+  username: string | null;
+  accountCreatedAt: number | null;
+  origin: MemberOrigin | null;
   /** Quem pediu pode expulsar esta pessoa DA CONSTELAÇÃO (tem a permissão e nível maior). */
   canKick: boolean;
   /** Quem pediu pode tirar esta pessoa DA CHAMADA (ela continua na constelação). */
@@ -28,11 +51,23 @@ export interface MemberView {
 }
 
 /** Todos os membros do grupo, do cargo mais alto para o mais baixo (e por nome). Qualquer membro pode ver a lista. */
-export function listMembers(db: DbStore, actorId: string, groupId: string): GroupResult<MemberView[]> {
+export function listMembers(db: DbStore, actorId: string, groupId: string, presence: PresenceContext): GroupResult<MemberView[]> {
   const data = db.get();
   const group = data.groups.find((g) => g.id === groupId);
   const actorRole = group ? roleOf(group, actorId) : null;
   if (!group || !actorRole) return fail("not-found");
+
+  const manage = can(actorRole, "members.manage");
+  const groupRooms = new Set(group.channels.map((c) => channelRoomName(c.id)));
+  const inGroupCall = new Set<string>();
+  const inAnyCall = new Set<string>();
+  for (const room of presence.rooms) {
+    for (const p of room.participants) {
+      const who = subjectOfIdentity(p.identity);
+      inAnyCall.add(who);
+      if (groupRooms.has(room.name)) inGroupCall.add(who);
+    }
+  }
 
   const views: MemberView[] = [];
   for (const id of group.memberIds) {
@@ -45,12 +80,32 @@ export function listMembers(db: DbStore, actorId: string, groupId: string): Grou
     if (name === null) continue; // conta que não existe mais
     const profile = getPublicProfile(db, { kind: guest ? "guest" : "user", subjectId: id });
     const below = id !== actorId && outranks(actorRole, role);
+    const account = guest ? undefined : data.users.find((u) => u.id === id);
+    const join = group.memberInfo?.[id];
+    // Quem está invisível aparece offline (como na lista de amigos); para a própria pessoa, que está pedindo a lista, vale online.
+    const hidden = id !== actorId && presenceOf(db, id) === "invisible";
+    const status: MemberStatus = hidden ? "offline" : inGroupCall.has(id) ? "in-call" : presence.isOnline(id) || inAnyCall.has(id) || id === actorId ? "online" : "offline";
+    // Sem registro: se o Comandante nunca recebeu o comando de outra pessoa, ele criou o grupo (data = criação); os demais são membros antigos.
+    const legacyCreator = !join && group.ownerId === id && !(group.audit ?? []).some((a) => a.action === "owner.transfer");
+    const joinedAt = join ? join.joinedAt : legacyCreator ? group.createdAt : null;
+    const origin: MemberOrigin = join
+      ? join.via === "invite" && join.code
+        ? { type: "invite", code: join.code }
+        : { type: "creator" }
+      : legacyCreator
+        ? { type: "creator" }
+        : { type: "unknown" };
     views.push({
       id,
       name,
       guest,
       role,
       ...profile,
+      status,
+      joinedAt,
+      username: manage && account ? account.usernameKey : null,
+      accountCreatedAt: manage && account ? account.createdAt : null,
+      origin: manage ? origin : null,
       canKick: below && can(actorRole, "members.kick"),
       canDisconnect: below && can(actorRole, "calls.disconnect"),
       canBan: below && !guest && can(actorRole, "members.ban"),

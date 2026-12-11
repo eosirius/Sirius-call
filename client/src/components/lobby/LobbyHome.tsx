@@ -3,7 +3,7 @@ import type { AuthUser, Channel, Group } from "../../lib/api";
 import Avatar from "../Avatar";
 import { ChatIcon, SpeakerIcon } from "../icons";
 import { StarMark } from "../Logo";
-import ConstellationGlyph from "../shell/ConstellationGlyph";
+import GroupIcon from "../groups/GroupIcon";
 
 interface LobbyHomeProps {
   user: AuthUser;
@@ -127,7 +127,7 @@ export default function LobbyHome({ user, groups, viewed, busy, onJoinChannel, o
   return (
     <main className={shell}>
       <header className="flex items-center gap-4">
-        <ConstellationGlyph seed={viewed.id} className="h-14 w-14 shrink-0 text-accent-hover" />
+        <GroupIcon groupId={viewed.id} icon={viewed.icon} glyphClassName="h-14 w-14 shrink-0 text-accent-hover" boxClassName="h-16 w-16" />
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold">{viewed.name}</h1>
           <p className="text-sm text-gray-400">{summary}</p>

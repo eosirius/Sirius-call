@@ -16,10 +16,13 @@ interface TopBarProps {
   onAddGroup: () => void;
   onQuickRoom: () => void;
   onInvite: (group: Group) => void;
+  onEdit: (group: Group) => void;
+  onManageMembers: (group: Group) => void;
   onChanged: () => Promise<void>;
   onJoinChannel: (channel: Channel) => void;
   onOpenPalette: () => void;
   onToggleMembers: () => void;
+  membersOpen: boolean;
 }
 
 const iconButton =
@@ -46,6 +49,8 @@ export default function TopBar(props: TopBarProps) {
         onAddGroup={props.onAddGroup}
         onQuickRoom={props.onQuickRoom}
         onInvite={props.onInvite}
+        onEdit={props.onEdit}
+        onManageMembers={props.onManageMembers}
         onChanged={props.onChanged}
         manageOnly
       />
@@ -71,7 +76,14 @@ export default function TopBar(props: TopBarProps) {
       />
 
       <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
-        <button type="button" onClick={props.onToggleMembers} aria-label="Ver tripulação" title="Ver tripulação" className={iconButton}>
+        <button
+          type="button"
+          onClick={props.onToggleMembers}
+          aria-label={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"}
+          aria-pressed={props.membersOpen}
+          title={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"}
+          className={iconButton}
+        >
           <UsersIcon className="h-5 w-5" />
         </button>
         <button type="button" onClick={props.onOpenPalette} aria-label="Buscar e comandos" title="Buscar e comandos (Ctrl K)" className={iconButton}>
