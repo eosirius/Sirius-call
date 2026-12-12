@@ -430,6 +430,7 @@ html[data-perf="sharing"].ui-leaving #root {
 .stk-flag { animation-name: stk-flag; --t: 1.2s; }
 .stk-burst { animation-name: stk-burst; --t: 2.4s; animation-timing-function: ease-out; }
 .stk-wiggle { animation-name: stk-wiggle; --t: 0.7s; }
+.stk-lift { animation-name: stk-lift; --t: 3s; }
 @keyframes stk-wave { 0%, 100% { transform: rotate(-16deg); } 50% { transform: rotate(16deg); } }
 @keyframes stk-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
 @keyframes stk-hop { 0%, 55%, 100% { transform: translateY(0); } 25% { transform: translateY(-7px); } }
@@ -450,6 +451,7 @@ html[data-perf="sharing"].ui-leaving #root {
 @keyframes stk-grow { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
 @keyframes stk-flag { 0%, 100% { transform: skewY(-7deg) scaleX(1); } 50% { transform: skewY(7deg) scaleX(0.92); } }
 @keyframes stk-burst { 0% { transform: scale(0); opacity: 0; } 20% { opacity: 1; } 70% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
+@keyframes stk-lift { 0%, 30%, 100% { transform: rotate(0deg); } 50%, 70% { transform: rotate(-24deg); } }
 @keyframes stk-wiggle { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 html[data-perf="sharing"] .stk-k,
 html[data-banner-motion="off"] .stk-k {

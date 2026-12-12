@@ -1,8 +1,14 @@
-import type { ComponentType } from "react";
+import { createContext, useContext, type ComponentType } from "react";
 
 // Os bonecos do Sirius-call: sete estrelas de Órion e a "Estrela escura", todos em estilo anime.
 // Cada um é um SVG pequeno (64x64) desenhado à mão, sem imagem nenhuma e quase sem peso. Cada estrela tem a cor e a
 // "personalidade" dela. Os desenhos são estáticos (nada se mexe), para não pesar durante as chamadas.
+
+/**
+ * Modo "recortado": com `true` o desenho sai sem o fundo de céu, o anel de luz e a vinheta (só o boneco, de cabelo a ombros),
+ * para as figurinhas (components/stickers). Nos retratos normais continua `false`.
+ */
+export const BareContext = createContext(false);
 
 /** Mesma lista do servidor (server/src/profile/avatars.ts). */
 export const ORION_IDS = ["betelgeuse", "rigel", "bellatrix", "alnilam", "alnitak", "mintaka", "saiph", "escura", "meissa", "hatysa", "tabit"] as const;
@@ -36,6 +42,7 @@ export interface OrionInfo {
 
 /** Fundo do boneco: céu noturno escuro, um brilho suave na cor da estrela e um anel fino de luz, como nos retratos de anime. */
 function Sky({ id, inner, mid, outer }: { id: string; inner: string; mid: string; outer: string }) {
+  if (useContext(BareContext)) return null;
   return (
     <>
       <defs>
@@ -194,6 +201,7 @@ const SHOULDERS_M = "M2 64C2 54 14 49 26 48l6 5 6-5c12 1 26 6 26 16z";
 function styled(Art: ComponentType<ArtProps>, strands: boolean): ComponentType<ArtProps> {
   return function Styled({ u }: ArtProps) {
     const id = `sty-${u}`;
+    const bare = useContext(BareContext);
     return (
       <>
         <Art u={u} />
@@ -204,13 +212,17 @@ function styled(Art: ComponentType<ArtProps>, strands: boolean): ComponentType<A
             <path d="M19.500 24q-.8 8 1.500 14M44.500 24q.8 8-1.500 14" stroke="#fff" strokeWidth="0.45" opacity="0.2" />
           </g>
         )}
-        <defs>
-          <linearGradient id={`${id}-vig`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0.55" stopColor="#000" stopOpacity="0" />
-            <stop offset="1" stopColor="#000" stopOpacity="0.55" />
-          </linearGradient>
-        </defs>
-        <rect width="64" height="64" fill={`url(#${id}-vig)`} />
+        {!bare && (
+          <>
+            <defs>
+              <linearGradient id={`${id}-vig`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0.55" stopColor="#000" stopOpacity="0" />
+                <stop offset="1" stopColor="#000" stopOpacity="0.55" />
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" fill={`url(#${id}-vig)`} />
+          </>
+        )}
       </>
     );
   };
@@ -450,6 +462,7 @@ function Saiph({ u }: ArtProps) {
 // imagem de referência do tema Escuro.
 function Escura({ u }: ArtProps) {
   const id = `esc-${u}`;
+  const bare = useContext(BareContext);
   return (
     <>
       <defs>
@@ -469,19 +482,23 @@ function Escura({ u }: ArtProps) {
           <stop offset="1" stopColor="#7C3AED" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="64" height="64" fill={`url(#${id}-sky)`} />
-      {/* estrelas e a sombra do buraco negro, à esquerda */}
-      <g fill="#fff">
-        <circle cx="9" cy="10" r="0.7" opacity="0.8" />
-        <circle cx="55" cy="12" r="0.8" opacity="0.7" />
-        <circle cx="57" cy="40" r="0.6" opacity="0.6" />
-        <circle cx="13" cy="24" r="0.6" opacity="0.5" />
-      </g>
-      <circle cx="9" cy="40" r="8" fill="#000" />
-      <ellipse cx="9" cy="40" rx="13" ry="3" fill="none" stroke="#F97316" strokeWidth="1" opacity="0.55" transform="rotate(-18 9 40)" />
-      {/* aro violeta de luz */}
-      <circle cx="32" cy="32" r="29" fill="none" stroke="#7C3AED" strokeWidth="4" opacity="0.25" />
-      <circle cx="32" cy="32" r="29" fill="none" stroke="#A78BFA" strokeWidth="1.600" opacity="0.95" />
+      {!bare && (
+        <>
+          <rect width="64" height="64" fill={`url(#${id}-sky)`} />
+          {/* estrelas e a sombra do buraco negro, à esquerda */}
+          <g fill="#fff">
+            <circle cx="9" cy="10" r="0.7" opacity="0.8" />
+            <circle cx="55" cy="12" r="0.8" opacity="0.7" />
+            <circle cx="57" cy="40" r="0.6" opacity="0.6" />
+            <circle cx="13" cy="24" r="0.6" opacity="0.5" />
+          </g>
+          <circle cx="9" cy="40" r="8" fill="#000" />
+          <ellipse cx="9" cy="40" rx="13" ry="3" fill="none" stroke="#F97316" strokeWidth="1" opacity="0.55" transform="rotate(-18 9 40)" />
+          {/* aro violeta de luz */}
+          <circle cx="32" cy="32" r="29" fill="none" stroke="#7C3AED" strokeWidth="4" opacity="0.25" />
+          <circle cx="32" cy="32" r="29" fill="none" stroke="#A78BFA" strokeWidth="1.600" opacity="0.95" />
+        </>
+      )}
       {/* cabelo: atrás, com um fio solto no alto */}
       <path d="M17.500 22C15 31 16.500 38 21 42l3-9-1-9z" fill={`url(#${id}-hair)`} />
       <path d="M17 20C17 9 24 6 32 6s15 3 15 14z" fill={`url(#${id}-hair)`} />
