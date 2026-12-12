@@ -99,7 +99,7 @@ chatRouter.get("/:channelId/messages", async (req, res, next) => {
   }
 });
 
-// POST /api/chat/:channelId/messages  { body, replyTo? }  ou  { sticker: "s:rigel.oi", replyTo? }   (replyTo = id da mensagem respondida)
+// POST /api/chat/:channelId/messages  { body, replyTo? }  ou  { sticker: "s:oi", replyTo? }   (replyTo = id da mensagem respondida)
 // Numa conversa direta com quem não é amigo (mas dividem uma constelação), a primeira mensagem cria uma solicitação de mensagem.
 chatRouter.post("/:channelId/messages", async (req, res, next) => {
   try {

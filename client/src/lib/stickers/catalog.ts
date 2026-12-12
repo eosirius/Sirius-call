@@ -1,90 +1,123 @@
-import { HERO_IDS, heroInfo, type HeroId } from "../avatars/heroes";
-import { ORION_IDS, orionInfo, type OrionId } from "../avatars/orion";
+import { STICKER_IMAGES } from "./images";
 
-// Figurinhas do chat. A arte (SVG) fica em components/stickers/StickerArt.tsx; aqui ficam as listas, os nomes e as
-// descrições das cenas. As REGRAS (quem pode usar cada uma) são do servidor: server/src/chat/stickers.ts.
+// Figurinhas do chat. A arte são imagens WebP com fundo transparente (assets/stickers/, listadas em images.ts); o efeito
+// de brilho das raras e as animações ficam em components/stickers/StickerArt.tsx + styles/index.css. As REGRAS (quem pode
+// usar cada uma) são do servidor: server/src/chat/stickers.ts (a lista de livres abaixo é espelhada lá).
 //
 // Dois tipos de id:
-//  - "s:<avatar>.<ação>"  livres: cada um dos 17 avatares (11 de Órion + 6 de conquista) em cada uma das 12 ações.
-//  - "r:<id>"             raras: abrem só para quem ganhou a(s) conquista(s) (o servidor confere e informa o progresso).
+//  - "s:<nome>"  livres: todo mundo pode usar. <nome> é o do arquivo (sem ".webp").
+//  - "r:<id>"    raras: abrem só para quem ganhou a(s) conquista(s) (o servidor confere e informa o progresso).
+// Ids antigos "s:<avatar>.<ação>" (do pacote de bonecos anterior) só existem em mensagens velhas: `legacyFreeName` os traduz.
 
-/** Mesma lista do servidor (server/src/chat/stickers.ts). */
-export const STICKER_ACTIONS = ["oi", "joinha", "haha", "amei", "gg", "zzz", "cafe", "pipoca", "festa", "mic", "game", "foguete"] as const;
-export type StickerAction = (typeof STICKER_ACTIONS)[number];
+/** Como a figurinha se mexe (só transform, em loop). Os movimentos estão em styles/index.css (`.stk-img[data-a=...]`). */
+export type StickerMotion = "bob" | "wiggle" | "pop" | "shake" | "sway" | "bounce" | "spin" | "twinkle" | "sob" | "laugh" | "float";
 
-export type StickerAvatarId = OrionId | HeroId;
-export const STICKER_AVATARS: readonly StickerAvatarId[] = [...ORION_IDS, ...HERO_IDS];
+export type FreePack = "carinhas" | "textos" | "cosmos";
 
-export interface ActionInfo {
-  id: StickerAction;
-  /** O texto curto da faixa da figurinha. */
-  caption: string;
-  /** A cena, em palavras (aparece no nome e na descrição da figurinha). */
-  scene: string;
+export interface FreeInfo {
+  /** O nome do arquivo. O id completo é "s:<nome>". */
+  name: string;
+  /** O nome falado (vai no título e no texto alternativo). */
+  title: string;
+  pack: FreePack;
+  motion: StickerMotion;
 }
 
-export const ACTIONS: Record<StickerAction, ActionInfo> = {
-  oi: { id: "oi", caption: "Oi!", scene: "acenando um oi" },
-  joinha: { id: "joinha", caption: "Joinha!", scene: "mandando um joinha" },
-  haha: { id: "haha", caption: "Haha!", scene: "chorando de rir" },
-  amei: { id: "amei", caption: "Amei!", scene: "soltando corações" },
-  gg: { id: "gg", caption: "GG!", scene: "erguendo o troféu de GG" },
-  zzz: { id: "zzz", caption: "Zzz...", scene: "dormindo" },
-  cafe: { id: "cafe", caption: "Café!", scene: "tomando um café" },
-  pipoca: { id: "pipoca", caption: "Pipoca!", scene: "comendo pipoca, só assistindo" },
-  festa: { id: "festa", caption: "Festa!", scene: "de chapéu de festa" },
-  mic: { id: "mic", caption: "No mic!", scene: "falando no microfone" },
-  game: { id: "game", caption: "Bora!", scene: "de controle na mão, pronto para jogar" },
-  foguete: { id: "foguete", caption: "Decolou!", scene: "decolando num foguete" },
-};
+const free = (name: string, title: string, pack: FreePack, motion: StickerMotion): FreeInfo => ({ name, title, pack, motion });
 
-export function avatarName(avatar: StickerAvatarId): string {
-  return (ORION_IDS as readonly string[]).includes(avatar) ? orionInfo(avatar as OrionId).name : heroInfo(avatar as HeroId).name;
-}
+/** As figurinhas livres. Mesmos nomes do servidor (a ordem pode variar: o teste routes14 compara como conjunto). */
+export const FREE_STICKERS: readonly FreeInfo[] = [
+  free("altair-serio", "Altair sério", "carinhas", "bob"),
+  free("altair-bravo", "Altair bravo", "carinhas", "shake"),
+  free("altair-confuso", "Altair confuso", "carinhas", "wiggle"),
+  free("vega-chorando", "Vega chorando", "carinhas", "sob"),
+  free("rigel-serio", "Rigel sério", "carinhas", "bob"),
+  free("rigel-oculos", "Rigel de óculos escuros", "carinhas", "bob"),
+  free("rigel-reticencias", "Rigel sem palavras", "carinhas", "bob"),
+  free("rigel-brilho", "Rigel cheio de energia", "carinhas", "twinkle"),
+  free("spica-paz", "Spica piscando com sinal de paz", "carinhas", "wiggle"),
+  free("spica-oculos", "Spica de óculos escuros", "carinhas", "bob"),
+  free("spica-duvida", "Spica em dúvida", "carinhas", "wiggle"),
+  free("antares-sorriso", "Antares com um sorrisão", "carinhas", "bounce"),
+  free("antares-rindo", "Antares morrendo de rir", "carinhas", "laugh"),
+  free("mira-coracao", "Mira fazendo coração com as mãos", "carinhas", "pop"),
+  free("mira-timida", "Mira tímida", "carinhas", "pop"),
+  free("mira-brava", "Mira brava", "carinhas", "shake"),
+  free("algol-pensativo", "Algol pensativo", "carinhas", "bob"),
+  free("algol-facepalm", "Algol com a mão no rosto", "carinhas", "sway"),
+  free("algol-susto", "Algol levando um susto", "carinhas", "pop"),
+  free("algol-cool", "Algol de óculos escuros", "carinhas", "bob"),
+  free("lyra-calma", "Lyra calma", "carinhas", "sway"),
+  free("lyra-dormindo", "Lyra dormindo com o gatinho", "carinhas", "sway"),
+  free("lyra-surpresa", "Lyra surpresa", "carinhas", "pop"),
+  free("lyra-soneca", "Lyra tirando uma soneca", "carinhas", "sway"),
+  free("lyra-amor", "Lyra abraçada num coração", "carinhas", "pop"),
+  free("lyra-emburrada", "Lyra emburrada", "carinhas", "shake"),
+  free("oi", "Oi!", "carinhas", "bounce"),
+  free("cafe", "Café", "carinhas", "bob"),
+  free("gg", "GG", "textos", "pop"),
+  free("boa", "Boa!", "textos", "bob"),
+  free("valeu", "Valeu!", "textos", "pop"),
+  free("kkkk", "Kkkk", "textos", "laugh"),
+  free("afk", "Tô AFK", "textos", "sway"),
+  free("brb", "Brb", "textos", "bob"),
+  free("socorro", "Socorro!", "textos", "shake"),
+  free("obrigado", "Muito obrigado!", "textos", "pop"),
+  free("gato-estiloso", "Gato de óculos escuros", "cosmos", "bob"),
+  free("planeta", "Planeta", "cosmos", "sway"),
+  free("astronauta", "Astronauta mandando joinha", "cosmos", "float"),
+];
 
-export function avatarColor(avatar: StickerAvatarId): string {
-  return (ORION_IDS as readonly string[]).includes(avatar) ? orionInfo(avatar as OrionId).color : heroInfo(avatar as HeroId).color;
-}
+export const FREE_PACKS: readonly { id: FreePack | "tudo"; label: string }[] = [
+  { id: "tudo", label: "Tudo" },
+  { id: "carinhas", label: "Carinhas" },
+  { id: "textos", label: "Textos" },
+  { id: "cosmos", label: "Cosmos" },
+];
 
-export const freeStickerId = (avatar: StickerAvatarId, action: StickerAction): string => `s:${avatar}.${action}`;
+const FREE_BY_NAME = new Map(FREE_STICKERS.map((f) => [f.name, f]));
 
-/** O "Pacote inicial": 24 figurinhas variadas, com todos os avatares, para quem quer só escolher e mandar. */
-export const STARTER_PACK: readonly string[] = [
-  ["betelgeuse", "foguete"], ["rigel", "joinha"], ["bellatrix", "amei"], ["alnilam", "gg"], ["alnitak", "cafe"], ["mintaka", "haha"],
-  ["saiph", "festa"], ["escura", "zzz"], ["meissa", "oi"], ["hatysa", "pipoca"], ["tabit", "game"], ["campeao", "gg"],
-  ["lenda", "festa"], ["mestre", "mic"], ["comandante", "joinha"], ["sombra", "zzz"], ["guardiao", "oi"], ["rigel", "oi"],
-  ["bellatrix", "pipoca"], ["saiph", "game"], ["escura", "amei"], ["mintaka", "mic"], ["tabit", "haha"], ["alnitak", "joinha"],
-].map(([avatar, action]) => freeStickerId(avatar as StickerAvatarId, action as StickerAction));
+export const freeStickerId = (name: string): string => `s:${name}`;
+
+/** Os destaques do começo do seletor ("Tudo"): uma mistura de reações, textos e cosmos. */
+export const HIGHLIGHT_NAMES: readonly string[] = [
+  "oi", "gg", "boa", "valeu", "kkkk", "antares-rindo", "mira-coracao", "lyra-amor",
+  "cafe", "altair-bravo", "vega-chorando", "algol-susto", "rigel-oculos", "spica-paz", "afk", "brb",
+];
 
 // ---- Raras ----------------------------------------------------------------------------------------
+
+/** 1 = brilho na cor do tema; 2 = dourada; 3 = lendária (arco-íris girando). */
+export type RareTier = 1 | 2 | 3;
 
 export interface RareInfo {
   /** O id completo: "r:<id>". O <id> é o da conquista (ou um nome próprio quando exige várias). */
   id: string;
-  /** O avatar que aparece na figurinha. */
-  avatar: StickerAvatarId;
-  /** O título (o nome da conquista) e o texto da faixa. */
+  /** O nome do arquivo da imagem. */
+  image: string;
+  /** O título (o nome da conquista). */
   name: string;
   /** A cena, em palavras. */
   scene: string;
   /** O contexto: o que a figurinha representa. */
   context: string;
+  tier: RareTier;
 }
 
 export const RARE_STICKERS: readonly RareInfo[] = [
-  { id: "r:voz-1h", avatar: "rigel", name: "Primeira Conversa", scene: "Rigel de headset, dizendo \"Alô?\" no primeiro papo em chamada.", context: "Marco de voz: a primeira hora em chamadas com mais gente." },
-  { id: "r:voz-10h", avatar: "comandante", name: "Papo de Constelação", scene: "O Comandante da Frota diante do painel de comando, com o mapa de estrelas ao fundo.", context: "Marco de voz: 10 horas conversando em chamadas." },
-  { id: "r:voz-50h", avatar: "campeao", name: "Rádio Sirius", scene: "O Campeão Cósmico ao lado da torre de rádio, transmitindo ondas pelo céu.", context: "Marco de voz: 50 horas em chamadas. A voz da constelação." },
-  { id: "r:live-10min", avatar: "betelgeuse", name: "No Ar", scene: "Betelgeuse com a placa vermelha de \"NO AR\" acesa.", context: "Marco de transmissão: a primeira transmissão de tela (10 minutos)." },
-  { id: "r:live-5h", avatar: "mestre", name: "Sinal Forte", scene: "O Mestre da Transmissão com a antena parabólica e o sinal no máximo.", context: "Marco de transmissão: 5 horas transmitindo a tela." },
-  { id: "r:watch-5h", avatar: "bellatrix", name: "Plateia", scene: "Bellatrix com o balde de pipoca e o ingresso VIP, só assistindo o show.", context: "Marco de plateia: 5 horas assistindo às transmissões dos amigos." },
-  { id: "r:chat-100", avatar: "sombra", name: "Tagarela", scene: "A Sombra do Vazio cercada de balões de conversa.", context: "Marco de chat: 100 mensagens enviadas." },
-  { id: "r:chat-1000", avatar: "alnilam", name: "Cronista Estelar", scene: "Alnilam com o pergaminho e a pena, registrando a história da constelação.", context: "Marco de chat: 1.000 mensagens enviadas." },
-  { id: "r:dias-7", avatar: "alnitak", name: "Presença", scene: "Alnitak mostrando o calendário com 7 dias marcados.", context: "Marco de constância: o app usado em 7 dias diferentes." },
-  { id: "r:dias-30", avatar: "lenda", name: "Constância", scene: "A Lenda da Constelação com o calendário de 30 dias e a chama acesa.", context: "Marco de constância: o app usado em 30 dias diferentes." },
-  { id: "r:pioneiro-2026", avatar: "mintaka", name: "Pioneiros 2026", scene: "Mintaka fincando a bandeira de 2026 num planeta novo.", context: "Conquista de temporada: 3 horas em chamadas até o fim de 2026." },
-  { id: "r:reveillon-2026", avatar: "saiph", name: "Réveillon 2026", scene: "Saiph brindando debaixo dos fogos da virada.", context: "Conquista de evento: estar numa chamada na virada de 2026 para 2027." },
-  { id: "r:constelacao-completa", avatar: "guardiao", name: "Constelação Completa", scene: "O Guardião Eterno coroado, cercado pelas estrelas de todas as conquistas.", context: "A mais rara: todas as conquistas de uso." },
+  { id: "r:voz-1h", image: "vega-paz", name: "Primeira Conversa", scene: "Vega de fone de ouvido, piscando e fazendo sinal de paz.", context: "Marco de voz: a primeira hora em chamadas com mais gente.", tier: 1 },
+  { id: "r:voz-10h", image: "buraco-negro", name: "Papo de Constelação", scene: "Um buraco negro em espiral, engolindo as horas de conversa.", context: "Marco de voz: 10 horas conversando em chamadas.", tier: 2 },
+  { id: "r:voz-50h", image: "sirius", name: "Rádio Sirius", scene: "A estrela Sirius brilhando no escuro: a voz da constelação.", context: "Marco de voz: 50 horas em chamadas.", tier: 3 },
+  { id: "r:live-10min", image: "antares-mandou-bem", name: "No Ar", scene: "Antares de óculos pixelados: mandou bem na primeira transmissão.", context: "Marco de transmissão: a primeira transmissão de tela (10 minutos).", tier: 1 },
+  { id: "r:live-5h", image: "antares-chamas", name: "Sinal Forte", scene: "Antares em chamas, com o sinal no máximo.", context: "Marco de transmissão: 5 horas transmitindo a tela.", tier: 2 },
+  { id: "r:watch-5h", image: "mira-apaixonada", name: "Plateia", scene: "Mira apaixonada, soltando corações para quem transmite.", context: "Marco de plateia: 5 horas assistindo às transmissões dos amigos.", tier: 1 },
+  { id: "r:chat-100", image: "vega-ideia", name: "Tagarela", scene: "Vega com uma ideia brilhante na ponta da língua.", context: "Marco de chat: 100 mensagens enviadas.", tier: 1 },
+  { id: "r:chat-1000", image: "trofeu", name: "Cronista Estelar", scene: "O troféu dourado de quem já mandou mil mensagens.", context: "Marco de chat: 1.000 mensagens enviadas.", tier: 2 },
+  { id: "r:dias-7", image: "algol-espiando", name: "Presença", scene: "Algol espiando por cima da borda: sempre por aqui.", context: "Marco de constância: o app usado em 7 dias diferentes.", tier: 1 },
+  { id: "r:dias-30", image: "altair-rei", name: "Constância", scene: "Altair de coroa: o rei da constância.", context: "Marco de constância: o app usado em 30 dias diferentes.", tier: 2 },
+  { id: "r:pioneiro-2026", image: "altair-estrela", name: "Pioneiros 2026", scene: "Altair abraçado a uma estrela só dele.", context: "Conquista de temporada: 3 horas em chamadas até o fim de 2026.", tier: 2 },
+  { id: "r:reveillon-2026", image: "spica-encantada", name: "Réveillon 2026", scene: "Spica de olhos brilhando, encantada com a virada.", context: "Conquista de evento: estar numa chamada na virada de 2026 para 2027.", tier: 2 },
+  { id: "r:constelacao-completa", image: "joinha-ouro", name: "Constelação Completa", scene: "O Comandante dourado mandando um joinha, cercado de estrelas.", context: "A mais rara: todas as conquistas de uso.", tier: 3 },
 ];
 
 const RARE_BY_ID = new Map(RARE_STICKERS.map((r) => [r.id, r]));
@@ -95,25 +128,52 @@ export function rareInfo(id: string): RareInfo | null {
 
 // ---- Leitura de um id ------------------------------------------------------------------------------
 
-export type ParsedSticker =
-  | { kind: "free"; avatar: StickerAvatarId; action: StickerAction }
-  | { kind: "rare"; rare: RareInfo };
+/** Pacote antigo ("s:<avatar>.<ação>"): cada ação vira a figurinha nova mais parecida. */
+const LEGACY_BY_ACTION: Readonly<Record<string, string>> = {
+  oi: "oi",
+  joinha: "astronauta",
+  haha: "kkkk",
+  amei: "mira-coracao",
+  gg: "gg",
+  zzz: "lyra-soneca",
+  cafe: "cafe",
+  pipoca: "boa",
+  festa: "valeu",
+  mic: "brb",
+  game: "antares-sorriso",
+  foguete: "astronauta",
+};
+
+export function legacyFreeName(id: string): string | null {
+  if (!id.startsWith("s:")) return null;
+  const [avatar, action, ...rest] = id.slice(2).split(".");
+  if (rest.length > 0 || !avatar || !action) return null;
+  return LEGACY_BY_ACTION[action] ?? null;
+}
+
+export type ParsedSticker = { kind: "free"; info: FreeInfo; legacy: boolean } | { kind: "rare"; rare: RareInfo };
 
 export function parseStickerId(id: string | null | undefined): ParsedSticker | null {
   if (!id) return null;
   if (id.startsWith("s:")) {
-    const [avatar, action, ...rest] = id.slice(2).split(".");
-    if (rest.length > 0 || !(STICKER_AVATARS as readonly string[]).includes(avatar) || !(STICKER_ACTIONS as readonly string[]).includes(action)) return null;
-    return { kind: "free", avatar: avatar as StickerAvatarId, action: action as StickerAction };
+    const info = FREE_BY_NAME.get(id.slice(2));
+    if (info) return { kind: "free", info, legacy: false };
+    const legacy = legacyFreeName(id);
+    const mapped = legacy ? FREE_BY_NAME.get(legacy) : undefined;
+    return mapped ? { kind: "free", info: mapped, legacy: true } : null;
   }
   const rare = rareInfo(id);
   return rare ? { kind: "rare", rare } : null;
 }
 
-/** O nome falado da figurinha: "Rigel · acenando um oi" ou "Rara: Primeira Conversa". */
+/** A URL da imagem de uma figurinha (pelo nome do arquivo). */
+export function stickerImageUrl(image: string): string | null {
+  return STICKER_IMAGES[image] ?? null;
+}
+
+/** O nome falado da figurinha: "Altair sério" ou "Rara: Primeira Conversa". */
 export function stickerTitle(id: string | null | undefined): string {
   const parsed = parseStickerId(id);
   if (!parsed) return "Figurinha";
-  if (parsed.kind === "rare") return `Rara: ${parsed.rare.name}`;
-  return `${avatarName(parsed.avatar)} ${ACTIONS[parsed.action].scene}`;
+  return parsed.kind === "rare" ? `Rara: ${parsed.rare.name}` : parsed.info.title;
 }

@@ -1,0 +1,10 @@
+Arquivos que ficaram sem uso com as figurinhas novas (pode apagar, nada depende deles):
+
+client/src/lib/stickers/bust.ts          (agora só tem "export {};")
+client/src/lib/stickers/silhouettes.ts   (agora só tem "export {};")
+client/src/assets/stickers/campeao.webp
+client/src/assets/stickers/comandante.webp
+client/src/assets/stickers/guardiao.webp
+client/src/assets/stickers/lenda.webp
+client/src/assets/stickers/mestre.webp
+client/src/assets/stickers/sombra.webp

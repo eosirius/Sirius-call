@@ -1,26 +1,38 @@
-// Figurinhas do chat. A arte (SVG) e os textos ficam no client (client/src/lib/stickers/); aqui ficam as REGRAS:
+// Figurinhas do chat. A arte (imagens WebP) e os textos ficam no client (client/src/lib/stickers/); aqui ficam as REGRAS:
 // quais ids existem e quem pode usar cada um.
 //
 // Dois tipos:
-//  - "s:<avatar>.<ação>"   figurinhas livres: cada um dos 17 avatares (os 11 bonecos de Órion e os 6 de conquista) em
-//                          cada uma das 12 ações (acenando, joinha, rindo...). Todo mundo pode usar. O "Pacote inicial"
-//                          do seletor é uma seleção dessas (só uma forma de mostrar; no servidor todas valem).
+//  - "s:<nome>"            figurinhas livres: as do pacote (rostinhos dos personagens, textos como "GG" e "Valeu!", cosmos).
+//                          Todo mundo pode usar. O <nome> é o nome do arquivo da imagem (sem ".webp").
 //  - "r:<conquista>"       figurinhas RARAS: abrem só para quem ganhou a(s) conquista(s) de `requires`. O desbloqueio é
 //                          CALCULADO de `user.achievements` (como em profile/avatarRewards.ts): nada extra para gravar, e quem
 //                          já tinha a conquista antes deste recurso já recebe a figurinha.
 //
+// Mensagens antigas com o formato "s:<avatar>.<ação>" (do pacote de bonecos anterior) continuam guardadas e o app as mostra
+// como uma figurinha equivalente, mas NÃO se pode mais enviá-las (parseSticker devolve null).
+//
 // O servidor confere a posse na hora de enviar (nunca confia no navegador). Para criar uma figurinha rara nova,
-// acrescente uma linha em RARE_STICKERS (e a arte dela no client).
+// acrescente uma linha em RARE_STICKERS (e a arte dela no client). A lista FREE_STICKERS é espelhada em
+// client/src/lib/stickers/catalog.ts: o teste routes14 confere que as duas combinam.
 
 import { ACHIEVEMENTS } from "../profile/achievements.js";
-import { ACHIEVEMENT_AVATAR_IDS, ORION_IDS } from "../profile/avatars.js";
 import type { UserRecord } from "../storage/types.js";
 
-/** Mesma lista do client (client/src/lib/stickers/catalog.ts). */
-export const STICKER_ACTIONS = ["oi", "joinha", "haha", "amei", "gg", "zzz", "cafe", "pipoca", "festa", "mic", "game", "foguete"] as const;
-export type StickerAction = (typeof STICKER_ACTIONS)[number];
+/** As figurinhas livres (as que não são raras). Mesma lista do client. */
+export const FREE_STICKERS: readonly string[] = [
+  "altair-serio", "altair-bravo", "altair-confuso",
+  "vega-chorando",
+  "rigel-serio", "rigel-oculos", "rigel-reticencias", "rigel-brilho",
+  "spica-paz", "spica-oculos", "spica-duvida",
+  "antares-sorriso", "antares-rindo",
+  "mira-coracao", "mira-timida", "mira-brava",
+  "algol-pensativo", "algol-facepalm", "algol-susto", "algol-cool",
+  "lyra-calma", "lyra-dormindo", "lyra-surpresa", "lyra-soneca", "lyra-amor", "lyra-emburrada",
+  "gg", "boa", "valeu", "kkkk", "afk", "brb", "socorro", "obrigado",
+  "gato-estiloso", "planeta", "astronauta", "oi", "cafe",
+];
 
-export const STICKER_AVATARS: readonly string[] = [...ORION_IDS, ...ACHIEVEMENT_AVATAR_IDS];
+const FREE_SET = new Set(FREE_STICKERS);
 
 export interface RareSticker {
   /** Sem prefixo: o id completo é "r:<id>". Igual ao id da conquista, ou um nome próprio quando exige várias. */
@@ -44,6 +56,10 @@ export function validateStickers(): string[] {
   const problems: string[] = [];
   const known = new Set(ACHIEVEMENTS.map((a) => a.id));
   const seen = new Set<string>();
+  for (const name of FREE_STICKERS) {
+    if (seen.has(`s:${name}`)) problems.push(`figurinha livre repetida: ${name}`);
+    seen.add(`s:${name}`);
+  }
   for (const r of RARE_STICKERS) {
     if (seen.has(r.id)) problems.push(`figurinha rara repetida: ${r.id}`);
     seen.add(r.id);
@@ -53,16 +69,14 @@ export function validateStickers(): string[] {
   return problems;
 }
 
-export type ParsedSticker = { kind: "free"; avatar: string; action: StickerAction } | { kind: "rare"; rare: RareSticker };
+export type ParsedSticker = { kind: "free"; name: string } | { kind: "rare"; rare: RareSticker };
 
-/** Lê um id de figurinha. null se o texto não é uma figurinha que existe. */
+/** Lê um id de figurinha. null se o texto não é uma figurinha que existe (os ids do pacote antigo também dão null). */
 export function parseSticker(value: unknown): ParsedSticker | null {
   if (typeof value !== "string" || value.length > 64) return null;
   if (value.startsWith("s:")) {
-    const [avatar, action, ...rest] = value.slice(2).split(".");
-    if (rest.length > 0 || !avatar || !action) return null;
-    if (!STICKER_AVATARS.includes(avatar) || !(STICKER_ACTIONS as readonly string[]).includes(action)) return null;
-    return { kind: "free", avatar, action: action as StickerAction };
+    const name = value.slice(2);
+    return FREE_SET.has(name) ? { kind: "free", name } : null;
   }
   if (value.startsWith("r:")) {
     const rare = RARE_BY_ID.get(value.slice(2));

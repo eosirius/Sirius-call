@@ -3,23 +3,20 @@ import { useRareStickers } from "../../hooks/useRareStickers";
 import type { RareStickerState } from "../../lib/api";
 import { EMOJI_CATEGORIES, loadRecentEmojis, rememberEmoji, searchEmojis } from "../../lib/emoji/data";
 import {
-  ACTIONS,
-  avatarName,
+  FREE_PACKS,
+  FREE_STICKERS,
   freeStickerId,
+  HIGHLIGHT_NAMES,
   RARE_STICKERS,
   rareInfo,
-  STARTER_PACK,
-  STICKER_ACTIONS,
-  STICKER_AVATARS,
   stickerTitle,
-  type StickerAvatarId,
+  type FreePack,
 } from "../../lib/stickers/catalog";
-import Avatar from "../Avatar";
 import { LockIcon, SearchIcon, TrophyIcon } from "../icons";
 import StickerArt from "../stickers/StickerArt";
 
 type Tab = "emojis" | "stickers";
-type Pack = "inicial" | "raras" | StickerAvatarId;
+type Pack = "tudo" | "raras" | FreePack;
 
 const TAB_KEY = "discord-lite:picker-tab";
 
@@ -124,11 +121,16 @@ function RareDetail({ id, state, busy, onSend }: { id: string; state: RareSticke
   const unlocked = state?.unlocked === true;
   return (
     <div className="shrink-0 border-t border-surface-600/60 bg-surface-800/60 p-2.5">
-      <p className="text-sm font-semibold">
-        {info.name} <span className="ml-1 rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">rara</span>
-      </p>
-      <p className="mt-0.5 text-xs text-gray-300">{info.scene}</p>
-      <p className="mt-0.5 text-xs text-gray-400">{info.context}</p>
+      <div className="flex items-center gap-2.5">
+        <StickerArt id={id} locked={!unlocked} className="h-16 w-16 shrink-0" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">
+            {info.name} <span className="ml-1 rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">{info.tier === 3 ? "lendária" : "rara"}</span>
+          </p>
+          <p className="mt-0.5 text-xs text-gray-300">{info.scene}</p>
+          <p className="mt-0.5 text-[11px] text-gray-400">{info.context}</p>
+        </div>
+      </div>
       {state && !unlocked && (
         <ul className="mt-1.5 space-y-1">
           {state.requires.map((r) => (
@@ -159,34 +161,38 @@ function RareDetail({ id, state, busy, onSend }: { id: string; state: RareSticke
 }
 
 function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; busy: boolean }) {
-  const [pack, setPack] = useState<Pack>("inicial");
+  const [pack, setPack] = useState<Pack>("tudo");
   const [hover, setHover] = useState<string | null>(null);
   const [selectedRare, setSelectedRare] = useState<string | null>(null);
   const { rare, error, reload } = useRareStickers(pack === "raras");
   const rareById = useMemo(() => new Map((rare ?? []).map((r) => [`r:${r.id}`, r])), [rare]);
   const unlockedCount = (rare ?? []).filter((r) => r.unlocked).length;
 
-  const freeIds =
-    pack === "inicial" ? STARTER_PACK : pack === "raras" ? [] : STICKER_ACTIONS.map((a) => freeStickerId(pack, a));
+  const freeIds = useMemo(() => {
+    if (pack === "raras") return [];
+    if (pack === "tudo") {
+      const first = new Set(HIGHLIGHT_NAMES);
+      return [...HIGHLIGHT_NAMES, ...FREE_STICKERS.map((f) => f.name).filter((n) => !first.has(n))].map(freeStickerId);
+    }
+    return FREE_STICKERS.filter((f) => f.pack === pack).map((f) => freeStickerId(f.name));
+  }, [pack]);
 
   const chip = (selected: boolean) =>
     `flex h-10 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${selected ? "bg-surface-600 ring-2 ring-accent" : "hover:bg-surface-600/60"}`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div role="tablist" aria-label="Pacotes de figurinhas" className="mx-2 mt-2 flex shrink-0 gap-1 overflow-x-auto pb-1">
-        <button type="button" role="tab" aria-selected={pack === "inicial"} title="Pacote inicial" onClick={() => setPack("inicial")} className={`${chip(pack === "inicial")} px-3 text-xs font-semibold`}>
-          ★ Inicial
-        </button>
-        <button type="button" role="tab" aria-selected={pack === "raras"} title="Figurinhas raras (conquistas)" onClick={() => setPack("raras")} className={`${chip(pack === "raras")} gap-1 px-3 text-xs font-semibold text-amber-300`}>
+      <div role="tablist" aria-label="Pacotes de figurinhas" className="mx-2 mt-2 flex shrink-0 gap-0.5 overflow-x-auto pb-1">
+        {FREE_PACKS.map((p) => (
+          <button key={p.id} type="button" role="tab" aria-selected={pack === p.id} onClick={() => setPack(p.id)} className={`${chip(pack === p.id)} px-2.5 text-xs font-semibold`}>
+            {p.id === "tudo" ? "★ " : ""}
+            {p.label}
+          </button>
+        ))}
+        <button type="button" role="tab" aria-selected={pack === "raras"} title="Figurinhas raras (conquistas)" onClick={() => setPack("raras")} className={`${chip(pack === "raras")} gap-1 px-2.5 text-xs font-semibold text-amber-300`}>
           <TrophyIcon className="h-4 w-4" />
           Raras{rare ? ` ${unlockedCount}/${rare.length}` : ""}
         </button>
-        {STICKER_AVATARS.map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={pack === id} title={avatarName(id)} aria-label={`Figurinhas de ${avatarName(id)}`} onClick={() => setPack(id)} className={`${chip(pack === id)} w-10`}>
-            <Avatar avatar={`p:${id}`} name={avatarName(id)} className="h-8 w-8 text-xs" />
-          </button>
-        ))}
       </div>
 
       {pack === "raras" ? (
@@ -233,7 +239,7 @@ function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; bu
       ) : (
         <>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-            <ul className="grid grid-cols-4 gap-1">
+            <ul className="grid grid-cols-4 gap-1.5">
               {freeIds.map((id) => (
                 <li key={id}>
                   <button
@@ -255,7 +261,7 @@ function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; bu
             </ul>
           </div>
           <p className="shrink-0 truncate border-t border-surface-600/60 px-3 py-2 text-xs text-gray-400">
-            {hover ? stickerTitle(hover) : pack === "inicial" ? "Pacote inicial: toque numa figurinha para enviar." : `${avatarName(pack)}: ${STICKER_ACTIONS.length} figurinhas (${ACTIONS.oi.caption} ${ACTIONS.foguete.caption}...)`}
+            {hover ? stickerTitle(hover) : `${freeIds.length} figurinhas: toque numa para enviar.`}
           </p>
         </>
       )}
@@ -280,7 +286,7 @@ export default function EmojiStickerPicker({ onEmoji, onSticker, busy = false }:
     `flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${selected ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"}`;
 
   return (
-    <div role="dialog" aria-label="Emojis e figurinhas" className="flex h-[22rem] w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl bg-surface-700 panel">
+    <div role="dialog" aria-label="Emojis e figurinhas" className="flex h-[min(27rem,75vh)] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl bg-surface-700 panel">
       <div role="tablist" aria-label="Emojis ou figurinhas" className="flex shrink-0 gap-1 border-b border-surface-600/60 p-1.5">
         <button type="button" role="tab" aria-selected={tab === "emojis"} onClick={() => choose("emojis")} className={tabClass(tab === "emojis")}>
           Emojis

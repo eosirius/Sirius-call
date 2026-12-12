@@ -16,7 +16,7 @@ export interface StoredMessage {
   body: string;
   /** Foto ou vídeo anexado. */
   attachment?: MessageAttachment | null;
-  /** Figurinha: "s:<avatar>.<ação>" (livres) ou "r:<conquista>" (raras). Veja chat/stickers.ts. */
+  /** Figurinha: "s:<nome>" (livres) ou "r:<conquista>" (raras); ids antigos "s:<avatar>.<ação>" ainda podem existir em mensagens velhas. Veja chat/stickers.ts. */
   sticker?: string | null;
   /** Reações com emoji, na ordem em que apareceram. */
   reactions?: StoredReaction[];
