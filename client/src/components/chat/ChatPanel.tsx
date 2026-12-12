@@ -7,8 +7,14 @@ import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import ConfirmButton from "../groups/ConfirmButton";
-import { SendIcon } from "../icons";
+import { PaperclipIcon, PlayIcon, SendIcon, SmileIcon } from "../icons";
+import Presence from "../Presence";
+import MessageSticker from "./MessageSticker";
+import EmojiStickerPicker from "./EmojiStickerPicker";
+import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
+import { useMediaLimits } from "../../hooks/useMediaLimits";
+import { ACCEPT, classifyFile, formatSize, prepareImage, readVideoSize, sizeError, UNSUPPORTED, type PreparedMedia } from "../../lib/chat/media";
 
 /** Espelha o limite do servidor (server/src/chat/chat.ts). */
 export const MAX_CHARS = 2000;
@@ -61,7 +67,9 @@ function Row({
             </time>
           </p>
         )}
-        <MessageText text={message.body} />
+        {message.sticker && <MessageSticker id={message.sticker} />}
+        {message.attachment && <MessageMedia attachment={message.attachment} />}
+        {message.body && <MessageText text={message.body} />}
       </div>
       {canDelete && (
         <span className="absolute right-1 top-0 hidden rounded-md bg-surface-800 group-focus-within:block group-hover:block [@media(hover:none)]:block">
@@ -74,13 +82,22 @@ function Row({
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
 export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, selfId, onClose, closeLabel, layout }: ChatPanelProps) {
-  const { store, ensureLoaded, loadMore, send, remove } = useChat();
+  const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove } = useChat();
+  const limits = useMediaLimits();
   const chat = useChannelChat(channelId);
   const connection = useChatConnection();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newBelow, setNewBelow] = useState(false);
+  // Foto ou vídeo escolhido, esperando o envio (com a legenda que estiver no campo de texto).
+  const [staged, setStaged] = useState<(PreparedMedia & { name: string; previewUrl: string }) | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const pickerBox = useRef<HTMLDivElement>(null);
+  const stagedUrl = useRef<string | null>(null);
 
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -136,9 +153,65 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     void loadMore(channelId);
   }
 
+  /** Libera a prévia (o endereço temporário do arquivo escolhido). */
+  function dropStaged() {
+    if (stagedUrl.current) URL.revokeObjectURL(stagedUrl.current);
+    stagedUrl.current = null;
+    setStaged(null);
+    setProgress(null);
+  }
+
+  // Ao sair do chat (ou trocar de canal), a prévia pendente é liberada.
+  useEffect(
+    () => () => {
+      if (stagedUrl.current) URL.revokeObjectURL(stagedUrl.current);
+    },
+    []
+  );
+
+  /** Confere o arquivo (tipo e tamanho, com os mesmos limites do servidor) e o deixa pronto para enviar. */
+  async function stageFile(file: File) {
+    setError(null);
+    const kind = classifyFile(file);
+    if (!kind) {
+      setError(UNSUPPORTED);
+      return;
+    }
+    // Barra antes de mexer no arquivo: um vídeo enorme nem chega a subir.
+    const early = sizeError(kind === "video" ? "video" : "image", kind === "video" ? file.size : Math.min(file.size, limits.imageMaxBytes), limits);
+    if (kind === "video" && early) {
+      setError(early);
+      return;
+    }
+    let prepared: PreparedMedia;
+    if (kind === "video") {
+      const size = await readVideoSize(file);
+      prepared = { blob: file, kind: "video", width: size?.width, height: size?.height };
+    } else if (kind === "gif") {
+      prepared = { blob: file, kind: "image" };
+    } else {
+      prepared = await prepareImage(file);
+    }
+    const tooBig = sizeError(prepared.kind, prepared.blob.size, limits);
+    if (tooBig) {
+      setError(tooBig);
+      return;
+    }
+    if (stagedUrl.current) URL.revokeObjectURL(stagedUrl.current);
+    const previewUrl = URL.createObjectURL(prepared.blob);
+    stagedUrl.current = previewUrl;
+    setStaged({ ...prepared, name: file.name, previewUrl });
+    input.current?.focus();
+  }
+
+  function pickFiles(files: FileList | File[] | null | undefined) {
+    const file = files?.[0];
+    if (file) void stageFile(file);
+  }
+
   async function submit() {
     const body = draft.trim();
-    if (!body || sending) return;
+    if ((!body && !staged) || sending) return;
     if (body.length > MAX_CHARS) {
       setError(`A mensagem passa de ${MAX_CHARS} caracteres.`);
       return;
@@ -146,16 +219,71 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setSending(true);
     setError(null);
     try {
-      await send(channelId, body);
+      if (staged) {
+        setProgress(0);
+        await sendMedia(channelId, staged.blob, { caption: body, width: staged.width, height: staged.height, onProgress: setProgress });
+        dropStaged();
+      } else {
+        await send(channelId, body);
+      }
       setDraft("");
       stickToBottom.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível enviar a mensagem.");
+      setProgress(null);
     } finally {
       setSending(false);
       input.current?.focus();
     }
   }
+
+  async function submitSticker(id: string) {
+    if (sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await sendSticker(channelId, id);
+      stickToBottom.current = true;
+      setPickerOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível enviar a figurinha.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** Põe o emoji no texto, na posição do cursor. */
+  function insertEmoji(emoji: string) {
+    const el = input.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    setDraft(next);
+    if (error) setError(null);
+    window.requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
+  // O seletor fecha com Esc ou clicando fora dele.
+  useEffect(() => {
+    if (!pickerOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setPickerOpen(false);
+    }
+    function onDown(e: PointerEvent) {
+      if (pickerBox.current && !pickerBox.current.contains(e.target as Node)) setPickerOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [pickerOpen]);
 
   // A conversa tem superfície própria e sólida (a cor vem do tema): o fundo da tela nunca vaza por trás do texto.
   const remaining = MAX_CHARS - draft.length;
@@ -166,7 +294,31 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       : "min-w-0 flex-1";
 
   return (
-    <section data-state={closing.state} aria-label={`Chat de ${channelName}`} className={`ui-rise flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}>
+    <section
+      data-state={closing.state}
+      aria-label={`Chat de ${channelName}`}
+      className={`ui-rise relative flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        pickFiles(e.dataTransfer.files);
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-surface-900/70 text-sm font-semibold text-accent">
+          Solte a foto ou o vídeo aqui
+        </div>
+      )}
       <header className="flex items-center gap-2 border-b border-surface-600/60 bg-surface-700 px-3 py-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
@@ -248,7 +400,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       </div>
 
       <form
-        className="border-t border-surface-600/60 p-2"
+        className="relative border-t border-surface-600/60 p-2"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -259,14 +411,85 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             {error}
           </p>
         )}
+        {staged && (
+          <div className="mb-2 flex items-center gap-3 rounded-xl bg-surface-700 p-2">
+            <span className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-800">
+              {staged.kind === "image" ? (
+                <img src={staged.previewUrl} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <>
+                  <video src={staged.previewUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                  <PlayIcon className="absolute h-5 w-5 text-white drop-shadow" />
+                </>
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{staged.name}</span>
+              <span className="block text-xs text-gray-400">
+                {staged.kind === "video" ? "Vídeo" : "Foto"} · {formatSize(staged.blob.size)}
+                {" "}(limite: {formatSize(staged.kind === "video" ? limits.videoMaxBytes : limits.imageMaxBytes)})
+              </span>
+              {progress !== null && (
+                <span role="progressbar" aria-label="Enviando" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface-600">
+                  <span className="block h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${Math.round(progress * 100)}%` }} />
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={dropStaged}
+              disabled={sending}
+              aria-label="Tirar o arquivo"
+              title="Tirar o arquivo"
+              className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-gray-400 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept={ACCEPT}
+          hidden
+          onChange={(e) => {
+            pickFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <div ref={pickerBox} className="absolute bottom-full right-2 z-20 mb-1">
+          <Presence show={pickerOpen}>
+            <div className="ui-pop-up origin-bottom-right">
+              <EmojiStickerPicker onEmoji={insertEmoji} onSticker={(id) => void submitSticker(id)} busy={sending} />
+            </div>
+          </Presence>
+        </div>
         <div className="flex items-end gap-2">
+          <button
+            type="button"
+            onClick={() => fileInput.current?.click()}
+            disabled={sending}
+            aria-label="Anexar foto ou vídeo"
+            title={`Anexar foto (até ${formatSize(limits.imageMaxBytes)}) ou vídeo (até ${formatSize(limits.videoMaxBytes)})`}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-700 text-gray-300 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+          >
+            <PaperclipIcon className="h-5 w-5" />
+          </button>
           <textarea
             ref={input}
             value={draft}
             rows={1}
             maxLength={MAX_CHARS + 200}
             aria-label={`Mensagem para ${prefix} ${channelName}`}
-            placeholder={`Mensagem para ${prefix} ${channelName}`}
+            placeholder={staged ? "Legenda (opcional)" : `Mensagem para ${prefix} ${channelName}`}
+            onPaste={(e) => {
+              // Colar uma imagem (print, foto copiada) anexa o arquivo.
+              const file = Array.from(e.clipboardData.files as ArrayLike<File>).find((f) => classifyFile(f) !== null);
+              if (file) {
+                e.preventDefault();
+                void stageFile(file);
+              }
+            }}
             onChange={(e) => {
               setDraft(e.target.value);
               if (error) setError(null);
@@ -282,8 +505,18 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             style={{ height: `${Math.min(8, Math.max(2.5, 1.25 * (draft.split("\n").length) + 1.25))}rem` }}
           />
           <button
+            type="button"
+            onClick={() => setPickerOpen((open) => !open)}
+            aria-label="Emojis e figurinhas"
+            aria-expanded={pickerOpen}
+            title="Emojis e figurinhas"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent ${pickerOpen ? "bg-surface-600 text-white" : "bg-surface-700 text-gray-300"}`}
+          >
+            <SmileIcon className="h-5 w-5" />
+          </button>
+          <button
             type="submit"
-            disabled={sending || draft.trim().length === 0 || remaining < 0}
+            disabled={sending || (draft.trim().length === 0 && !staged) || remaining < 0}
             aria-label="Enviar mensagem"
             title="Enviar (Enter)"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-40"

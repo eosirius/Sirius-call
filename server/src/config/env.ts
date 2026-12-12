@@ -4,6 +4,7 @@ import path from "node:path";
 import type { MailConfig } from "../mail/mailer.js";
 import type { SmsConfig } from "../mail/sms.js";
 import { parseAndroidFingerprints, parseAndroidPackage } from "./assetlinks.js";
+import { readMediaLimits } from "../chat/media.js";
 import { parseDownloadUrl } from "./downloads.js";
 
 /** Tira espaços e aspas que sobram quando alguém cola o valor num painel (ex.: "abc" em vez de abc). */
@@ -92,6 +93,8 @@ export const env = {
   // Quantos proxies existem na frente do servidor (Render = 1). Necessário para o limite de tentativas
   // enxergar o IP real de cada pessoa. Deixe 0 ao rodar localmente.
   trustProxy: Number(process.env.TRUST_PROXY ?? 0) || 0,
+  // Fotos e vídeos do chat: CHAT_IMAGE_MAX_MB (8), CHAT_VIDEO_MAX_MB (25), CHAT_MEDIA_TOTAL_MB (300) e CHAT_MEDIA_RETENTION_DAYS (30; 0 = nunca apagar).
+  chatMedia: readMediaLimits(),
   mail: readMailConfig(),
   sms: readSmsConfig(),
   // Segredo que protege os códigos enviados por e-mail (HMAC). Sem AUTH_CODE_SECRET, derivamos um da chave do LiveKit.

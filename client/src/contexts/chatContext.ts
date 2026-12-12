@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { UploadOptions } from "../lib/api";
 import type { ChatStore } from "../lib/chat/store";
 
 export interface ChatContextValue {
@@ -13,6 +14,10 @@ export interface ChatContextValue {
   loadMore: (channelId: string) => Promise<void>;
   /** Envia uma mensagem. Lança erro com a mensagem do servidor se falhar. */
   send: (channelId: string, body: string) => Promise<void>;
+  /** Envia uma figurinha ("s:rigel.oi", "r:voz-1h"). */
+  sendSticker: (channelId: string, sticker: string) => Promise<void>;
+  /** Envia uma foto ou vídeo (com legenda opcional). */
+  sendMedia: (channelId: string, file: Blob, options?: UploadOptions) => Promise<void>;
   remove: (channelId: string, messageId: number) => Promise<void>;
 }
 

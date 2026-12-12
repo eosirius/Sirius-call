@@ -390,6 +390,77 @@ html[data-perf="sharing"].ui-leaving #root {
   }
 }
 
+/* ---- Figurinhas animadas -------------------------------------------------------------------------
+   Cada figurinha (components/stickers/StickerArt.tsx) tem peças que se mexem em loop, como as do WhatsApp: mão acenando,
+   vapor do café, Zs flutuando, confete caindo, chama do foguete. Só transform e opacity (nada de filtro). Cada peça é um
+   <g class="stk-k stk-NOME">; `--d` atrasa o início e `--t` muda a duração. `stk-kc` gira/escala em torno do próprio centro,
+   `stk-kb` em torno da base e `stk-kt` do topo; sem isso, a origem vem do `transform-origin` escrito na peça (em unidades
+   do desenho). Pausam quando a figurinha sai da tela (data-live="false") e param no modo desempenho, em "reduzir animações"
+   e no pedido de menos movimento do sistema (a menos que "Animar mesmo assim" esteja ligado). */
+.stk-k {
+  transform-box: view-box;
+  animation-duration: var(--t, 2s);
+  animation-delay: var(--d, 0s);
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+.stk-kc { transform-box: fill-box; transform-origin: center; }
+.stk-kb { transform-box: fill-box; transform-origin: 50% 100%; }
+.stk-kt { transform-box: fill-box; transform-origin: 50% 0; }
+.stk[data-live="false"] .stk-k { animation-play-state: paused; }
+.stk[data-locked="true"] .stk-k { animation: none; }
+.stk-wave { animation-name: stk-wave; --t: 0.9s; }
+.stk-bob { animation-name: stk-bob; --t: 1.6s; }
+.stk-hop { animation-name: stk-hop; --t: 0.9s; }
+.stk-breathe { animation-name: stk-breathe; --t: 3s; }
+.stk-sway { animation-name: stk-sway; --t: 3.2s; animation-direction: alternate; }
+.stk-pop { animation-name: stk-pop; --t: 1.1s; }
+.stk-floatup { animation-name: stk-floatup; --t: 2.4s; animation-timing-function: ease-out; }
+.stk-twinkle { animation-name: stk-twinkle; --t: 1.6s; }
+.stk-fall { animation-name: stk-fall; --t: 2.2s; animation-timing-function: linear; }
+.stk-drip { animation-name: stk-drip; --t: 1.5s; animation-timing-function: ease-in; }
+.stk-shake { animation-name: stk-shake; --t: 0.2s; animation-timing-function: linear; }
+.stk-laugh { animation-name: stk-laugh; --t: 0.45s; }
+.stk-flame { animation-name: stk-flame; --t: 0.25s; }
+.stk-blink { animation-name: stk-blink; --t: 1.2s; animation-timing-function: steps(1, end); }
+.stk-pulse { animation-name: stk-pulse; --t: 1.6s; animation-timing-function: ease-out; }
+.stk-sip { animation-name: stk-sip; --t: 2.8s; }
+.stk-spin { animation-name: stk-spin; --t: 9s; animation-timing-function: linear; }
+.stk-grow { animation-name: stk-grow; --t: 1s; }
+.stk-flag { animation-name: stk-flag; --t: 1.2s; }
+.stk-burst { animation-name: stk-burst; --t: 2.4s; animation-timing-function: ease-out; }
+.stk-wiggle { animation-name: stk-wiggle; --t: 0.7s; }
+@keyframes stk-wave { 0%, 100% { transform: rotate(-16deg); } 50% { transform: rotate(16deg); } }
+@keyframes stk-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+@keyframes stk-hop { 0%, 55%, 100% { transform: translateY(0); } 25% { transform: translateY(-7px); } }
+@keyframes stk-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes stk-sway { from { transform: rotate(-1.8deg); } to { transform: rotate(1.8deg); } }
+@keyframes stk-pop { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.15); } 60% { transform: scale(0.97); } }
+@keyframes stk-floatup { 0% { transform: translateY(8px); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-18px); opacity: 0; } }
+@keyframes stk-twinkle { 0%, 100% { transform: scale(0.45); opacity: 0.35; } 50% { transform: scale(1.2); opacity: 1; } }
+@keyframes stk-fall { 0% { transform: translateY(-8px) rotate(0deg); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(22px) rotate(140deg); opacity: 0; } }
+@keyframes stk-drip { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } }
+@keyframes stk-shake { 0% { transform: translate(-1.2px, 0.8px); } 50% { transform: translate(1.2px, -0.8px); } 100% { transform: translate(-1.2px, 0.8px); } }
+@keyframes stk-laugh { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-2.2px) rotate(2.5deg); } }
+@keyframes stk-flame { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.4); } }
+@keyframes stk-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.15; } }
+@keyframes stk-pulse { 0% { transform: scale(0.7); opacity: 0; } 30% { opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+@keyframes stk-sip { 0%, 55%, 100% { transform: translate(0, 0) rotate(0deg); } 75% { transform: translate(-5px, -5px) rotate(-13deg); } }
+@keyframes stk-spin { to { transform: rotate(360deg); } }
+@keyframes stk-grow { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
+@keyframes stk-flag { 0%, 100% { transform: skewY(-7deg) scaleX(1); } 50% { transform: skewY(7deg) scaleX(0.92); } }
+@keyframes stk-burst { 0% { transform: scale(0); opacity: 0; } 20% { opacity: 1; } 70% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
+@keyframes stk-wiggle { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+html[data-perf="sharing"] .stk-k,
+html[data-banner-motion="off"] .stk-k {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-force="on"]) .stk-k {
+    animation: none !important;
+  }
+}
+
 /* Barras de rolagem discretas, na cor do tema. */
 * {
   scrollbar-width: thin;

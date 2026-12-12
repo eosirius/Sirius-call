@@ -14,6 +14,8 @@ import { createSmsSender } from "./mail/sms.js";
 import { friendsRouter } from "./routes/friends.js";
 import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
+import { chatMediaRouter } from "./routes/chatMedia.js";
+import { stickersRouter } from "./routes/stickers.js";
 import { avatarsRouter } from "./routes/avatars.js";
 import { invitesRouter } from "./routes/invites.js";
 import { activityRouter } from "./routes/activity.js";
@@ -23,6 +25,8 @@ import { tokenRouter } from "./routes/token.js";
 import { setMessageStore } from "./chat/store.js";
 import { openFileMessageStore } from "./chat/storeFile.js";
 import { openPgMessageStore } from "./chat/storePg.js";
+import { openFileMediaStore, openPgMediaStore, setMediaStore } from "./chat/mediaStore.js";
+import { validateStickers } from "./chat/stickers.js";
 import { createStaticSite } from "./http/staticSite.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { startActivityTracker } from "./profile/activity.js";
@@ -70,6 +74,17 @@ startActivityTracker(db, getRoomSnapshot);
 // Mensagens de texto dos canais (tabela `messages` no Postgres, ou `messages.json` em DATA_DIR).
 const messages = setMessageStore(pool ? openPgMessageStore(pool) : await openFileMessageStore(env.dataDir));
 
+// Fotos e vídeos das mensagens (tabela `chat_media` no Postgres, ou arquivos em DATA_DIR/chat-media). Faxina ao iniciar e a cada hora:
+// apaga o que nenhuma mensagem usa mais e o que passou do prazo de guarda (CHAT_MEDIA_RETENTION_DAYS).
+const media = setMediaStore(pool ? openPgMediaStore(pool) : await openFileMediaStore(env.dataDir));
+async function sweepChatMedia(): Promise<void> {
+  const removed = await media.sweep(await messages.attachmentKeys(), { unusedOlderThanMs: 60 * 60 * 1000, retentionMs: env.chatMedia.retentionMs });
+  if (removed > 0) console.log(`Mídia do chat: ${removed} arquivo(s) antigo(s) apagado(s).`);
+}
+await sweepChatMedia().catch(() => undefined);
+setInterval(() => void sweepChatMedia().catch(() => undefined), 60 * 60 * 1000).unref();
+for (const problem of validateStickers()) console.warn(`Figurinhas: ${problem}`);
+
 // Convidados são temporários: tira dos grupos quem já saiu (ao iniciar e a cada hora).
 await pruneGuestMembers(db);
 setInterval(() => void pruneGuestMembers(db).catch(() => undefined), 60 * 60 * 1000).unref();
@@ -101,6 +116,8 @@ app.get("/api/config", (_req, res) => {
     smsDelivery: sms.kind,
     desktopDownloadUrl: env.desktopDownloadUrl ?? null,
     androidDownloadUrl: env.androidDownloadUrl ?? null,
+    // Limites de foto e vídeo no chat: o app confere o tamanho antes de enviar (o servidor confere de novo).
+    chatMedia: { imageMaxBytes: env.chatMedia.imageMaxBytes, videoMaxBytes: env.chatMedia.videoMaxBytes },
   });
 });
 
@@ -126,6 +143,8 @@ app.use("/api/profile", requireSession, profileRouter);
 app.use("/api/activity", requireSession, activityRouter);
 app.use("/api/friends", requireSession, requireAccount, friendsRouter);
 app.use("/api/groups", requireSession, groupsRouter);
+app.use("/api/chat-media", chatMediaRouter);
+app.use("/api/stickers", requireSession, stickersRouter);
 app.use("/api/chat", requireSession, chatRouter);
 app.use("/api/token", requireSession, tokenRouter);
 app.use("/api/rooms", requireSession, roomsRouter);

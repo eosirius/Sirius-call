@@ -168,4 +168,16 @@ export async function ensureSchema(pool: SqlPool): Promise<void> {
       created_at  bigint NOT NULL
     )`);
   await pool.query("CREATE INDEX IF NOT EXISTS messages_channel_idx ON messages (channel_id, id)");
+  // Foto/vídeo e figurinha nas mensagens (colunas opcionais: mensagens antigas ficam como estão).
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment jsonb");
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker text");
+  // Arquivos de foto e vídeo das mensagens (o tamanho máximo vem de CHAT_IMAGE_MAX_MB e CHAT_VIDEO_MAX_MB).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS chat_media (
+      key        text PRIMARY KEY,
+      mime       text NOT NULL,
+      size       integer NOT NULL,
+      data       bytea NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import { deleteChatMessage, fetchChatMessages, sendChatMessage, type AuthUser } from "../lib/api";
+import { deleteChatMessage, fetchChatMessages, sendChatMessage, sendChatSticker, uploadChatMedia, type AuthUser, type UploadOptions } from "../lib/api";
 import { ChatStore } from "../lib/chat/store";
 import { runChatStream } from "../lib/chat/stream";
 
@@ -103,6 +103,20 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     [store]
   );
 
+  const sendSticker = useCallback(
+    async (channelId: string, sticker: string) => {
+      store.receive(await sendChatSticker(channelId, sticker));
+    },
+    [store]
+  );
+
+  const sendMedia = useCallback(
+    async (channelId: string, file: Blob, options?: UploadOptions) => {
+      store.receive(await uploadChatMedia(channelId, file, options));
+    },
+    [store]
+  );
+
   const remove = useCallback(
     async (channelId: string, messageId: number) => {
       await deleteChatMessage(channelId, messageId);
@@ -120,9 +134,11 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       ensureLoaded,
       loadMore,
       send,
+      sendSticker,
+      sendMedia,
       remove,
     }),
-    [store, openChannelId, ensureLoaded, loadMore, send, remove]
+    [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove]
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

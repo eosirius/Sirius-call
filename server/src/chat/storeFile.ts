@@ -55,6 +55,12 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
       });
     },
 
+    async attachmentKeys() {
+      const keys = new Set<string>();
+      for (const list of Object.values(store.get().channels)) for (const m of list) if (m.attachment) keys.add(m.attachment.key);
+      return keys;
+    },
+
     flush: () => store.flush(),
   };
 }

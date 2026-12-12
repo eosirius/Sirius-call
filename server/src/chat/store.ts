@@ -1,6 +1,8 @@
 // Armazenamento das mensagens de texto dos canais. Duas versões com o mesmo contrato:
 // `storeFile.ts` (arquivo em DATA_DIR, modo local) e `storePg.ts` (tabela `messages` no Postgres).
 
+import type { MessageAttachment } from "./media.js";
+
 /** Uma mensagem como fica guardada. O avatar não vai junto: é lido na hora, para valer o mais recente. */
 export interface StoredMessage {
   /** Cresce sempre, dentro de um canal e no servidor todo: serve de ordem e de "a partir de". */
@@ -9,7 +11,12 @@ export interface StoredMessage {
   authorId: string;
   /** O nome da pessoa no momento em que escreveu. */
   authorName: string;
+  /** Texto (ou a legenda de uma foto/vídeo). Vazio quando a mensagem é só uma figurinha ou só uma mídia. */
   body: string;
+  /** Foto ou vídeo anexado. */
+  attachment?: MessageAttachment | null;
+  /** Figurinha: "s:<avatar>.<ação>" (livres) ou "r:<conquista>" (raras). Veja chat/stickers.ts. */
+  sticker?: string | null;
   createdAt: number;
 }
 
@@ -18,6 +25,8 @@ export interface NewMessage {
   authorId: string;
   authorName: string;
   body: string;
+  attachment?: MessageAttachment | null;
+  sticker?: string | null;
   createdAt: number;
 }
 
@@ -44,6 +53,8 @@ export interface MessageStore {
   get(channelId: string, id: number): Promise<StoredMessage | null>;
   /** Devolve false se a mensagem não existia. */
   remove(channelId: string, id: number): Promise<boolean>;
+  /** As chaves de todas as mídias que alguma mensagem ainda usa (para a faxina do armazenamento de mídia). */
+  attachmentKeys(): Promise<Set<string>>;
   /** Apaga tudo dos canais (quando o canal ou o grupo é apagado). */
   removeChannels(channelIds: string[]): Promise<void>;
   flush(): Promise<void>;

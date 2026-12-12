@@ -36,6 +36,19 @@ No Render, defina também `TRUST_PROXY=1`. Sem isso, o servidor enxerga todos os
 
 ---
 
+### Fotos e vídeos no chat (limites e armazenamento)
+
+Dá para anexar foto e vídeo nos chats de canal e nas DMs. Os limites são conferidos no navegador (mensagem clara antes de enviar) **e** no servidor (413 com o tamanho e o limite). Variáveis opcionais, todas em MB:
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `CHAT_IMAGE_MAX_MB` | 8 | tamanho máximo de uma foto (o navegador ainda reduz fotos grandes para até 2048 px e tira os metadados) |
+| `CHAT_VIDEO_MAX_MB` | 25 | tamanho máximo de um vídeo (MP4/MOV H.264 ou WebM) |
+| `CHAT_MEDIA_TOTAL_MB` | 300 | espaço total de mídia do chat; cheio, o envio responde 507 |
+| `CHAT_MEDIA_RETENTION_DAYS` | 30 | depois disso a mídia é apagada (a mensagem fica, com "não está mais disponível"); `0` = nunca apagar |
+
+Com `DATABASE_URL` as mídias ficam na tabela `chat_media` do Postgres (criada sozinha, **sem migração manual**); sem banco, na pasta `chat-media/` de `DATA_DIR`. No Neon gratuito (0,5 GB) mantenha o total baixo (o padrão de 300 MB já deixa folga). O tipo do arquivo é conferido pelos bytes (HEIC, AVIF, MKV, SVG e HTML são recusados). Os endereços `/api/chat-media/<chave>` são links secretos (128 bits), como as fotos de perfil.
+
 ## Caminho A: testar hoje com os amigos, direto do seu PC (mais rápido)
 
 O servidor roda no seu computador e um túnel gratuito da Cloudflare dá um endereço `https://` temporário. Enquanto o seu PC e o túnel estiverem ligados, o link funciona.

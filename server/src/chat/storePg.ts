@@ -1,4 +1,5 @@
 import type { SqlPool } from "../storage/sql.js";
+import { isAttachment } from "./media.js";
 import type { ListOptions, ListResult, MessageStore, NewMessage, StoredMessage } from "./store.js";
 
 function toStored(row: Record<string, unknown>): StoredMessage {
@@ -8,11 +9,13 @@ function toStored(row: Record<string, unknown>): StoredMessage {
     authorId: String(row.author_id),
     authorName: String(row.author_name),
     body: String(row.body),
+    attachment: isAttachment(row.attachment) ? row.attachment : null,
+    sticker: typeof row.sticker === "string" ? row.sticker : null,
     createdAt: Number(row.created_at),
   };
 }
 
-const COLUMNS = "id, channel_id, author_id, author_name, body, created_at";
+const COLUMNS = "id, channel_id, author_id, author_name, body, attachment, sticker, created_at";
 
 /** Mensagens na tabela `messages` do Postgres (criada em `ensureSchema`). */
 export function openPgMessageStore(pool: SqlPool): MessageStore {
@@ -22,15 +25,15 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
       // O DELETE enxerga o canal sem a mensagem nova, então mantém as `keep - 1` antigas mais a nova = `keep` no total.
       const result = await pool.query(
         `WITH inserted AS (
-           INSERT INTO messages (channel_id, author_id, author_name, body, created_at)
-           VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}
+           INSERT INTO messages (channel_id, author_id, author_name, body, created_at, attachment, sticker)
+           VALUES ($1, $2, $3, $4, $5, $7::jsonb, $8) RETURNING ${COLUMNS}
          ), pruned AS (
            DELETE FROM messages
             WHERE channel_id = $1
               AND id <= (SELECT id FROM messages WHERE channel_id = $1 ORDER BY id DESC OFFSET $6 LIMIT 1)
          )
          SELECT ${COLUMNS} FROM inserted`,
-        [message.channelId, message.authorId, message.authorName, message.body, message.createdAt, keep - 1]
+        [message.channelId, message.authorId, message.authorName, message.body, message.createdAt, keep - 1, message.attachment ? JSON.stringify(message.attachment) : null, message.sticker ?? null]
       );
       return toStored(result.rows[0]);
     },
@@ -68,6 +71,11 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
     async removeChannels(channelIds) {
       if (channelIds.length === 0) return;
       await pool.query("DELETE FROM messages WHERE channel_id = ANY($1::text[])", [channelIds]);
+    },
+
+    async attachmentKeys() {
+      const result = await pool.query("SELECT attachment->>'key' AS key FROM messages WHERE attachment IS NOT NULL");
+      return new Set(result.rows.map((row) => String(row.key)));
     },
 
     async flush() {

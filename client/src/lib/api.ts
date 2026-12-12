@@ -198,6 +198,8 @@ export interface ServerConfig {
   /** Link (https) do instalador do app de computador, quando o servidor tem um configurado. */
   desktopDownloadUrl?: string | null;
   androidDownloadUrl?: string | null;
+  /** Limites de foto e vídeo no chat (bytes), definidos pelo servidor (CHAT_IMAGE_MAX_MB e CHAT_VIDEO_MAX_MB). */
+  chatMedia?: { imageMaxBytes: number; videoMaxBytes: number };
 }
 
 // ---- Chamada base -------------------------------------------------------------------------------
@@ -823,8 +825,27 @@ export interface ChatMessage {
   banner: string | null;
   frame: string | null;
   badge: string | null;
+  /** O texto (ou a legenda da foto/vídeo). Vazio quando a mensagem é só uma figurinha ou só uma mídia. */
   body: string;
+  /** Foto ou vídeo anexado. */
+  attachment: ChatAttachment | null;
+  /** Figurinha: "s:<avatar>.<ação>" ou "r:<conquista>" (raras). */
+  sticker: string | null;
   createdAt: number;
+}
+
+export interface ChatAttachment {
+  key: string;
+  kind: "image" | "video";
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+}
+
+/** Endereço de uma foto ou vídeo do chat (público; o nome do arquivo é aleatório). */
+export function chatMediaUrl(key: string): string {
+  return `${API_BASE}/api/chat-media/${encodeURIComponent(key)}`;
 }
 
 export interface ChatPage {
@@ -846,6 +867,80 @@ export function fetchChatMessages(channelId: string, options: { before?: number;
 export async function sendChatMessage(channelId: string, body: string): Promise<ChatMessage> {
   const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body });
   return data.message;
+}
+
+/** Manda uma figurinha ("s:rigel.oi" ou "r:voz-1h"). As raras só valem para quem ganhou a conquista (o servidor confere). */
+export async function sendChatSticker(channelId: string, sticker: string): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { sticker });
+  return data.message;
+}
+
+export interface UploadOptions {
+  /** Legenda (opcional). */
+  caption?: string;
+  width?: number;
+  height?: number;
+  /** De 0 a 1, enquanto o arquivo sobe. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Envia uma foto ou vídeo para um canal (os bytes vão direto no corpo do pedido). Usa XMLHttpRequest porque o fetch
+ * não informa o andamento do envio. O servidor confere o tipo e o tamanho de novo e responde com a mensagem criada.
+ */
+export function uploadChatMedia(channelId: string, file: Blob, options: UploadOptions = {}): Promise<ChatMessage> {
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams();
+    if (options.width && options.height) {
+      params.set("w", String(Math.round(options.width)));
+      params.set("h", String(Math.round(options.height)));
+    }
+    const query = params.toString();
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/api/chat/${encodeURIComponent(channelId)}/media${query ? `?${query}` : ""}`);
+    const sentToken = authToken;
+    if (sentToken) xhr.setRequestHeader("Authorization", `Bearer ${sentToken}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    if (options.caption?.trim()) xhr.setRequestHeader("X-Caption", encodeURIComponent(options.caption.trim()));
+    xhr.responseType = "json";
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && options.onProgress) options.onProgress(event.loaded / event.total);
+    };
+    xhr.onerror = () => reject(new ApiError("Não foi possível falar com o servidor. Ele está rodando?", 0));
+    xhr.onabort = () => reject(new ApiError("Envio cancelado.", 0));
+    xhr.onload = () => {
+      const data: unknown = xhr.response;
+      if (xhr.status >= 200 && xhr.status < 300 && data && typeof data === "object" && "message" in data) {
+        options.onProgress?.(1);
+        resolve((data as { message: ChatMessage }).message);
+        return;
+      }
+      if (xhr.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
+      const message =
+        data && typeof data === "object" && "error" in data && typeof (data as { error: unknown }).error === "string"
+          ? (data as { error: string }).error
+          : xhr.status === 413
+            ? "O arquivo passa do limite de tamanho."
+            : `Erro ${xhr.status} ao enviar o arquivo.`;
+      reject(new ApiError(message, xhr.status));
+    };
+    options.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}
+
+/** O estado de cada figurinha rara para esta conta: se abriu e o que falta (com o progresso das conquistas). */
+export interface RareStickerState {
+  id: string;
+  unlocked: boolean;
+  requires: { id: string; name: string; description: string; unlocked: boolean; progress: number; target: number }[];
+}
+
+export async function fetchRareStickers(): Promise<RareStickerState[]> {
+  const data = await request<{ rare: RareStickerState[] }>("/api/stickers");
+  return data.rare;
 }
 
 export function deleteChatMessage(channelId: string, id: number): Promise<void> {

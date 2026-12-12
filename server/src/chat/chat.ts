@@ -4,6 +4,8 @@ import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js"
 import { groupOfChannel, nameInGroup } from "../groups/nicknames.js";
 import { can, outranks, roleOf } from "../groups/roles.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
+import type { MessageAttachment } from "./media.js";
+import { canUseSticker, missingForSticker, parseSticker } from "./stickers.js";
 import type { DbStore } from "../storage/database.js";
 import { recordMessage } from "../profile/activity.js";
 import type { MessageStore, StoredMessage } from "./store.js";
@@ -28,10 +30,14 @@ export interface ChatMessageView {
   frame: string | null;
   badge: string | null;
   body: string;
+  /** Foto ou vídeo anexado (null = só texto). */
+  attachment: MessageAttachment | null;
+  /** Figurinha (null = não é uma). */
+  sticker: string | null;
   createdAt: number;
 }
 
-export type ChatError = "not-found" | "forbidden" | "empty" | "too-long";
+export type ChatError = "not-found" | "forbidden" | "empty" | "too-long" | "bad-sticker" | "locked-sticker";
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; error: ChatError };
 
 const fail = (error: ChatError): { ok: false; error: ChatError } => ({ ok: false, error });
@@ -64,6 +70,8 @@ export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageV
   const who = { kind: isGuestId(message.authorId) ? ("guest" as const) : ("user" as const), subjectId: message.authorId };
   return {
     ...message,
+    attachment: message.attachment ?? null,
+    sticker: message.sticker ?? null,
     authorName: authorNameOf(db, message),
     avatar: getAvatar(db, who),
     banner: getBanner(db, who),
@@ -107,7 +115,44 @@ export function accessFor(db: DbStore, subjectId: string, channelId: string): Ch
   };
 }
 
-/** Escreve uma mensagem num canal. Só membros do grupo escrevem; para quem não é, o canal "não existe". */
+/** O que uma mensagem leva: texto, uma figurinha ou uma mídia (a legenda da mídia vai em `body`). */
+interface Content {
+  body: string;
+  sticker: string | null;
+  attachment: MessageAttachment | null;
+}
+
+/** O resumo curto da mensagem para a lista de conversas diretas (quem só mandou mídia ou figurinha não tem texto). */
+function previewText(content: Content): string {
+  if (content.body) return content.body;
+  if (content.sticker) return "Figurinha";
+  return content.attachment?.kind === "video" ? "Vídeo" : "Foto";
+}
+
+/** Grava a mensagem e faz o que vem junto (conquistas, não lidas das conversas diretas). Quem chama já conferiu o acesso. */
+async function storeMessage(
+  db: DbStore,
+  store: MessageStore,
+  actor: Actor,
+  channelId: string,
+  access: ChannelAccess,
+  content: Content,
+  now: number
+): Promise<{ message: ChatMessageView; recipients: string[] }> {
+  const stored = await store.add(
+    { channelId, authorId: actor.subjectId, authorName: actor.displayName, body: content.body, attachment: content.attachment, sticker: content.sticker, createdAt: now },
+    CHAT_LIMITS.keepPerChannel
+  );
+  // Conta a mensagem para as conquistas. Uma falha aqui não pode impedir o envio.
+  await recordMessage(db, actor.subjectId, now).catch(() => undefined);
+  // Conversa direta: guarda a prévia e conta como não lida para o outro lado.
+  if (access.peerId) {
+    await recordDmMessage(db, channelId, { id: stored.id, authorId: actor.subjectId, peerId: access.peerId, body: previewText(content), createdAt: stored.createdAt });
+  }
+  return { message: toMessageView(db, stored), recipients: access.recipients };
+}
+
+/** Escreve uma mensagem de texto num canal. Só membros do grupo escrevem; para quem não é, o canal "não existe". */
 export async function postMessage(
   db: DbStore,
   store: MessageStore,
@@ -120,18 +165,55 @@ export async function postMessage(
   if (!access) return fail("not-found");
   const body = normalizeBody(rawBody);
   if (!body.ok) return body;
+  return ok(await storeMessage(db, store, actor, channelId, access, { body: body.value, sticker: null, attachment: null }, now));
+}
 
-  const stored = await store.add(
-    { channelId, authorId: actor.subjectId, authorName: actor.displayName, body: body.value, createdAt: now },
-    CHAT_LIMITS.keepPerChannel
-  );
-  // Conta a mensagem para as conquistas. Uma falha aqui não pode impedir o envio.
-  await recordMessage(db, actor.subjectId, now).catch(() => undefined);
-  // Conversa direta: guarda a prévia e conta como não lida para o outro lado.
-  if (access.peerId) {
-    await recordDmMessage(db, channelId, { id: stored.id, authorId: actor.subjectId, peerId: access.peerId, body: stored.body, createdAt: stored.createdAt });
+/**
+ * Manda uma figurinha. As livres valem para qualquer um; as raras, só para quem ganhou as conquistas dela
+ * (conferido aqui, no servidor, a partir das conquistas da conta).
+ */
+export async function postSticker(
+  db: DbStore,
+  store: MessageStore,
+  actor: Actor,
+  channelId: string,
+  rawSticker: unknown,
+  now: number = Date.now()
+): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
+  const access = accessFor(db, actor.subjectId, channelId);
+  if (!access) return fail("not-found");
+  const sticker = parseSticker(rawSticker);
+  if (!sticker) return fail("bad-sticker");
+  const user = db.get().users.find((u) => u.id === actor.subjectId);
+  if (!canUseSticker(sticker, user)) return fail("locked-sticker");
+  return ok(await storeMessage(db, store, actor, channelId, access, { body: "", sticker: rawSticker as string, attachment: null }, now));
+}
+
+/** Diz por que uma figurinha rara está bloqueada (para a mensagem de erro). */
+export function stickerLockedBy(db: DbStore, subjectId: string, rawSticker: unknown): string | null {
+  const sticker = parseSticker(rawSticker);
+  return sticker ? missingForSticker(sticker, db.get().users.find((u) => u.id === subjectId)) : null;
+}
+
+/** Grava uma mensagem com foto ou vídeo (o arquivo já foi guardado no armazenamento de mídia). A legenda é opcional. */
+export async function postMedia(
+  db: DbStore,
+  store: MessageStore,
+  actor: Actor,
+  channelId: string,
+  attachment: MessageAttachment,
+  rawCaption: unknown,
+  now: number = Date.now()
+): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
+  const access = accessFor(db, actor.subjectId, channelId);
+  if (!access) return fail("not-found");
+  let caption = "";
+  if (typeof rawCaption === "string" && rawCaption.trim().length > 0) {
+    const body = normalizeBody(rawCaption);
+    if (!body.ok) return body;
+    caption = body.value;
   }
-  return ok({ message: toMessageView(db, stored), recipients: access.recipients });
+  return ok(await storeMessage(db, store, actor, channelId, access, { body: caption, sticker: null, attachment }, now));
 }
 
 export interface HistoryPage {
@@ -160,7 +242,7 @@ export async function removeMessage(
   subjectId: string,
   channelId: string,
   messageId: number
-): Promise<ChatResult<{ recipients: string[] }>> {
+): Promise<ChatResult<{ recipients: string[]; attachment: MessageAttachment | null }>> {
   const access = accessFor(db, subjectId, channelId);
   if (!access) return fail("not-found");
   const message = await store.get(channelId, messageId);
@@ -175,10 +257,10 @@ export async function removeMessage(
       db,
       channelId,
       { id: message.id, authorId: message.authorId, peerId: message.authorId === subjectId ? access.peerId : subjectId },
-      latest ? { id: latest.id, authorId: latest.authorId, body: latest.body, createdAt: latest.createdAt } : null
+      latest ? { id: latest.id, authorId: latest.authorId, body: previewText({ body: latest.body, sticker: latest.sticker ?? null, attachment: latest.attachment ?? null }), createdAt: latest.createdAt } : null
     );
   }
-  return ok({ recipients: access.recipients });
+  return ok({ recipients: access.recipients, attachment: message.attachment ?? null });
 }
 
 /** Lê um inteiro positivo de um parâmetro de URL (ou undefined se não veio ou é inválido). */

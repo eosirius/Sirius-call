@@ -1,7 +1,10 @@
-import { Router, type Response } from "express";
+import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
-import { CHAT_LIMITS, parseId, postMessage, readMessages, removeMessage, type ChatError } from "../chat/chat.js";
+import { accessFor, CHAT_LIMITS, parseId, postMedia, postMessage, postSticker, readMessages, removeMessage, stickerLockedBy, type ChatError } from "../chat/chat.js";
+import { detectMedia, formatMb, maxBytesFor, parseDimension, type MessageAttachment } from "../chat/media.js";
+import { getMediaStore } from "../chat/mediaStore.js";
+import { env } from "../config/env.js";
 import { formatEvent, getChatHub } from "../chat/hub.js";
 import { notifyFriendsOfPresence } from "../friends/notify.js";
 import { getMessageStore } from "../chat/store.js";
@@ -17,11 +20,13 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   forbidden: { status: 403, message: "Só quem escreveu a mensagem (ou o dono do grupo, nos canais) pode apagá-la." },
   empty: { status: 400, message: "Escreva alguma coisa antes de enviar." },
   "too-long": { status: 400, message: `A mensagem passa de ${CHAT_LIMITS.maxChars} caracteres.` },
+  "bad-sticker": { status: 400, message: "Figurinha desconhecida." },
+  "locked-sticker": { status: 403, message: "Esta figurinha ainda está bloqueada." },
 };
 
-function sendError(res: Response, error: ChatError): void {
-  const { status, message } = ERRORS[error];
-  res.status(status).json({ error: message });
+function sendError(res: Response, error: ChatError, message?: string): void {
+  const entry = ERRORS[error];
+  res.status(entry.status).json({ error: message ?? entry.message });
 }
 
 const HEARTBEAT_MS = 20_000;
@@ -84,7 +89,7 @@ chatRouter.get("/:channelId/messages", async (req, res, next) => {
   }
 });
 
-// POST /api/chat/:channelId/messages  { body }
+// POST /api/chat/:channelId/messages  { body }  ou  { sticker: "s:rigel.oi" }
 chatRouter.post("/:channelId/messages", async (req, res, next) => {
   try {
     const auth = req.auth!;
@@ -92,8 +97,18 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
       res.status(429).json({ error: "Calma! Você está mandando mensagens rápido demais." });
       return;
     }
-    const result = await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body);
-    if (!result.ok) return sendError(res, result.error);
+    const sticker: unknown = req.body?.sticker;
+    const result =
+      sticker !== undefined
+        ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker)
+        : await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body);
+    if (!result.ok) {
+      if (result.error === "locked-sticker") {
+        const missing = stickerLockedBy(getDb(), auth.subjectId, sticker);
+        return sendError(res, result.error, missing ? `Figurinha rara: ganhe a conquista "${missing}" para usá-la.` : undefined);
+      }
+      return sendError(res, result.error);
+    }
 
     const { message, recipients } = result.value;
     getChatHub().publish(recipients, "message", { message });
@@ -110,10 +125,112 @@ chatRouter.delete("/:channelId/messages/:id", async (req, res, next) => {
     if (id === undefined) return sendError(res, "not-found");
     const result = await removeMessage(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId, id);
     if (!result.ok) return sendError(res, result.error);
+    // A foto ou o vídeo da mensagem apagada também sai do armazenamento (se falhar, a faxina da hora seguinte tira).
+    if (result.value.attachment) await getMediaStore().remove(result.value.attachment.key).catch(() => undefined);
 
     getChatHub().publish(result.value.recipients, "removed", { channelId: req.params.channelId, id });
     res.json({ ok: true });
   } catch (err) {
     next(err);
   }
+});
+
+// ---- Fotos e vídeos ------------------------------------------------------------------------------
+
+// Enviar arquivo é pesado: 6 por minuto por pessoa.
+const uploadLimiter = createRateLimiter({ max: 6, windowMs: 60_000 });
+
+const { imageMaxBytes, videoMaxBytes, totalMaxBytes } = env.chatMedia;
+const LIMITS_TEXT = `fotos até ${formatMb(imageMaxBytes)}, vídeos até ${formatMb(videoMaxBytes)}`;
+
+/** Antes de ler o arquivo: a pessoa pode escrever neste canal e o tamanho declarado cabe no maior limite? */
+function uploadGate(req: Request, res: Response, next: NextFunction): void {
+  const auth = req.auth!;
+  if (!accessFor(getDb(), auth.subjectId, req.params.channelId)) return sendError(res, "not-found");
+  if (!uploadLimiter.consume(auth.subjectId)) {
+    res.status(429).json({ error: "Calma! Você está enviando arquivos rápido demais. Tente de novo em instantes." });
+    return;
+  }
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > videoMaxBytes) {
+    res.status(413).json({ error: `O arquivo tem ${formatMb(declared)} e passa do limite (${LIMITS_TEXT}).` });
+    return;
+  }
+  next();
+}
+
+// POST /api/chat/:channelId/media?w=<largura>&h=<altura>   corpo = os bytes do arquivo (não JSON)
+// Cabeçalho opcional X-Caption: legenda, com encodeURIComponent. Responde { message } como o envio de texto.
+chatRouter.post(
+  "/:channelId/media",
+  uploadGate,
+  express.raw({ type: () => true, limit: videoMaxBytes }),
+  async (req, res, next) => {
+    let key: string | null = null;
+    try {
+      const auth = req.auth!;
+      const data: unknown = req.body;
+      if (!Buffer.isBuffer(data) || data.length === 0) {
+        res.status(400).json({ error: "Nenhum arquivo recebido." });
+        return;
+      }
+      const detected = detectMedia(data);
+      if (!detected) {
+        res.status(415).json({ error: "Formato não aceito. Envie fotos JPG, PNG, WebP ou GIF, ou vídeos MP4 ou WebM." });
+        return;
+      }
+      const max = maxBytesFor(detected.kind, env.chatMedia);
+      if (data.length > max) {
+        const what = detected.kind === "video" ? "O vídeo" : "A foto";
+        res.status(413).json({ error: `${what} tem ${formatMb(data.length)} e o limite é ${formatMb(max)}.` });
+        return;
+      }
+      const media = getMediaStore();
+      if ((await media.totalBytes()) + data.length > totalMaxBytes) {
+        res.status(507).json({ error: "O espaço de fotos e vídeos do servidor está cheio. Avise quem cuida do servidor." });
+        return;
+      }
+
+      let caption: string | undefined;
+      const header = req.headers["x-caption"];
+      if (typeof header === "string" && header.length <= 6000) {
+        try {
+          caption = decodeURIComponent(header);
+        } catch {
+          caption = undefined;
+        }
+      }
+
+      key = await media.save(data, detected.mime);
+      const attachment: MessageAttachment = { key, kind: detected.kind, mime: detected.mime, size: data.length };
+      const width = parseDimension(req.query.w);
+      const height = parseDimension(req.query.h);
+      if (width && height) {
+        attachment.width = width;
+        attachment.height = height;
+      }
+      const result = await postMedia(getDb(), getMessageStore(), auth, req.params.channelId, attachment, caption);
+      if (!result.ok) {
+        await media.remove(key).catch(() => undefined);
+        key = null;
+        return sendError(res, result.error);
+      }
+      key = null;
+      const { message, recipients } = result.value;
+      getChatHub().publish(recipients, "message", { message });
+      res.status(201).json({ message });
+    } catch (err) {
+      if (key) await getMediaStore().remove(key).catch(() => undefined);
+      next(err);
+    }
+  }
+);
+
+// Arquivo grande demais para o corpo do pedido (o servidor corta a leitura no maior limite).
+chatRouter.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (err && typeof err === "object" && (err as { type?: string }).type === "entity.too.large") {
+    res.status(413).json({ error: `O arquivo passa do limite (${LIMITS_TEXT}).` });
+    return;
+  }
+  next(err);
 });
