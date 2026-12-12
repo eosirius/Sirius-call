@@ -165,7 +165,7 @@ function Row({
               aria-label="Reagir com emoji"
               aria-expanded={pickerOpen}
               title="Reagir"
-              className="rounded px-1.5 py-1 text-gray-400 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+              className="rounded px-1.5 py-1 text-gray-400 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
               <SmileIcon className="h-4 w-4" />
             </button>
@@ -175,7 +175,7 @@ function Row({
             onClick={onReply}
             aria-label="Responder"
             title="Responder"
-            className="rounded px-1.5 py-1 text-gray-400 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+            className="rounded px-1.5 py-1 text-gray-400 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
           >
             <ReplyIcon className="h-4 w-4" />
           </button>
@@ -205,7 +205,7 @@ function Row({
                   onClick={() => setMore(true)}
                   aria-label="Mais emojis"
                   title="Mais emojis"
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-lg font-semibold text-gray-300 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-lg font-semibold text-gray-300 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   +
                 </button>
@@ -587,7 +587,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               if (el) el.scrollTop = el.scrollHeight;
               setNewBelow(false);
             }}
-            className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-surface-900 shadow-lg outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white"
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-surface-900 shadow-lg outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink"
           >
             Novas mensagens ↓
           </button>
@@ -621,7 +621,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               onClick={() => setReplyTo(null)}
               aria-label="Cancelar resposta"
               title="Cancelar resposta (Esc)"
-              className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-gray-400 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+              className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-gray-400 outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
               ×
             </button>
@@ -657,7 +657,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               disabled={sending}
               aria-label="Tirar o arquivo"
               title="Tirar o arquivo"
-              className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-gray-400 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+              className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-gray-400 outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
             >
               ×
             </button>
@@ -688,7 +688,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             disabled={sending}
             aria-label="Anexar foto ou vídeo"
             title={`Anexar foto (até ${formatSize(limits.imageMaxBytes)}) ou vídeo (até ${formatSize(limits.videoMaxBytes)})`}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-700 text-gray-300 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-700 text-gray-300 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
           >
             <PaperclipIcon className="h-5 w-5" />
           </button>
@@ -730,7 +730,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             aria-label="Emojis e figurinhas"
             aria-expanded={pickerOpen}
             title="Emojis e figurinhas"
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent ${pickerOpen ? "bg-surface-600 text-white" : "bg-surface-700 text-gray-300"}`}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${pickerOpen ? "bg-surface-600 text-ink" : "bg-surface-700 text-gray-300"}`}
           >
             <SmileIcon className="h-5 w-5" />
           </button>
@@ -739,7 +739,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             disabled={sending || (draft.trim().length === 0 && !staged) || remaining < 0}
             aria-label="Enviar mensagem"
             title="Enviar (Enter)"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <SendIcon className="h-4 w-4" />
           </button>

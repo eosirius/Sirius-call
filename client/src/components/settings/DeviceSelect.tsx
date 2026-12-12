@@ -32,7 +32,7 @@ export default function DeviceSelect({
         value={value}
         disabled={disabled || isEmpty}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded bg-surface-900 px-3 py-2 text-white outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
+        className="w-full rounded bg-surface-900 px-3 py-2 text-ink outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isEmpty ? (
           <option value="">{emptyText}</option>

@@ -47,7 +47,7 @@ export default function LobbyHome({ user, groups, viewed, onAddGroup, onQuickRoo
           <button
             type="button"
             onClick={onQuickRoom}
-            className="rounded-full bg-surface-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-surface-700"
+            className="rounded-full bg-surface-600 px-5 py-2.5 text-sm font-medium text-ink transition hover:bg-surface-700"
           >
             Sala rápida
           </button>

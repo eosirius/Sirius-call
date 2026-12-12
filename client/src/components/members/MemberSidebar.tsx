@@ -130,7 +130,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
           onClick={onClose}
           aria-label="Fechar lista de membros"
           title="Fechar lista de membros"
-          className="rounded px-2 text-xl leading-none text-gray-400 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+          className="rounded px-2 text-xl leading-none text-gray-400 outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
         >
           ×
         </button>
@@ -214,7 +214,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                             }}
                             aria-label={`Mandar mensagem para ${m.name}`}
                             title="Mandar mensagem"
-                            className="absolute right-1.5 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md bg-surface-600 text-gray-200 outline-none transition hover:text-white focus-visible:flex focus-visible:ring-2 focus-visible:ring-accent group-hover:flex group-focus-within:flex [@media(hover:none)]:flex"
+                            className="absolute right-1.5 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md bg-surface-600 text-gray-200 outline-none transition hover:text-ink focus-visible:flex focus-visible:ring-2 focus-visible:ring-accent group-hover:flex group-focus-within:flex [@media(hover:none)]:flex"
                           >
                             <MessageIcon className="h-4 w-4" />
                           </button>
@@ -260,11 +260,11 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
       </div>
 
       <footer className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-600/50 px-3 py-2 text-xs">
-        <button type="button" onClick={onOpenCrew} className="rounded text-gray-300 underline outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent">
+        <button type="button" onClick={onOpenCrew} className="rounded text-gray-300 underline outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent">
           Chamada, banidos e registro
         </button>
         {can(group, "members.manage") && (
-          <button type="button" onClick={onManage} className="rounded text-accent-hover underline outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent">
+          <button type="button" onClick={onManage} className="rounded text-accent-hover underline outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent">
             Gerenciar membros
           </button>
         )}

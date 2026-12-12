@@ -36,8 +36,8 @@ export default function DockMore({ items }: { items: DockMoreItem[] }) {
         aria-haspopup="menu"
         aria-expanded={open}
         title="Mais opções"
-        className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white min-[340px]:h-10 min-[340px]:w-10 min-[380px]:h-11 min-[380px]:w-11 ${
-          open ? "bg-accent text-surface-900" : "text-gray-300 hover:bg-surface-700 hover:text-white"
+        className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-ink min-[340px]:h-10 min-[340px]:w-10 min-[380px]:h-11 min-[380px]:w-11 ${
+          open ? "bg-accent text-surface-900" : "text-gray-300 hover:bg-surface-700 hover:text-ink"
         }`}
       >
         <MoreIcon />
@@ -57,7 +57,7 @@ export default function DockMore({ items }: { items: DockMoreItem[] }) {
                   setOpen(false);
                   item.onClick();
                 }}
-                className="flex min-h-[2.75rem] w-full items-center gap-3 rounded-xl px-3 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white"
+                className="flex min-h-[2.75rem] w-full items-center gap-3 rounded-xl px-3 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-ink"
               >
                 <span className="shrink-0 text-gray-300">{item.icon}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>

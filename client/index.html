@@ -9,9 +9,9 @@
     <title>Sirius-call</title>
     <script>
       // Aplica o tema salvo antes do primeiro desenho (sem piscar o tema errado). Mesma chave e mesma lista de
-      // lib/theme/themes.ts (THEME_STORAGE_KEY, THEMES e DEFAULT_THEME: o padrão é o escuro).
+      // lib/theme/themes.ts (THEME_STORAGE_KEY, THEMES, BASIC_THEMES e DEFAULT_THEME: o padrão é o escuro).
       try {
-        var chrome = { escuro: "#09090b", azul: "#060913", nebulosa: "#0e0309" };
+        var chrome = { escuro: "#09090b", azul: "#060913", nebulosa: "#0e0309", "basico-preto": "#000000", "basico-branco": "#ebeef3", "basico-azul": "#07122e", "basico-rosa": "#fce4f0" };
         var t = localStorage.getItem("discord-lite:theme");
         if (!Object.prototype.hasOwnProperty.call(chrome, t)) t = "escuro";
         document.documentElement.setAttribute("data-theme", t);

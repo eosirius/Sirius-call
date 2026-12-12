@@ -6,7 +6,7 @@ import { THEMES, type ThemeId } from "../lib/theme/themes";
 
 /**
  * A primeira tela do app: a pessoa escolhe o tema antes de entrar (ou criar conta). Só aparece uma vez por navegador
- * ou app; depois a troca fica em Configurações → Aparência. Cada cartão mostra o tema e o seu fundo especial.
+ * ou app; depois a troca fica em Configurações → Temas. Cada cartão mostra o tema e o seu fundo especial.
  */
 export default function ThemeChoicePage() {
   const { setTheme } = useSettings();

@@ -1,4 +1,4 @@
-import { THEMES, type ThemeId } from "../../lib/theme/themes";
+import { BASIC_THEMES, THEMES, type ThemeId } from "../../lib/theme/themes";
 import { drift } from "../../lib/theme/drift";
 import Meteors from "../theme/Meteors";
 
@@ -7,11 +7,11 @@ import Meteors from "../theme/Meteors";
  * veja styles/themes.css). É só desenho (nada aqui é clicável), mas o "evento galáctico" do tema se mexe de verdade: chuva de
  * meteoros no Azul e nuvens de gás à deriva na Nebulosa, com as mesmas regras de movimento do fundo do app.
  */
-export default function ThemePreview({ theme }: { theme: ThemeId }) {
-  const name = THEMES.find((t) => t.id === theme)?.name ?? theme;
+export default function ThemePreview({ theme, compact = false }: { theme: ThemeId; compact?: boolean }) {
+  const name = THEMES.find((t) => t.id === theme)?.name ?? BASIC_THEMES.find((t) => t.id === theme)?.name ?? theme;
 
   return (
-    <div data-theme={theme} aria-hidden="true" className="sky-bg relative flex h-36 gap-2 overflow-hidden rounded-xl p-2.5 text-white">
+    <div data-theme={theme} aria-hidden="true" className={`sky-bg relative flex gap-2 overflow-hidden rounded-xl p-2.5 text-ink ${compact ? "h-28" : "h-36"}`}>
       {theme === "escuro" && (
         <svg viewBox="0 0 120 80" className="absolute -right-2 -top-3 h-28 w-44 opacity-90" preserveAspectRatio="xMidYMid meet">
           <ellipse cx="60" cy="40" rx="56" ry="11" fill="none" stroke="#c9c4ec" strokeWidth="1.200" transform="rotate(-14 60 40)" opacity="0.7" />

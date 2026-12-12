@@ -22,7 +22,7 @@ interface InviteDialogProps {
 const selectClass =
   "w-full rounded bg-surface-900 px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent";
 const smallButton =
-  "rounded bg-surface-600 px-2 py-1 text-xs font-medium transition hover:bg-accent hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-white outline-none";
+  "rounded bg-surface-600 px-2 py-1 text-xs font-medium transition hover:bg-accent hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-ink outline-none";
 
 /** Janela de quem gerencia convites (Comandante e Oficiais): cria convites (link ou código), copia e revoga (Oficial só os próprios). */
 export default function InviteDialog({ group, onClose }: InviteDialogProps) {

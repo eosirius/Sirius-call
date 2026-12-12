@@ -84,7 +84,7 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
             }}
             onKeyDown={handleKeyDown}
             placeholder="Buscar canal, constelação ou ação..."
-            className="min-w-0 flex-1 bg-transparent text-base text-white placeholder-gray-500 outline-none"
+            className="min-w-0 flex-1 bg-transparent text-base text-ink placeholder-gray-500 outline-none"
           />
           <kbd className="shrink-0 rounded bg-surface-900 px-1.5 py-0.5 font-sans text-[11px] text-gray-400">Esc</kbd>
         </div>

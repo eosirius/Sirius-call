@@ -124,7 +124,7 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
           <h2 id={titleId} className="min-w-0 truncate font-semibold">
             {info.kind}: {info.title}
           </h2>
-          <button type="button" onClick={close} aria-label="Fechar prévia" className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-white">
+          <button type="button" onClick={close} aria-label="Fechar prévia" className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-ink">
             ×
           </button>
         </header>
@@ -172,7 +172,7 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
                 <button
                   type="button"
                   onClick={() => setForceMotion(true)}
-                  className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white"
+                  className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink"
                 >
                   Animar mesmo assim
                 </button>
@@ -193,7 +193,7 @@ export default function PreviewDialog({ target, collection, me, busy, onUse, onC
                 type="button"
                 disabled={busy}
                 onClick={() => onUse(target, info.equipped)}
-                className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-surface-900 transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white outline-none disabled:cursor-wait disabled:opacity-60"
+                className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-surface-900 transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink outline-none disabled:cursor-wait disabled:opacity-60"
               >
                 {info.equipped ? "Tirar do perfil" : "Usar no perfil"}
               </button>

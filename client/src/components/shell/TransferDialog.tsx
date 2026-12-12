@@ -33,7 +33,7 @@ export default function TransferDialog({ group, target, onClose, onDone }: Trans
   return (
     <Modal title="Transferir o comando" size="md" onClose={onClose}>
       <p className="text-sm text-gray-300">
-        <strong className="text-white">{target.name}</strong> vai passar a ser o Comandante de <strong className="text-white">{group.name}</strong>.
+        <strong className="text-ink">{target.name}</strong> vai passar a ser o Comandante de <strong className="text-ink">{group.name}</strong>.
       </p>
       <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-300">
         <li>Você passa a ser Oficial (ou Tripulante, se a constelação já tiver o máximo de Oficiais).</li>
@@ -49,7 +49,7 @@ export default function TransferDialog({ group, target, onClose, onDone }: Trans
         }}
       >
         <label htmlFor="transfer-confirm" className="block text-xs font-semibold uppercase text-gray-400">
-          Digite <span className="normal-case text-white">{group.name}</span> para confirmar
+          Digite <span className="normal-case text-ink">{group.name}</span> para confirmar
         </label>
         <input
           id="transfer-confirm"
@@ -71,7 +71,7 @@ export default function TransferDialog({ group, target, onClose, onDone }: Trans
           <button
             type="submit"
             disabled={!matches || action.loading}
-            className="rounded bg-red-500 px-3 py-2 text-sm font-semibold text-white outline-none transition hover:bg-red-600 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded bg-red-500 px-3 py-2 text-sm font-semibold text-white outline-none transition hover:bg-red-600 focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             {action.loading ? "Transferindo..." : "Transferir o comando"}
           </button>

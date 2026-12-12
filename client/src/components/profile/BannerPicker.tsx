@@ -94,7 +94,7 @@ function BannerOption({
         onClick={() => onPreview(item.id)}
         aria-label={`Ver prévia do banner ${info.name}`}
         title="Ver prévia"
-        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-surface-900/80 text-gray-200 outline-none transition hover:bg-surface-900 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-surface-900/80 text-gray-200 outline-none transition hover:bg-surface-900 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
       >
         <ExpandIcon className="h-3.5 w-3.5" />
       </button>

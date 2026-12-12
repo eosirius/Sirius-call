@@ -1,8 +1,15 @@
 // Os temas do Sirius-call. As cores de cada um ficam em styles/themes.css (variáveis CSS); aqui ficam os nomes,
 // a escolha salva neste navegador e a aplicação no <html>.
 
+/** Os três temas principais (têm fundo desenhado). São os únicos da tela de escolha antes do login. */
 export const THEME_IDS = ["escuro", "azul", "nebulosa"] as const;
-export type ThemeId = (typeof THEME_IDS)[number];
+export type MainThemeId = (typeof THEME_IDS)[number];
+
+/** Os temas básicos: só cor, sem fundo desenhado. Aparecem só em Configurações > Temas (dentro do app), nunca na tela inicial. */
+export const BASIC_THEME_IDS = ["basico-preto", "basico-branco", "basico-azul", "basico-rosa"] as const;
+export type BasicThemeId = (typeof BASIC_THEME_IDS)[number];
+
+export type ThemeId = MainThemeId | BasicThemeId;
 
 /** O tema de quem nunca escolheu (e o de quem não tem armazenamento no navegador). */
 export const DEFAULT_THEME: ThemeId = "escuro";
@@ -21,6 +28,11 @@ export interface ThemeInfo {
   special: string;
   /** Cor da barra do navegador no celular (a mesma do fundo mais fundo do tema). */
   chrome: string;
+}
+
+/** O tema é um dos básicos (só cor)? */
+export function isBasicTheme(id: ThemeId): id is BasicThemeId {
+  return (BASIC_THEME_IDS as readonly string[]).includes(id);
 }
 
 export const THEMES: readonly ThemeInfo[] = [
@@ -45,6 +57,14 @@ export const THEMES: readonly ThemeInfo[] = [
     special: "Especial: uma nebulosa rosa com pilares de poeira, estrelas nascendo e nuvens de gás se movendo devagar.",
     chrome: "#0e0309",
   },
+];
+
+/** Os temas básicos, só de cor (a ordem é a da lista em Configurações > Temas). `light`: o tema é claro. */
+export const BASIC_THEMES: readonly (ThemeInfo & { id: BasicThemeId; light: boolean })[] = [
+  { id: "basico-preto", name: "Preto", description: "Preto puro e cinzas neutros.", special: "Só cor, sem fundo desenhado.", chrome: "#000000", light: false },
+  { id: "basico-branco", name: "Branco", description: "Claro, limpo, com azul de destaque.", special: "Só cor, sem fundo desenhado.", chrome: "#ebeef3", light: true },
+  { id: "basico-azul", name: "Azul", description: "Azul-marinho liso, com azul-claro de destaque.", special: "Só cor, sem fundo desenhado.", chrome: "#07122e", light: false },
+  { id: "basico-rosa", name: "Rosa", description: "Claro, em tons de rosa.", special: "Só cor, sem fundo desenhado.", chrome: "#fce4f0", light: true },
 ];
 
 /** O fundo do tema Escuro (ele tem dois à escolha): o buraco negro ou a Via Láctea. Azul e Nebulosa têm um fundo fixo cada. */
@@ -81,11 +101,11 @@ export function saveBackdrop(id: BackdropId): void {
 }
 
 export function isThemeId(value: unknown): value is ThemeId {
-  return typeof value === "string" && (THEME_IDS as readonly string[]).includes(value);
+  return typeof value === "string" && ((THEME_IDS as readonly string[]).includes(value) || (BASIC_THEME_IDS as readonly string[]).includes(value));
 }
 
 export function themeInfo(id: ThemeId): ThemeInfo {
-  return THEMES.find((t) => t.id === id) ?? THEMES[0];
+  return THEMES.find((t) => t.id === id) ?? BASIC_THEMES.find((t) => t.id === id) ?? THEMES[0];
 }
 
 /** O tema salvo neste navegador; valor desconhecido ou sem armazenamento = o padrão. */

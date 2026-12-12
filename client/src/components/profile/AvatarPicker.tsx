@@ -42,7 +42,7 @@ function tabOf(id: PresetId | null): Tab {
 
 const tabClass = (active: boolean) =>
   `flex items-center gap-1.5 rounded-lg px-3 py-1 outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
-    active ? "bg-surface-600 font-semibold text-white" : "text-gray-400 hover:text-white"
+    active ? "bg-surface-600 font-semibold text-ink" : "text-gray-400 hover:text-ink"
   }`;
 
 /** Os bonecos para escolher, em abas: Feminino, Masculino e (em Configurações) Conquistas, as recompensas bloqueadas. */
@@ -140,7 +140,7 @@ export default function AvatarPicker({ selected, onSelect, disabled = false, siz
                     </span>
                     {!open && (
                       <span className="absolute inset-0 flex items-center justify-center rounded-full bg-surface-900/20" aria-hidden="true">
-                        <LockIcon className="h-5 w-5 text-white" />
+                        <LockIcon className="h-5 w-5 text-ink" />
                       </span>
                     )}
                   </span>

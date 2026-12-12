@@ -1,8 +1,12 @@
 import { useSettings } from "../../hooks/useSettings";
-import { BACKDROPS, THEMES } from "../../lib/theme/themes";
+import { BACKDROPS, BASIC_THEMES, isBasicTheme, THEMES } from "../../lib/theme/themes";
 import ThemePreview from "./ThemePreview";
 
-/** Configurações → Aparência: os três temas, cada um num cartão com prévia e o seu fundo especial. A troca vale na hora, em todo o app. */
+/**
+ * Configurações → Temas: os três temas principais (cada um num cartão com prévia e o seu fundo especial) e, separados, as "Cores
+ * básicas" (Preto, Branco, Azul e Rosa: só cor, sem fundo desenhado). As básicas só existem aqui dentro do app: a tela de
+ * escolha antes do login mostra apenas os três principais. A troca vale na hora, em todo o app.
+ */
 export default function AppearanceTab() {
   const { theme, setTheme, backdrop, setBackdrop, forceMotion, setForceMotion, reduceBannerMotion } = useSettings();
 
@@ -10,7 +14,7 @@ export default function AppearanceTab() {
     <section aria-labelledby="theme-title" className="space-y-3">
       <div>
         <h3 id="theme-title" className="text-xs font-semibold uppercase text-gray-400">
-          Tema do aplicativo
+          Temas principais
         </h3>
         <p className="mt-1 text-sm text-gray-300">
           Muda as cores de tudo: menus, salas, chat, chamadas e janelas. Fica salvo neste navegador (ou app) e vale também para a próxima vez que você abrir.
@@ -65,6 +69,54 @@ export default function AppearanceTab() {
             </button>
           );
         })}
+      </div>
+
+      <div className="space-y-2 pt-2">
+        <div>
+          <h3 id="basic-title" className="text-xs font-semibold uppercase text-gray-400">
+            Cores básicas
+          </h3>
+          <p className="mt-1 text-sm text-gray-300">
+            Só cor, sem fundo desenhado: um visual simples e limpo. Valem apenas aqui dentro do app e não aparecem na tela de escolha do começo.
+          </p>
+        </div>
+        <div role="radiogroup" aria-labelledby="basic-title" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {BASIC_THEMES.map((t) => {
+            const active = t.id === theme;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setTheme(t.id)}
+                className={`group w-full rounded-2xl border-2 bg-surface-800 p-2 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
+                  active ? "border-accent" : "border-transparent hover:border-surface-600"
+                }`}
+              >
+                <ThemePreview theme={t.id} compact />
+                <span className="flex items-center gap-2 px-1.5 pb-1 pt-2">
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${
+                      active ? "border-accent bg-accent text-surface-900" : "border-gray-500"
+                    }`}
+                  >
+                    {active ? "✓" : ""}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="font-semibold">{t.name}</span>
+                      {active && <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">Selecionado</span>}
+                    </span>
+                    <span className="block text-xs text-gray-400">{t.description}</span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {isBasicTheme(theme) && <p className="text-xs text-gray-400">Você está com uma cor básica. Escolha um dos temas principais acima para voltar ao fundo desenhado.</p>}
       </div>
 
       {theme === "escuro" && (

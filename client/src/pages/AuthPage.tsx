@@ -84,7 +84,7 @@ export default function AuthPage() {
                 setNotice(null);
               }}
               className={`min-w-0 flex-1 whitespace-nowrap rounded px-1 py-1.5 text-[13px] font-medium transition sm:px-2 sm:text-sm ${
-                tab === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
+                tab === id ? "bg-surface-600 text-ink" : "text-gray-400 hover:text-ink"
               }`}
             >
               {label}

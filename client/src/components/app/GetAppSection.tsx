@@ -9,7 +9,7 @@ import { DownloadIcon } from "../icons";
 const buttonClass =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryButtonClass =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium text-white outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-accent";
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-surface-600 px-3 py-2 text-sm font-medium text-ink outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-accent";
 
 interface GetAppSectionProps {
   /** "compact": só os botões, para a tela de entrada (some se não houver nada a oferecer). "full": explicações, para as Configurações. */

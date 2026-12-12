@@ -4,6 +4,8 @@ import { useFriends } from "../../hooks/useFriends";
 import { createChannel, type AuthUser, type Channel, type Group, type Participant } from "../../lib/api";
 import { can } from "../../lib/roles";
 import Avatar from "../Avatar";
+import type { HomeView } from "../../lib/friends/home";
+import HomeNav from "../friends/HomeNav";
 import InlineCreateForm from "../groups/InlineCreateForm";
 import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
@@ -33,13 +35,15 @@ interface SidebarProps {
   /** A lista lateral de membros está aberta (destaca o botão). */
   membersOpen: boolean;
   onToggleFriends: () => void;
+  /** A tela de Amigos está aberta (null = fechada): a coluna principal mostra as mensagens diretas no lugar dos canais. */
+  home: { view: HomeView; openChannelId: string | null; onView: (view: HomeView) => void; onOpenDirect: (channelId: string) => void; onLeave: () => void } | null;
   onOpenSettings: (tab?: SettingsTabId) => void;
   /** Só no lobby: mostra o botão de sair da conta. */
   onLogout?: () => void;
 }
 
 const railButton =
-  "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-300 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-accent";
+  "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-300 outline-none transition hover:bg-surface-700 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent";
 
 function RailButton(props: { label: string; active?: boolean; badge?: number; onClick: () => void; children: ReactNode }) {
   const { label, active = false, badge = 0, onClick, children } = props;
@@ -50,7 +54,7 @@ function RailButton(props: { label: string; active?: boolean; badge?: number; on
       aria-label={badge > 0 ? `${label} (${badge} ${badge === 1 ? "nova" : "novas"})` : label}
       aria-pressed={active}
       title={label}
-      className={`${railButton} ${active ? "bg-surface-700 text-white" : ""}`}
+      className={`${railButton} ${active ? "bg-surface-700 text-ink" : ""}`}
     >
       {children}
       {badge > 0 && (
@@ -89,7 +93,7 @@ function TextChannelRow({ channel }: { channel: Channel }) {
         onClick={() => (open ? closeChat() : openChat(channel.id))}
         aria-pressed={open}
         aria-label={unread > 0 ? `Chat de ${channel.name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${channel.name}`}
-        className={`${rowBase} ${open ? "bg-surface-700 font-semibold text-white" : unread > 0 ? "font-semibold text-white hover:bg-surface-700/70" : "text-gray-300 hover:bg-surface-700/70 hover:text-white"}`}
+        className={`${rowBase} ${open ? "bg-surface-700 font-semibold text-ink" : unread > 0 ? "font-semibold text-ink hover:bg-surface-700/70" : "text-gray-300 hover:bg-surface-700/70 hover:text-ink"}`}
       >
         <HashIcon className="h-4 w-4 shrink-0 opacity-80" />
         <span className="min-w-0 flex-1 truncate">{channel.name}</span>
@@ -123,14 +127,21 @@ export default function Sidebar(props: SidebarProps) {
           <StarMark className="h-7 w-7" />
           <span className="sr-only">Sirius-call</span>
         </span>
-        <RailButton label="Início" active={openChannelId === null} onClick={closeChat}>
+        <RailButton
+          label="Início"
+          active={!props.home && openChannelId === null}
+          onClick={() => {
+            props.home?.onLeave();
+            closeChat();
+          }}
+        >
           <HomeIcon className="h-5 w-5" />
         </RailButton>
         <RailButton label={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"} active={props.membersOpen} onClick={props.onToggleMembers}>
           <UsersIcon className="h-5 w-5" />
         </RailButton>
         {friends.enabled && (
-          <RailButton label="Amigos" badge={friends.overview?.attention ?? 0} onClick={props.onToggleFriends}>
+          <RailButton label="Amigos e mensagens diretas" active={props.home !== null} badge={friends.overview?.attention ?? 0} onClick={props.onToggleFriends}>
             <UserPlusIcon className="h-5 w-5" />
           </RailButton>
         )}
@@ -166,6 +177,16 @@ export default function Sidebar(props: SidebarProps) {
 
       {/* coluna principal: constelação, salas, canais e eu */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {props.home ? (
+          <HomeNav
+            view={props.home.view}
+            openChannelId={props.home.openChannelId}
+            onView={props.home.onView}
+            onOpenDirect={props.home.onOpenDirect}
+            onSearch={props.onOpenPalette}
+          />
+        ) : (
+          <>
         <div className="shrink-0 border-b border-surface-600/50 px-3 py-3">
           <ConstellationMenu
             groups={groups}
@@ -195,7 +216,7 @@ export default function Sidebar(props: SidebarProps) {
             <button
               type="button"
               onClick={() => props.onManageMembers(viewed)}
-              className={`${rowBase} mt-3 text-gray-300 hover:bg-surface-700/70 hover:text-white`}
+              className={`${rowBase} mt-3 text-gray-300 hover:bg-surface-700/70 hover:text-ink`}
             >
               <UsersIcon className="h-4 w-4 shrink-0 opacity-80" />
               <span className="min-w-0 flex-1 truncate">Membros</span>
@@ -213,7 +234,7 @@ export default function Sidebar(props: SidebarProps) {
                       aria-label="Criar canal de voz"
                       aria-expanded={creating}
                       title="Criar canal de voz"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-gray-400 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-gray-400 outline-none transition hover:bg-surface-700 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <PlusIcon className="h-4 w-4" />
                     </button>
@@ -242,7 +263,7 @@ export default function Sidebar(props: SidebarProps) {
               <ul className="space-y-0.5">
                 {quickRoom && (
                   <li>
-                    <span aria-current="true" className={`${rowBase} bg-surface-700 font-semibold text-white`}>
+                    <span aria-current="true" className={`${rowBase} bg-surface-700 font-semibold text-ink`}>
                       <BoltIcon className="h-4 w-4 shrink-0 text-accent-hover" />
                       <span className="min-w-0 flex-1 truncate">{quickRoom.name}</span>
                       <span className="shrink-0 text-xs tabular-nums text-gray-300">{quickRoom.participants.length}</span>
@@ -262,8 +283,8 @@ export default function Sidebar(props: SidebarProps) {
                         title={channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : undefined}
                         className={`${rowBase} disabled:cursor-default ${
                           current
-                            ? "bg-surface-700 font-semibold text-white"
-                            : "text-gray-300 hover:bg-surface-700/70 hover:text-white disabled:cursor-wait disabled:opacity-60"
+                            ? "bg-surface-700 font-semibold text-ink"
+                            : "text-gray-300 hover:bg-surface-700/70 hover:text-ink disabled:cursor-wait disabled:opacity-60"
                         }`}
                       >
                         <SpeakerIcon className={`h-4 w-4 shrink-0 ${current ? "text-accent-hover" : "opacity-80"}`} />
@@ -291,6 +312,8 @@ export default function Sidebar(props: SidebarProps) {
             </>
           )}
         </div>
+          </>
+        )}
 
         {/* quem sou eu */}
         <div className="flex shrink-0 items-center gap-1 border-t border-surface-600/50 p-2">

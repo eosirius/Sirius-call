@@ -93,7 +93,7 @@ export default function ScreenSourcePicker({ onPick, onClose }: ScreenSourcePick
                 setSelectedId(null);
               }}
               className={`rounded-md px-3 py-1 text-sm transition ${
-                tab === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
+                tab === id ? "bg-surface-600 text-ink" : "text-gray-400 hover:text-ink"
               }`}
             >
               {TAB_LABELS[id]}
@@ -172,7 +172,7 @@ export default function ScreenSourcePicker({ onPick, onClose }: ScreenSourcePick
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-4 py-2 text-sm text-gray-300 transition hover:text-white"
+            className="rounded-lg px-4 py-2 text-sm text-gray-300 transition hover:text-ink"
           >
             Cancelar
           </button>

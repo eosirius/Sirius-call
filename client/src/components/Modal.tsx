@@ -40,7 +40,7 @@ export default function Modal({ title, size = "sm", onClose, children }: ModalPr
             type="button"
             onClick={close}
             aria-label="Fechar"
-            className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-white"
+            className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-ink"
           >
             ×
           </button>

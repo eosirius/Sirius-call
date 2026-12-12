@@ -16,6 +16,9 @@ export default {
           DEFAULT: "rgb(var(--accent) / <alpha-value>)", // a cor de destaque (no Azul, o ciano estelar)
           hover: "rgb(var(--accent-hover) / <alpha-value>)", // a mesma, mais clara
         },
+        // O "branco" dos textos fortes e dos aros de foco: branco nos temas escuros, quase preto nos claros (Branco e Rosa).
+        // Quem fica sobre cor fixa (selo vermelho, avatar de gradiente) continua com `text-white`.
+        ink: "rgb(var(--ink) / <alpha-value>)",
         nebula: "rgb(var(--nebula) / <alpha-value>)", // segunda cor do tema (no Azul, o índigo da nebulosa)
         speaking: "rgb(var(--speaking) / <alpha-value>)", // quem está falando / online (distinta do destaque)
         // Cinzas de texto, com o tom de cada tema.

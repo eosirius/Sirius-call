@@ -38,7 +38,7 @@ interface ConstellationMenuProps {
 }
 
 const item =
-  "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white";
+  "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-ink";
 
 /**
  * O seletor de constelações (os grupos): mostra a atual e, ao abrir, lista todas, deixa criar ou entrar
@@ -83,7 +83,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
         aria-haspopup="menu"
         aria-expanded={open}
         title={manageOnly ? "Menu da constelação" : "Trocar de constelação"}
-        className={`flex min-w-0 max-w-[14rem] items-center rounded-full bg-surface-700/80 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-white sm:max-w-[18rem] ${
+        className={`flex min-w-0 max-w-[14rem] items-center rounded-full bg-surface-700/80 text-sm font-semibold outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-ink sm:max-w-[18rem] ${
           compact ? "gap-1 py-1 pl-1.5 pr-2" : "gap-2 py-1.5 pl-2.5 pr-3"
         }`}
       >

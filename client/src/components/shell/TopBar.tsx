@@ -25,7 +25,7 @@ interface TopBarProps {
 }
 
 const iconButton =
-  "flex h-9 w-9 items-center justify-center rounded-full text-gray-300 outline-none transition hover:bg-surface-700 hover:text-white focus-visible:ring-2 focus-visible:ring-white";
+  "flex h-9 w-9 items-center justify-center rounded-full text-gray-300 outline-none transition hover:bg-surface-700 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink";
 
 /**
  * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel). Uma linha só, para sobrar

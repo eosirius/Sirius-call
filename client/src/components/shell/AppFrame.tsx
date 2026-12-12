@@ -7,10 +7,11 @@ import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
 import { useMutedGroups } from "../../hooks/useMutedGroups";
 import { can, canModerateMessage } from "../../lib/roles";
 import { buildCommands } from "../../lib/commands";
+import type { HomeView } from "../../lib/friends/home";
 import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
 import DirectChat, { type DirectPeer } from "../chat/DirectChat";
-import FriendsPanel from "../friends/FriendsPanel";
+import FriendsHome from "../friends/FriendsHome";
 import EditGroupDialog from "../groups/EditGroupDialog";
 import InviteDialog from "../invites/InviteDialog";
 import MemberSidebar from "../members/MemberSidebar";
@@ -57,7 +58,7 @@ export interface ChatSlot {
 export interface FrameActions {
   openPalette: () => void;
   toggleMembers: () => void;
-  /** Abre ou fecha a lista de amigos. */
+  /** Abre ou fecha a tela de Amigos (a página inicial de amigos e mensagens diretas). */
   toggleFriends: () => void;
   openQuickRoom: () => void;
   openAddGroup: () => void;
@@ -100,7 +101,7 @@ interface AppFrameProps {
  * principal e o dock embaixo. Também guarda as janelas que a navegação abre.
  */
 export default function AppFrame(props: AppFrameProps) {
-  const { user, groups, viewed, onOpenSettings } = props;
+  const { user, groups, viewed, onOpenSettings, onView, onJoinChannel } = props;
   const [paletteOpen, setPaletteOpen] = useState(false);
   // A lista lateral de membros (fixa no computador). O painel de tripulação com abas (em chamada, banidos, registro) abre por cima dela.
   const [membersOpen, setMembersOpen] = useState(loadMembersOpen);
@@ -108,7 +109,9 @@ export default function AppFrame(props: AppFrameProps) {
   // A tela detalhada de membros e a edição de nome/foto (só o Comandante).
   const [managing, setManaging] = useState(false);
   const [editing, setEditing] = useState<Group | null>(null);
-  const [friendsOpen, setFriendsOpen] = useState(false);
+  // A tela de Amigos (como a página inicial do Discord): ocupa a área principal; a barra lateral troca os canais pelas mensagens diretas.
+  const [homeOpen, setHomeOpen] = useState(false);
+  const [homeView, setHomeView] = useState<HomeView>("friends");
   const friends = useFriends();
   const [addingGroup, setAddingGroup] = useState(false);
   const [invitingTo, setInvitingTo] = useState<Group | null>(null);
@@ -118,7 +121,7 @@ export default function AppFrame(props: AppFrameProps) {
   useCommandShortcut(togglePalette);
 
   const toggleMembers = useCallback(() => {
-    setFriendsOpen(false);
+    setHomeOpen(false);
     setMembersOpen((open) => {
       saveMembersOpen(!open);
       return !open;
@@ -142,9 +145,8 @@ export default function AppFrame(props: AppFrameProps) {
     toggleMembers,
     toggleFriends: () => {
       if (!friends.enabled) return;
-      // A lista de amigos abre no mesmo canto: a de membros sai da frente (sem mudar o que a pessoa escolheu guardar).
-      setMembersOpen(false);
-      setFriendsOpen((open) => !open);
+      setHomeView("friends");
+      setHomeOpen((open) => !open);
     },
     openQuickRoom: () => setQuickRoomOpen(true),
     openAddGroup: () => setAddingGroup(true),
@@ -208,16 +210,44 @@ export default function AppFrame(props: AppFrameProps) {
     [friends.enabled, user.id, sendChat, openChat]
   );
 
+  const showHome = homeOpen && friends.enabled;
+  /** Sair da tela de Amigos (voltar para a constelação e o chat de antes). */
+  const leaveHome = useCallback(() => setHomeOpen(false), []);
+  const viewGroup = useCallback(
+    (groupId: string) => {
+      setHomeOpen(false);
+      onView(groupId);
+    },
+    [onView]
+  );
+  const openHomeView = useCallback(
+    (view: HomeView) => {
+      setHomeView(view);
+      // Voltar para a lista (ou as solicitações) fecha a conversa direta aberta.
+      if (directId !== null) closeChat();
+    },
+    [directId, closeChat]
+  );
+
   const chat: ChatSlot = {
-    layout: chatLayout,
-    panel: directPeer ? (
+    layout: showHome ? "full" : chatLayout,
+    panel: directPeer && (showHome || !homeOpen) ? (
       <DirectChat
         key={directPeer.channelId}
         peer={directPeer}
         selfId={user.id}
         onClose={closeChat}
-        closeLabel={props.chatCloseLabel ?? "Fechar chat"}
-        layout={chatLayout}
+        closeLabel={showHome ? "Voltar aos amigos" : (props.chatCloseLabel ?? "Fechar chat")}
+        layout={showHome ? "full" : chatLayout}
+      />
+    ) : showHome ? (
+      <FriendsHome
+        view={homeView}
+        onView={openHomeView}
+        groups={groups}
+        busy={props.busy}
+        onOpenDirect={openChat}
+        onJoinChannel={onJoinChannel}
       />
     ) : chatChannel ? (
       <ChatPanel
@@ -234,7 +264,7 @@ export default function AppFrame(props: AppFrameProps) {
     ) : null,
   };
 
-  const { onView, onJoinChannel, onLogout, currentRoom } = props;
+  const { onLogout, currentRoom } = props;
   const commands = useMemo(
     () =>
       buildCommands({
@@ -243,7 +273,7 @@ export default function AppFrame(props: AppFrameProps) {
         currentRoom,
         joinChannel: onJoinChannel,
         openChat: (channel) => openChat(channel.id),
-        viewGroup: onView,
+        viewGroup,
         openSettings: onOpenSettings,
         openAddGroup: () => setAddingGroup(true),
         openQuickRoom: () => setQuickRoomOpen(true),
@@ -253,8 +283,8 @@ export default function AppFrame(props: AppFrameProps) {
         manageMembers: () => setManaging(true),
         openFriends: friends.enabled
           ? () => {
-              setMembersOpen(false);
-              setFriendsOpen(true);
+              setHomeView("friends");
+              setHomeOpen(true);
             }
           : undefined,
         friends: (friends.overview?.friends ?? []).map((f) => ({
@@ -265,7 +295,7 @@ export default function AppFrame(props: AppFrameProps) {
         })),
         logout: onLogout,
       }),
-    [groups, viewed, currentRoom, onJoinChannel, openChat, onView, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers]
+    [groups, viewed, currentRoom, onJoinChannel, openChat, viewGroup, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers]
   );
 
   return (
@@ -277,7 +307,7 @@ export default function AppFrame(props: AppFrameProps) {
         currentRoom={currentRoom}
         quickRoom={props.quickRoom}
         busy={props.busy}
-        onView={onView}
+        onView={viewGroup}
         onAddGroup={actions.openAddGroup}
         onQuickRoom={actions.openQuickRoom}
         onInvite={setInvitingTo}
@@ -289,6 +319,7 @@ export default function AppFrame(props: AppFrameProps) {
         onToggleMembers={actions.toggleMembers}
         membersOpen={membersOpen}
         onToggleFriends={actions.toggleFriends}
+        home={showHome ? { view: homeView, openChannelId: directId, onView: openHomeView, onOpenDirect: openChat, onLeave: leaveHome } : null}
         onOpenSettings={onOpenSettings}
         onLogout={onLogout}
       />
@@ -301,7 +332,7 @@ export default function AppFrame(props: AppFrameProps) {
           currentRoom={currentRoom}
           quickRoom={props.quickRoom}
           busy={props.busy}
-          onView={onView}
+          onView={viewGroup}
           onAddGroup={actions.openAddGroup}
           onQuickRoom={actions.openQuickRoom}
           onInvite={setInvitingTo}
@@ -326,7 +357,7 @@ export default function AppFrame(props: AppFrameProps) {
       </div>
 
       {/* appear={false}: o app abrindo com a lista já aberta não anima; só abrir e fechar depois */}
-      <Presence show={membersOpen && viewed !== null} appear={false}>
+      <Presence show={membersOpen && viewed !== null && !showHome} appear={false}>
         {viewed && (
           <MemberSidebar
             key={viewed.id}
@@ -340,27 +371,7 @@ export default function AppFrame(props: AppFrameProps) {
       </Presence>
 
       <Presence show={crewOpen}>
-        <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />
-      </Presence>
-
-      <Presence show={friendsOpen && friends.enabled}>
-        <FriendsPanel
-          groups={groups}
-          busy={props.busy}
-          onClose={() => setFriendsOpen(false)}
-          onOpenDirect={(friend) => {
-            openChat(friend.dm.channelId);
-            setFriendsOpen(false);
-          }}
-          onOpenChannel={(channelId) => {
-            openChat(channelId);
-            setFriendsOpen(false);
-          }}
-          onJoinChannel={(channel) => {
-            setFriendsOpen(false);
-            onJoinChannel(channel);
-          }}
-        />
+        <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null && !showHome} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />
       </Presence>
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
@@ -370,7 +381,7 @@ export default function AppFrame(props: AppFrameProps) {
           canCreate={user.kind === "user"}
           onClose={() => setAddingGroup(false)}
           onCreated={async (groupId) => {
-            onView(groupId);
+            viewGroup(groupId);
             await props.refresh();
           }}
           onJoinCode={props.acceptInvite}

@@ -22,10 +22,10 @@ export function DockShell({ label, children, className = "" }: { label: string; 
 export type DockTone = "normal" | "active" | "danger" | "ghost";
 
 const toneClasses: Record<DockTone, string> = {
-  normal: "bg-surface-600 text-white hover:bg-surface-600/70",
+  normal: "bg-surface-600 text-ink hover:bg-surface-600/70",
   active: "bg-accent text-surface-900 hover:bg-accent-hover",
   danger: "bg-red-600 text-white hover:bg-red-700",
-  ghost: "text-gray-300 hover:bg-surface-700 hover:text-white",
+  ghost: "text-gray-300 hover:bg-surface-700 hover:text-ink",
 };
 
 interface DockButtonProps {
@@ -56,7 +56,7 @@ export function DockButton({ label, tone = "normal", onClick, disabled, shortcut
       aria-label={spoken}
       title={text}
       aria-disabled={dimmed || undefined}
-      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} relative h-9 w-9 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-60 min-[340px]:h-10 min-[340px]:w-10 min-[380px]:h-11 min-[380px]:w-11 sm:h-12 sm:w-12 ${toneClasses[tone]} ${dimmed ? "opacity-50" : ""}`}
+      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} relative h-9 w-9 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-wait disabled:opacity-60 min-[340px]:h-10 min-[340px]:w-10 min-[380px]:h-11 min-[380px]:w-11 sm:h-12 sm:w-12 ${toneClasses[tone]} ${dimmed ? "opacity-50" : ""}`}
     >
       {children}
       {badge > 0 && (
@@ -83,7 +83,7 @@ export function DockIdentity({ user, onClick, subtitle, hideOnPhone = false }: {
       onClick={onClick}
       title="Editar perfil e avatar"
       aria-label={`Editar perfil de ${user.displayName}`}
-      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-white sm:pr-3`}
+      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-ink sm:pr-3`}
     >
       <Avatar avatar={user.avatar} name={user.displayName} frame={user.frame} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
       <span className="hidden min-w-0 text-left sm:block">

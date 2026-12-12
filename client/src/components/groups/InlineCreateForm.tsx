@@ -37,7 +37,7 @@ export default function InlineCreateForm({ label, placeholder, buttonLabel, auto
           maxLength={32}
           autoFocus={autoFocus}
           placeholder={placeholder}
-          className="min-w-0 flex-1 rounded bg-surface-900 px-2 py-1 text-sm text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-accent"
+          className="min-w-0 flex-1 rounded bg-surface-900 px-2 py-1 text-sm text-ink placeholder-gray-500 outline-none focus:ring-2 focus:ring-accent"
         />
         <button
           type="submit"

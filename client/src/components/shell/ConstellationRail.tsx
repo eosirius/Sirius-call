@@ -77,7 +77,7 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
               className={`${button} ${
                 selected
                   ? `${hasGroupImage(group.icon) ? "" : "bg-surface-600 "}text-accent-hover ring-2 ring-accent/70`
-                  : `${hasGroupImage(group.icon) ? "opacity-80 hover:opacity-100" : "bg-surface-700/70 text-gray-300 hover:bg-surface-600 hover:text-white"}`
+                  : `${hasGroupImage(group.icon) ? "opacity-80 hover:opacity-100" : "bg-surface-700/70 text-gray-300 hover:bg-surface-600 hover:text-ink"}`
               }`}
             >
               <GroupIcon groupId={group.id} icon={group.icon} glyphClassName="h-6 w-6" boxClassName="h-full w-full" />
@@ -98,7 +98,7 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
           onClick={onAddGroup}
           aria-label="Nova constelação ou convite"
           title="Nova constelação ou convite"
-          className={`${button} border border-dashed border-surface-600 text-speaking hover:bg-surface-700 hover:text-white`}
+          className={`${button} border border-dashed border-surface-600 text-speaking hover:bg-surface-700 hover:text-ink`}
         >
           <PlusIcon className="h-5 w-5" />
         </button>

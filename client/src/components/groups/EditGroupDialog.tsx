@@ -45,7 +45,7 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
             onChange={(e) => setName(e.target.value)}
             maxLength={32}
             autoFocus
-            className="w-full rounded bg-surface-900 px-2 py-1.5 text-sm text-white outline-none focus:ring-2 focus:ring-accent"
+            className="w-full rounded bg-surface-900 px-2 py-1.5 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
           />
         </div>
         <div>

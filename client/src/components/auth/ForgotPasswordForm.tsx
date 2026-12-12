@@ -115,7 +115,7 @@ export default function ForgotPasswordForm({ emailDelivery, smsDelivery, onBack 
             aria-checked={channel === id}
             onClick={() => setChannel(id)}
             className={`rounded px-2 py-1.5 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
-              channel === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
+              channel === id ? "bg-surface-600 text-ink" : "text-gray-400 hover:text-ink"
             }`}
           >
             {label}

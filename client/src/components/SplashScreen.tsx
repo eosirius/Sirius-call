@@ -5,7 +5,7 @@ export function SplashMark({ label }: { label?: string }) {
   return (
     <div role="status" aria-live="polite" className="flex flex-col items-center gap-5 text-center">
       <StarMark className="h-24 w-24 animate-star-pulse" />
-      <p className="text-3xl font-bold tracking-wide text-white">
+      <p className="text-3xl font-bold tracking-wide text-ink">
         Sirius<span className="text-accent">-call</span>
       </p>
       <p className="min-h-5 text-sm text-gray-400">{label ?? "Carregando..."}</p>

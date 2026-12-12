@@ -32,7 +32,7 @@ interface DirectChatProps {
 }
 
 const primary =
-  "rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait disabled:opacity-60";
+  "rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-wait disabled:opacity-60";
 const secondary =
   "rounded-lg bg-surface-600 px-3 py-1 text-xs font-medium text-gray-100 outline-none transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-60";
 

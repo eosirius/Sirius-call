@@ -24,7 +24,7 @@ interface SettingsDialogProps {
 
 /**
  * A janela de Configurações: lista de seções à esquerda, conteúdo à direita (no celular, as seções viram uma faixa no alto).
- * Mostra só as seções do escopo aberto: o geral (Perfil, Aparência, Coleção) ou o da chamada (Áudio e vídeo, Compartilhamento de tela).
+ * Mostra só as seções do escopo aberto: o geral (Perfil, Temas, Coleção) ou o da chamada (Áudio e vídeo, Compartilhamento de tela).
  */
 export default function SettingsDialog({ open, tab, onTabChange, onClose }: SettingsDialogProps) {
   const { state } = useAuth();
@@ -86,7 +86,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
                   <button
                     type="button"
                     onClick={() => onTabChange("profile")}
-                    className="text-xs text-gray-400 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+                    className="text-xs text-gray-400 outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Editar perfil ✎
                   </button>
@@ -123,7 +123,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
                 aria-selected={tab === t.id}
                 onClick={() => onTabChange(t.id)}
                 className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent md:whitespace-normal ${
-                  tab === t.id ? "bg-surface-600 font-semibold text-white" : "text-gray-300 hover:bg-surface-700 hover:text-white"
+                  tab === t.id ? "bg-surface-600 font-semibold text-ink" : "text-gray-300 hover:bg-surface-700 hover:text-ink"
                 }`}
               >
                 {t.label}
@@ -141,7 +141,7 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
               onClick={onClose}
               aria-label="Fechar configurações"
               title="Fechar (Esc)"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-surface-600 text-2xl leading-none text-gray-400 outline-none transition hover:bg-surface-600 hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-surface-600 text-2xl leading-none text-gray-400 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
               autoFocus
             >
               ×

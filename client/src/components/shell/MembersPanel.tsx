@@ -66,7 +66,7 @@ export default function MembersPanel({ group, onClose, onChanged, besideMembers 
           type="button"
           onClick={onClose}
           aria-label="Fechar tripulação"
-          className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-white"
+          className="rounded px-2 text-2xl leading-none text-gray-400 transition hover:text-ink"
         >
           ×
         </button>
@@ -82,7 +82,7 @@ export default function MembersPanel({ group, onClose, onChanged, besideMembers 
               aria-selected={tab === id}
               onClick={() => setTab(id)}
               className={`rounded-lg px-2.5 py-1 outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
-                tab === id ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"
+                tab === id ? "bg-surface-600 text-ink" : "text-gray-400 hover:text-ink"
               }`}
             >
               {label}

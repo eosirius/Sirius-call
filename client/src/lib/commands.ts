@@ -142,9 +142,9 @@ export function buildCommands(ctx: CommandContext): Command[] {
     {
       id: "action:appearance",
       kind: "action",
-      title: "Aparência e temas",
-      subtitle: "Escuro, Azul ou Nebulosa",
-      keywords: "tema cores escuro azul nebulosa visual aparencia",
+      title: "Temas",
+      subtitle: "Escuro, Azul, Nebulosa e as cores básicas (Preto, Branco, Azul, Rosa)",
+      keywords: "tema temas cores escuro azul nebulosa preto branco rosa basico visual aparencia",
       run: () => ctx.openSettings("appearance"),
     },
     {

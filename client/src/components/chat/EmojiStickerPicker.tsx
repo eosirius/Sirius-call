@@ -152,7 +152,7 @@ function RareDetail({ id, state, busy, onSend }: { id: string; state: RareSticke
         type="button"
         disabled={!unlocked || busy}
         onClick={onSend}
-        className="mt-2 w-full rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:bg-surface-600 disabled:text-gray-400"
+        className="mt-2 w-full rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:bg-surface-600 disabled:text-gray-400"
       >
         {unlocked ? "Enviar figurinha" : "Bloqueada: ganhe a conquista para usar"}
       </button>
@@ -283,7 +283,7 @@ export default function EmojiStickerPicker({ onEmoji, onSticker, busy = false }:
   }
 
   const tabClass = (selected: boolean) =>
-    `flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${selected ? "bg-surface-600 text-white" : "text-gray-400 hover:text-white"}`;
+    `flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${selected ? "bg-surface-600 text-ink" : "text-gray-400 hover:text-ink"}`;
 
   return (
     <div role="dialog" aria-label="Emojis e figurinhas" className="flex h-[min(27rem,75vh)] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl bg-surface-700 panel">

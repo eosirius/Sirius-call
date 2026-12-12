@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useSettings } from "../hooks/useSettings";
 import { makeStars } from "../lib/theme/stars";
+import { isBasicTheme } from "../lib/theme/themes";
 import NebulaBackdrop from "./theme/NebulaBackdrop";
 import SiriusBackdrop from "./theme/SiriusBackdrop";
 
@@ -117,6 +118,8 @@ function Galaxy() {
 
 export default function ThemeBackdrop() {
   const { theme, backdrop } = useSettings();
+  // Os temas básicos são só cor: nenhum fundo desenhado (e as estrelas do céu também ficam apagadas, pelo --stars-opacity).
+  if (isBasicTheme(theme)) return null;
 
   return (
     <div className="theme-backdrop" aria-hidden="true">

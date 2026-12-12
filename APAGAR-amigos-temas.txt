@@ -1,0 +1,5 @@
+Apague este arquivo (foi trocado pela tela de Amigos e ficou vazio, só com "export {};"):
+
+client/src/components/friends/FriendsPanel.tsx
+
+(Se não apagar, o projeto continua funcionando normalmente.)

@@ -78,7 +78,7 @@ export default function AddGroupDialog({ canCreate, onClose, onCreated, onJoinCo
                   maxLength={32}
                   autoFocus
                   placeholder="Nome da constelação"
-                  className="w-full rounded bg-surface-900 px-2 py-1.5 text-sm text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-accent"
+                  className="w-full rounded bg-surface-900 px-2 py-1.5 text-sm text-ink placeholder-gray-500 outline-none focus:ring-2 focus:ring-accent"
                 />
               </div>
               <div>

@@ -13,7 +13,7 @@ export function SecondaryButton({ className = "", ...props }: ButtonHTMLAttribut
 }
 
 export function LinkButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...props} className={`rounded text-sm text-gray-300 underline outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent ${className}`} />;
+  return <button type="button" {...props} className={`rounded text-sm text-gray-300 underline outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${className}`} />;
 }
 
 /** Aviso de sucesso (verde do tema). */

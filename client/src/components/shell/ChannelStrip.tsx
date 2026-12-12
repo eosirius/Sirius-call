@@ -52,8 +52,8 @@ function ChatButton({ channelId, name }: { channelId: string; name: string }) {
       aria-pressed={open}
       aria-label={unread > 0 ? `Chat de ${name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${name}`}
       title={`Chat de ${name}`}
-      className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-white ${
-        open ? "bg-accent text-surface-900" : "bg-surface-700/80 text-gray-300 hover:bg-surface-600 hover:text-white"
+      className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-ink ${
+        open ? "bg-accent text-surface-900" : "bg-surface-700/80 text-gray-300 hover:bg-surface-600 hover:text-ink"
       }`}
     >
       <ChatIcon className="h-4 w-4" />
@@ -70,7 +70,7 @@ function ChatButton({ channelId, name }: { channelId: string; name: string }) {
 }
 
 const pillBase =
-  "flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-white";
+  "flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ink";
 const pillIdle = "bg-surface-700/80 text-gray-200 hover:bg-surface-600 disabled:cursor-wait disabled:opacity-60";
 const pillCurrent = "bg-star-gradient pill-glow font-semibold text-white";
 
@@ -139,7 +139,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
             aria-label="Criar canal de voz"
             aria-expanded={creating}
             title="Criar canal de voz"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-surface-600 text-gray-300 outline-none transition hover:border-accent hover:text-accent-hover focus-visible:ring-2 focus-visible:ring-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-surface-600 text-gray-300 outline-none transition hover:border-accent hover:text-accent-hover focus-visible:ring-2 focus-visible:ring-ink"
           >
             <PlusIcon className="h-4 w-4" />
           </button>

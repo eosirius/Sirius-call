@@ -115,7 +115,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar membro"
-            className="w-full rounded-lg bg-surface-900 py-1.5 pl-8 pr-2 text-sm text-white placeholder-gray-500 outline-none focus:ring-2 focus:ring-accent"
+            className="w-full rounded-lg bg-surface-900 py-1.5 pl-8 pr-2 text-sm text-ink placeholder-gray-500 outline-none focus:ring-2 focus:ring-accent"
           />
         </label>
         <label className="flex items-center gap-2 text-sm text-gray-300">
@@ -123,7 +123,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
           <select
             value={order}
             onChange={(e) => setOrder(e.target.value === "oldest" ? "oldest" : "recent")}
-            className="rounded-lg bg-surface-900 px-2 py-1.5 text-sm text-white outline-none focus:ring-2 focus:ring-accent"
+            className="rounded-lg bg-surface-900 px-2 py-1.5 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
           >
             <option value="recent">Mais recentes</option>
             <option value="oldest">Mais antigos</option>
@@ -134,7 +134,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
           onClick={onClose}
           aria-label="Fechar gestão de membros"
           title="Fechar"
-          className="rounded px-2 text-2xl leading-none text-gray-400 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-accent"
+          className="rounded px-2 text-2xl leading-none text-gray-400 outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
         >
           ×
         </button>

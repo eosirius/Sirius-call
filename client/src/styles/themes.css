@@ -38,6 +38,7 @@
 
 /* ---- Azul: azul-marinho e azul elétrico, com ciano e roxo ----------------------------------------------- */
 [data-theme="azul"] {
+  --ink: 255 255 255;
   --surface-900: 6 9 19;
   --surface-800: 11 18 33;
   --surface-700: 17 26 46;
@@ -71,6 +72,7 @@
 /* ---- Escuro (padrão): preto e grafite com um fundo de violeta quase imperceptível, como o buraco negro ------ */
 :where(:root), /* sem especificidade: nunca vence um data-theme escolhido */
 [data-theme="escuro"] {
+  --ink: 255 255 255;
   --surface-900: 6 6 10;
   --surface-800: 12 12 18;
   --surface-700: 19 19 28;
@@ -103,6 +105,7 @@
 
 /* ---- Nebulosa: vermelho escuro, vinho, rosa neon e magenta --------------------------------------------- */
 [data-theme="nebulosa"] {
+  --ink: 255 255 255;
   --surface-900: 14 3 9;
   --surface-800: 26 6 18;
   --surface-700: 42 10 28;
@@ -132,6 +135,154 @@
   --glow-a: 255 79 163;
   --glow-b: 217 70 239;
 }
+
+/* ====================================================================================================
+   Temas básicos (só cor): Preto, Branco, Azul e Rosa. Ficam em Configurações > Temas > "Cores básicas" e valem só
+   dentro do app: a tela de escolha do tema (antes do login) mostra apenas Escuro, Azul e Nebulosa. Sem fundo
+   desenhado e sem estrelas: um fundo liso, só na cor. Os claros (Branco e Rosa) trocam o `--ink` (o "branco" dos
+   textos) para quase preto e usam cinzas escuros.
+   ==================================================================================================== */
+
+/* ---- Preto: preto puro e cinzas neutros --------------------------------------------------------------- */
+[data-theme="basico-preto"] {
+  --ink: 255 255 255;
+  --surface-900: 0 0 0;
+  --surface-800: 10 10 10;
+  --surface-700: 20 20 20;
+  --surface-600: 36 36 36;
+  --accent: 235 235 235;
+  --accent-hover: 255 255 255;
+  --nebula: 160 160 160;
+  --speaking: 134 239 172;
+  --gray-100: 245 245 245;
+  --gray-200: 229 229 229;
+  --gray-300: 200 200 200;
+  --gray-400: 160 160 160;
+  --gray-500: 125 125 125;
+  --grad-a: 90 90 90;
+  --grad-b: 40 40 40;
+  --edge: 255 255 255;
+  --edge-hi: 255 255 255;
+  --logo-a: 255 255 255;
+  --sky-a: rgba(0, 0, 0, 0);
+  --sky-b: rgba(0, 0, 0, 0);
+  --sky-c: rgba(0, 0, 0, 0);
+  --sky-base-1: #000000;
+  --sky-base-2: #000000;
+  --stars-opacity: 0;
+  --scrollbar: 60 60 60;
+  --glow-ring: 255 255 255;
+  --glow-a: 255 255 255;
+  --glow-b: 160 160 160;
+}
+
+/* ---- Branco: claro, com azul de destaque ---------------------------------------------------------------- */
+[data-theme="basico-branco"] {
+  --ink: 15 23 42;
+  --surface-900: 235 238 243;
+  --surface-800: 246 247 250;
+  --surface-700: 255 255 255;
+  --surface-600: 224 228 236;
+  --accent: 37 99 235;
+  --accent-hover: 29 78 216;
+  --nebula: 99 102 241;
+  --speaking: 22 163 74;
+  --gray-100: 15 23 42;
+  --gray-200: 30 41 59;
+  --gray-300: 51 65 85;
+  --gray-400: 100 116 139;
+  --gray-500: 130 144 163;
+  --grad-a: 37 99 235;
+  --grad-b: 99 102 241;
+  --edge: 15 23 42;
+  --edge-hi: 255 255 255;
+  --logo-a: 30 58 138;
+  --sky-a: rgba(0, 0, 0, 0);
+  --sky-b: rgba(0, 0, 0, 0);
+  --sky-c: rgba(0, 0, 0, 0);
+  --sky-base-1: #ebeef3;
+  --sky-base-2: #ebeef3;
+  --stars-opacity: 0;
+  --scrollbar: 190 198 212;
+  --glow-ring: 37 99 235;
+  --glow-a: 37 99 235;
+  --glow-b: 99 102 241;
+}
+
+/* ---- Azul: azul-marinho liso, com azul-claro de destaque ------------------------------------------------ */
+[data-theme="basico-azul"] {
+  --ink: 255 255 255;
+  --surface-900: 7 18 46;
+  --surface-800: 12 28 66;
+  --surface-700: 18 40 88;
+  --surface-600: 30 62 124;
+  --accent: 96 165 250;
+  --accent-hover: 147 197 253;
+  --nebula: 129 140 248;
+  --speaking: 110 231 183;
+  --gray-100: 239 246 255;
+  --gray-200: 219 234 254;
+  --gray-300: 191 219 254;
+  --gray-400: 147 181 232;
+  --gray-500: 107 143 204;
+  --grad-a: 59 130 246;
+  --grad-b: 29 78 216;
+  --edge: 147 197 253;
+  --edge-hi: 191 219 254;
+  --logo-a: 219 234 254;
+  --sky-a: rgba(0, 0, 0, 0);
+  --sky-b: rgba(0, 0, 0, 0);
+  --sky-c: rgba(0, 0, 0, 0);
+  --sky-base-1: #07122e;
+  --sky-base-2: #07122e;
+  --stars-opacity: 0;
+  --scrollbar: 30 62 124;
+  --glow-ring: 147 197 253;
+  --glow-a: 96 165 250;
+  --glow-b: 59 130 246;
+}
+
+/* ---- Rosa: claro, em tons de rosa ------------------------------------------------------------------------ */
+[data-theme="basico-rosa"] {
+  --ink: 80 7 36;
+  --surface-900: 252 228 240;
+  --surface-800: 253 240 247;
+  --surface-700: 255 255 255;
+  --surface-600: 249 206 228;
+  --accent: 219 39 119;
+  --accent-hover: 190 24 93;
+  --nebula: 192 38 211;
+  --speaking: 22 163 74;
+  --gray-100: 80 7 36;
+  --gray-200: 112 26 59;
+  --gray-300: 131 24 67;
+  --gray-400: 157 23 77;
+  --gray-500: 190 90 130;
+  --grad-a: 236 72 153;
+  --grad-b: 219 39 119;
+  --edge: 131 24 67;
+  --edge-hi: 255 255 255;
+  --logo-a: 157 23 77;
+  --sky-a: rgba(0, 0, 0, 0);
+  --sky-b: rgba(0, 0, 0, 0);
+  --sky-c: rgba(0, 0, 0, 0);
+  --sky-base-1: #fce4f0;
+  --sky-base-2: #fce4f0;
+  --stars-opacity: 0;
+  --scrollbar: 240 170 200;
+  --glow-ring: 219 39 119;
+  --glow-a: 236 72 153;
+  --glow-b: 192 38 211;
+}
+
+/* Os temas claros pedem controles claros do navegador (barras de rolagem, campos, calendários). */
+:is([data-theme="basico-branco"], [data-theme="basico-rosa"]) body {
+  color-scheme: light;
+}
+/* Cores de aviso e estado que ficam pálidas demais num fundo claro: um tom mais escuro (só nos temas claros). */
+:is([data-theme="basico-branco"], [data-theme="basico-rosa"]) :is(.text-red-300, .text-red-400) { color: rgb(185 28 28); }
+:is([data-theme="basico-branco"], [data-theme="basico-rosa"]) .text-amber-300 { color: rgb(180 83 9); }
+:is([data-theme="basico-branco"], [data-theme="basico-rosa"]) .text-emerald-300 { color: rgb(4 120 87); }
 
 /* O céu (nebulosa + fundo) que o <body> e as prévias da aba Aparência usam. */
 .sky-bg {
