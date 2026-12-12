@@ -13,12 +13,14 @@ export interface ChatContextValue {
   /** Carrega o histórico mais antigo. */
   loadMore: (channelId: string) => Promise<void>;
   /** Envia uma mensagem. Lança erro com a mensagem do servidor se falhar. */
-  send: (channelId: string, body: string) => Promise<void>;
+  send: (channelId: string, body: string, replyTo?: number) => Promise<void>;
   /** Envia uma figurinha ("s:rigel.oi", "r:voz-1h"). */
-  sendSticker: (channelId: string, sticker: string) => Promise<void>;
+  sendSticker: (channelId: string, sticker: string, replyTo?: number) => Promise<void>;
   /** Envia uma foto ou vídeo (com legenda opcional). */
   sendMedia: (channelId: string, file: Blob, options?: UploadOptions) => Promise<void>;
   remove: (channelId: string, messageId: number) => Promise<void>;
+  /** Reage (on) ou tira a reação (off) com um emoji. Atualiza na hora e desfaz se o servidor recusar. */
+  react: (channelId: string, messageId: number, emoji: string, on: boolean) => Promise<void>;
 }
 
 export const ChatContext = createContext<ChatContextValue | null>(null);

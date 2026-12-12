@@ -3,7 +3,7 @@
 
 import type { DbStore } from "../storage/database.js";
 import type { DmState } from "../storage/types.js";
-import { areFriends } from "./friends.js";
+import { areFriends, hasBlocked, shareGroup } from "./friends.js";
 
 const DM_ID = /^dm:(usr_[0-9a-f]{16}):(usr_[0-9a-f]{16})$/;
 const PREVIEW_CHARS = 80;
@@ -23,15 +23,47 @@ export function isDmChannel(channelId: string): boolean {
   return parseDmChannel(channelId) !== null;
 }
 
+/** Quantas mensagens quem não é amigo pode mandar antes de a outra pessoa aceitar. */
+export const DM_REQUEST_LIMIT = 3;
+
 /**
- * Quem é o outro lado, se `subjectId` pode usar esta conversa: precisa ser um dos dois e os dois precisam ser amigos agora.
- * Para qualquer outra pessoa a conversa "não existe".
+ * Como `subjectId` se relaciona com uma conversa direta:
+ *  - "friends": são amigos agora (conversa completa);
+ *  - "accepted": a solicitação de mensagem foi aceita (conversa completa, sem ser amigos);
+ *  - "new": não são amigos, dividem uma constelação e ainda não há conversa: a primeira mensagem cria a solicitação;
+ *  - "pending-sender": mandou a solicitação e espera (só texto, até DM_REQUEST_LIMIT mensagens);
+ *  - "pending-receiver": recebeu a solicitação (lê; responder aceita);
+ *  - "declined": quem mandou foi recusado (lê o que mandou, mas não escreve mais).
  */
-export function dmPeer(db: DbStore, subjectId: string, channelId: string): string | null {
+export type DmMode = "friends" | "accepted" | "new" | "pending-sender" | "pending-receiver" | "declined";
+
+export interface DmAccess {
+  peerId: string;
+  mode: DmMode;
+  /** Mensagens que quem manda a solicitação já enviou (só em "pending-sender"). */
+  sent: number;
+}
+
+/**
+ * O acesso de `subjectId` à conversa, ou null se ela "não existe" para ele: não é um dos dois, a outra conta não existe,
+ * há bloqueio (de qualquer lado, sem avisar ninguém), a solicitação foi recusada (do lado de quem recusou) ou não são amigos
+ * nem dividem constelação.
+ */
+export function dmAccess(db: DbStore, subjectId: string, channelId: string): DmAccess | null {
   const pair = parseDmChannel(channelId);
   if (!pair || !pair.includes(subjectId)) return null;
-  const peer = pair[0] === subjectId ? pair[1] : pair[0];
-  return areFriends(db, subjectId, peer) ? peer : null;
+  const peerId = pair[0] === subjectId ? pair[1] : pair[0];
+  const data = db.get();
+  if (!data.users.some((u) => u.id === peerId)) return null;
+  if (hasBlocked(db, subjectId, peerId) || hasBlocked(db, peerId, subjectId)) return null;
+  if (areFriends(db, subjectId, peerId)) return { peerId, mode: "friends", sent: 0 };
+  const request = data.dms[channelId]?.request;
+  if (request) {
+    if (request.status === "accepted") return { peerId, mode: "accepted", sent: 0 };
+    if (request.status === "declined") return request.from === subjectId ? { peerId, mode: "declined", sent: request.sent } : null;
+    return request.from === subjectId ? { peerId, mode: "pending-sender", sent: request.sent } : { peerId, mode: "pending-receiver", sent: request.sent };
+  }
+  return shareGroup(db, subjectId, peerId) ? { peerId, mode: "new", sent: 0 } : null;
 }
 
 function emptyState(): DmState {
@@ -47,10 +79,19 @@ export function previewOf(body: string): string {
 export async function recordDmMessage(
   db: DbStore,
   channelId: string,
-  message: { id: number; authorId: string; peerId: string; body: string; createdAt: number }
+  message: { id: number; authorId: string; peerId: string; body: string; createdAt: number },
+  mode: DmMode = "friends"
 ): Promise<void> {
   await db.update((data) => {
     const state = (data.dms[channelId] ??= emptyState());
+    if (mode === "new" || mode === "pending-sender") {
+      // A primeira mensagem entre quem não é amigo cria a solicitação; as seguintes (até o limite) só contam.
+      state.request ??= { from: message.authorId, to: message.peerId, status: "pending", sent: 0, at: message.createdAt };
+      state.request.sent += 1;
+    } else if (mode === "pending-receiver" && state.request?.status === "pending") {
+      // Quem recebeu a solicitação respondeu: aceitou.
+      state.request.status = "accepted";
+    }
     state.lastId = message.id;
     state.lastAt = message.createdAt;
     state.lastAuthorId = message.authorId;
@@ -95,10 +136,32 @@ export async function recordDmRemoval(
       state.lastAt = latest.createdAt;
       state.lastAuthorId = latest.authorId;
       state.lastBody = previewOf(latest.body);
+    } else if (state.request) {
+      // A conversa ficou vazia, mas a solicitação (e o contador dela) continua: apagar e escrever de novo não zera o limite.
+      state.lastId = 0;
+      state.lastAt = 0;
+      state.lastAuthorId = "";
+      state.lastBody = "";
     } else {
       delete data.dms[channelId];
     }
   });
+}
+
+/** Quem recebeu a solicitação de mensagem aceita ou recusa. Devolve false se não havia solicitação pendente para ela. */
+export async function answerDmRequest(db: DbStore, receiverId: string, channelId: string, accept: boolean): Promise<boolean> {
+  const request = db.get().dms[channelId]?.request;
+  if (!request || request.status !== "pending" || request.to !== receiverId) return false;
+  await db.update((data) => {
+    const state = data.dms[channelId];
+    if (!state?.request) return;
+    state.request.status = accept ? "accepted" : "declined";
+    if (!accept) {
+      state.unread[receiverId] = 0;
+      state.reads[receiverId] = state.lastId;
+    }
+  });
+  return true;
 }
 
 export function dmState(db: DbStore, channelId: string): DmState | null {

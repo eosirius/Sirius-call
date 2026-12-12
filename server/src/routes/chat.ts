@@ -1,7 +1,8 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
-import { accessFor, CHAT_LIMITS, parseId, postMedia, postMessage, postSticker, readMessages, removeMessage, stickerLockedBy, type ChatError } from "../chat/chat.js";
+import { accessFor, CHAT_LIMITS, parseId, postMedia, postMessage, postSticker, reactToMessage, readMessages, removeMessage, stickerLockedBy, type ChatError } from "../chat/chat.js";
+import { DM_REQUEST_LIMIT } from "../friends/dm.js";
 import { detectMedia, formatMb, maxBytesFor, parseDimension, type MessageAttachment } from "../chat/media.js";
 import { getMediaStore } from "../chat/mediaStore.js";
 import { env } from "../config/env.js";
@@ -22,6 +23,15 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   "too-long": { status: 400, message: `A mensagem passa de ${CHAT_LIMITS.maxChars} caracteres.` },
   "bad-sticker": { status: 400, message: "Figurinha desconhecida." },
   "locked-sticker": { status: 403, message: "Esta figurinha ainda está bloqueada." },
+  "bad-reply": { status: 400, message: "A mensagem que você quer responder não existe mais." },
+  "bad-reaction": { status: 400, message: "Reação inválida: use um emoji." },
+  "reaction-limit": { status: 409, message: "Esta mensagem já tem o máximo de emojis diferentes." },
+  "request-limit": {
+    status: 429,
+    message: `Você já mandou ${DM_REQUEST_LIMIT} mensagens. Espere a pessoa aceitar a solicitação ou peça amizade a ela.`,
+  },
+  "request-text-only": { status: 403, message: "Até a pessoa aceitar a solicitação de mensagem, só dá para mandar texto." },
+  "request-declined": { status: 403, message: "Essa pessoa não aceitou a sua solicitação de mensagem." },
 };
 
 function sendError(res: Response, error: ChatError, message?: string): void {
@@ -32,7 +42,7 @@ function sendError(res: Response, error: ChatError, message?: string): void {
 const HEARTBEAT_MS = 20_000;
 
 // GET /api/chat/stream  -> conexão aberta (SSE) com as mensagens novas de todos os canais dos seus grupos.
-// Eventos: "ready" (conectou), "message" ({ message }) e "removed" ({ channelId, id }).
+// Eventos: "ready" (conectou), "message" ({ message }), "removed" ({ channelId, id }) e "reaction" ({ channelId, id, reactions }).
 chatRouter.get("/stream", (req, res) => {
   const auth = req.auth!;
   res.status(200).set({
@@ -89,7 +99,8 @@ chatRouter.get("/:channelId/messages", async (req, res, next) => {
   }
 });
 
-// POST /api/chat/:channelId/messages  { body }  ou  { sticker: "s:rigel.oi" }
+// POST /api/chat/:channelId/messages  { body, replyTo? }  ou  { sticker: "s:rigel.oi", replyTo? }   (replyTo = id da mensagem respondida)
+// Numa conversa direta com quem não é amigo (mas dividem uma constelação), a primeira mensagem cria uma solicitação de mensagem.
 chatRouter.post("/:channelId/messages", async (req, res, next) => {
   try {
     const auth = req.auth!;
@@ -100,8 +111,8 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
     const sticker: unknown = req.body?.sticker;
     const result =
       sticker !== undefined
-        ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker)
-        : await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body);
+        ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker, req.body?.replyTo)
+        : await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body, req.body?.replyTo);
     if (!result.ok) {
       if (result.error === "locked-sticker") {
         const missing = stickerLockedBy(getDb(), auth.subjectId, sticker);
@@ -117,6 +128,30 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
     next(err);
   }
 });
+
+// PUT | DELETE /api/chat/:channelId/messages/:id/reactions/:emoji  -> reage (ou tira a reação) com um emoji
+const reactLimiter = createRateLimiter({ max: 20, windowMs: 10_000 });
+function reactionHandler(on: boolean) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const auth = req.auth!;
+      const id = parseId(req.params.id);
+      if (id === undefined) return sendError(res, "not-found");
+      if (!reactLimiter.consume(auth.subjectId)) {
+        res.status(429).json({ error: "Calma! Você está reagindo rápido demais." });
+        return;
+      }
+      const result = await reactToMessage(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, req.params.emoji, on);
+      if (!result.ok) return sendError(res, result.error);
+      getChatHub().publish(result.value.recipients, "reaction", { channelId: req.params.channelId, id, reactions: result.value.reactions });
+      res.json({ reactions: result.value.reactions });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+chatRouter.put("/:channelId/messages/:id/reactions/:emoji", reactionHandler(true));
+chatRouter.delete("/:channelId/messages/:id/reactions/:emoji", reactionHandler(false));
 
 // DELETE /api/chat/:channelId/messages/:id  -> quem escreveu ou o dono do grupo
 chatRouter.delete("/:channelId/messages/:id", async (req, res, next) => {
@@ -160,7 +195,7 @@ function uploadGate(req: Request, res: Response, next: NextFunction): void {
 }
 
 // POST /api/chat/:channelId/media?w=<largura>&h=<altura>   corpo = os bytes do arquivo (não JSON)
-// Cabeçalho opcional X-Caption: legenda, com encodeURIComponent. Responde { message } como o envio de texto.
+// Cabeçalhos opcionais: X-Caption (legenda, com encodeURIComponent) e X-Reply-To (id da mensagem respondida). Responde { message } como o envio de texto.
 chatRouter.post(
   "/:channelId/media",
   uploadGate,
@@ -209,7 +244,9 @@ chatRouter.post(
         attachment.width = width;
         attachment.height = height;
       }
-      const result = await postMedia(getDb(), getMessageStore(), auth, req.params.channelId, attachment, caption);
+      const replyHeader = req.headers["x-reply-to"];
+      const replyTo = typeof replyHeader === "string" && /^\d{1,15}$/.test(replyHeader) ? Number(replyHeader) : undefined;
+      const result = await postMedia(getDb(), getMessageStore(), auth, req.params.channelId, attachment, caption, replyTo);
       if (!result.ok) {
         await media.remove(key).catch(() => undefined);
         key = null;

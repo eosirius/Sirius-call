@@ -18,6 +18,8 @@ export interface FriendsContextValue {
   setPresence: (presence: Presence) => Promise<void>;
   /** Abri a conversa com este amigo: zera as não lidas (aqui e no servidor). */
   markRead: (userId: string) => Promise<void>;
+  /** Aceita (ou recusa) a solicitação de mensagem de quem não é amigo. */
+  answerMessageRequest: (userId: string, accept: boolean) => Promise<void>;
   /** O amigo de uma conversa direta (pela id da conversa), se ainda é amigo. */
   friendOfChannel: (channelId: string) => Friend | null;
 }

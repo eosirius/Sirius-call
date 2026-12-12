@@ -149,6 +149,7 @@ export default function Sidebar(props: SidebarProps) {
           orientation="vertical"
           onView={props.onView}
           onAddGroup={props.onAddGroup}
+          menu={{ user, onInvite: props.onInvite, onEdit: props.onEdit, onManageMembers: props.onManageMembers, onChanged: props.onChanged }}
         />
         <span aria-hidden="true" className="my-1 h-px w-8 shrink-0 bg-surface-600/60" />
 

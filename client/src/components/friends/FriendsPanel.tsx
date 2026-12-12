@@ -14,6 +14,8 @@ interface FriendsPanelProps {
   onClose: () => void;
   /** Abre a conversa direta com um amigo. */
   onOpenDirect: (friend: Friend) => void;
+  /** Abre uma conversa direta pela id (solicitações de mensagem e conversas com quem não é amigo). */
+  onOpenChannel: (channelId: string) => void;
   /** Entra na chamada do canal onde o amigo está. */
   onJoinChannel: (channel: Channel) => void;
   /** Uma entrada em sala está em andamento. */
@@ -56,7 +58,7 @@ function activityText(friend: Friend): string {
  * Amigos, num painel flutuante (como a tripulação): quem está online ou em chamada, pedidos, bloqueados e a caixa para
  * adicionar alguém. Clicar num amigo abre a conversa direta.
  */
-export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChannel, busy }: FriendsPanelProps) {
+export default function FriendsPanel({ groups, onClose, onOpenDirect, onOpenChannel, onJoinChannel, busy }: FriendsPanelProps) {
   const friends = useFriends();
   const { overview } = friends;
   const [tab, setTab] = useState<Tab>("friends");
@@ -107,7 +109,7 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
   }
 
   const presence: Presence = overview?.presence ?? "online";
-  const requestCount = overview?.incoming.length ?? 0;
+  const requestCount = (overview?.incoming.length ?? 0) + (overview?.messageRequests.length ?? 0);
   // Limite de amigos: ao chegar nele, pedir e aceitar ficam bloqueados (o servidor também confere).
   const friendCount = overview?.friends.length ?? 0;
   const friendLimit = overview?.friendLimit ?? 100;
@@ -220,7 +222,8 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
             <SkeletonRows count={5} label="Carregando amigos..." />
           </div>
         ) : tab === "friends" ? (
-          overview.friends.length === 0 ? (
+          <>
+          {overview.friends.length === 0 ? (
             <p className="py-4 text-center text-sm text-gray-400">
               Ainda sem amigos por aqui. Peça pelo nome de usuário acima, ou pelo cartão de alguém na tripulação.
             </p>
@@ -286,9 +289,80 @@ export default function FriendsPanel({ groups, onClose, onOpenDirect, onJoinChan
                 );
               })}
             </ul>
-          )
+          )}
+          {overview.conversations.length > 0 && (
+            <section aria-label="Conversas com quem não é amigo" className="mt-3">
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Outras conversas · {overview.conversations.length}</h3>
+              <ul className="space-y-0.5">
+                {overview.conversations.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenChannel(c.channelId)}
+                      aria-label={`Conversar com ${c.name}${c.state === "sent" ? " (solicitação enviada)" : ""}${c.unread > 0 ? `, ${c.unread} não lidas` : ""}`}
+                      className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left outline-none hover:bg-surface-600/40 focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <Avatar avatar={c.avatar} name={c.name} frame={c.frame} className="h-9 w-9 text-sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-sm">
+                          <span className="truncate font-medium">{c.name}</span>
+                          <Badge badge={c.badge} compact />
+                        </span>
+                        <span className="block truncate text-xs text-gray-400">
+                          {c.state === "sent" ? "Solicitação enviada · " : ""}
+                          {c.lastBody ? `${c.lastAuthorId === c.id ? "" : "Você: "}${c.lastBody}` : "Sem mensagens"}
+                        </span>
+                      </span>
+                      {c.unread > 0 && (
+                        <span aria-hidden="true" className="flex h-5 min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold leading-none text-white">
+                          {c.unread > 99 ? "99+" : c.unread}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          </>
         ) : tab === "requests" ? (
           <div className="space-y-3">
+            <section aria-label="Solicitações de mensagem">
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Solicitações de mensagem · {overview.messageRequests.length}</h3>
+              {overview.messageRequests.length === 0 ? (
+                <p className="text-sm text-gray-400">Ninguém que não é seu amigo escreveu para você.</p>
+              ) : (
+                <ul>
+                  {overview.messageRequests.map((r) => (
+                    <li key={r.id} className="rounded-lg px-1 py-1">
+                      <div className="flex items-center gap-2">
+                        <Avatar avatar={r.avatar} name={r.name} frame={r.frame} className="h-8 w-8 text-xs" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 text-sm">
+                            <span className="truncate">{r.name}</span>
+                            <Badge badge={r.badge} compact />
+                            {r.unread > 0 && <Count n={r.unread} />}
+                          </span>
+                          <span className="block truncate text-xs text-gray-400">{r.lastBody || "Quer te mandar mensagem"}</span>
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap justify-end gap-1">
+                        <button type="button" className={buttonClass} onClick={() => onOpenChannel(r.channelId)}>
+                          Ver
+                        </button>
+                        <button type="button" className={primaryClass} onClick={() => void guarded(() => friends.answerMessageRequest(r.id, true), "Não foi possível aceitar.")}>
+                          Aceitar
+                        </button>
+                        <button type="button" className={buttonClass} onClick={() => void guarded(() => friends.answerMessageRequest(r.id, false), "Não foi possível recusar.")}>
+                          Recusar
+                        </button>
+                        <ConfirmButton label="Bloquear" confirmLabel="Bloquear?" onConfirm={() => void guarded(() => friends.block(r.id), "Não foi possível bloquear.")} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
             <section aria-label="Pedidos recebidos">
               <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Recebidos · {overview.incoming.length}</h3>
               {overview.incoming.length === 0 ? (

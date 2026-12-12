@@ -287,6 +287,19 @@ export const SmileIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const ReplyIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+  </Svg>
+);
+
+export const MessageIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
+  </Svg>
+);
+
 export const PlayIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 4v16l14-8Z" />

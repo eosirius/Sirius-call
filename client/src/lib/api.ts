@@ -760,6 +760,29 @@ export interface Friend {
   };
 }
 
+/** Solicitação de mensagem recebida: alguém que não é seu amigo (mas está numa constelação com você) escreveu. */
+export interface MessageRequest extends FriendPerson {
+  channelId: string;
+  lastBody: string;
+  unread: number;
+}
+
+/** Conversa direta com quem não é amigo: solicitação aceita, ou a que você mandou e ainda espera resposta. */
+export interface DirectConversation {
+  id: string;
+  name: string;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  channelId: string;
+  state: "accepted" | "sent";
+  unread: number;
+  lastAt: number | null;
+  lastAuthorId: string | null;
+  lastBody: string | null;
+}
+
 export interface FriendsOverview {
   presence: Presence;
   friends: Friend[];
@@ -768,6 +791,8 @@ export interface FriendsOverview {
   incoming: FriendPerson[];
   outgoing: FriendPerson[];
   blocked: FriendPerson[];
+  messageRequests: MessageRequest[];
+  conversations: DirectConversation[];
   /** Pedidos recebidos mais mensagens não lidas: o número do selo no dock. */
   attention: number;
 }
@@ -808,6 +833,11 @@ export async function setFriendPresence(presence: Presence): Promise<Presence> {
   return data.presence;
 }
 
+/** Aceita (ou recusa) a solicitação de mensagem de quem não é seu amigo. Aceitar libera a conversa sem virar amizade. */
+export async function answerMessageRequest(userId: string, accept: boolean): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/dm/${accept ? "accept" : "decline"}`, {});
+}
+
 /** Abri a conversa direta com este amigo: o servidor zera as não lidas. */
 export async function markDirectRead(userId: string): Promise<void> {
   await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/read`, {});
@@ -831,7 +861,25 @@ export interface ChatMessage {
   attachment: ChatAttachment | null;
   /** Figurinha: "s:<avatar>.<ação>" ou "r:<conquista>" (raras). */
   sticker: string | null;
+  /** Reações com emoji: quem reagiu a cada um (inclui você). */
+  reactions: ChatReaction[];
+  /** A mensagem que esta responde (null = não é uma resposta). */
+  replyTo: ChatReply | null;
   createdAt: number;
+}
+
+export interface ChatReaction {
+  emoji: string;
+  users: string[];
+}
+
+export interface ChatReply {
+  id: number;
+  authorId: string;
+  authorName: string;
+  /** Começo do texto da original (vazio se era só foto, vídeo ou figurinha). */
+  preview: string;
+  kind: "text" | "photo" | "video" | "sticker";
 }
 
 export interface ChatAttachment {
@@ -864,20 +912,31 @@ export function fetchChatMessages(channelId: string, options: { before?: number;
   return request<ChatPage>(`/api/chat/${encodeURIComponent(channelId)}/messages${query ? `?${query}` : ""}`);
 }
 
-export async function sendChatMessage(channelId: string, body: string): Promise<ChatMessage> {
-  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body });
+export async function sendChatMessage(channelId: string, body: string, replyTo?: number): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}) });
   return data.message;
 }
 
+/** Reage (ou tira a reação) com um emoji. Devolve a lista de reações nova da mensagem. */
+export async function setChatReaction(channelId: string, messageId: number, emoji: string, on: boolean): Promise<ChatReaction[]> {
+  const data = await request<{ reactions: ChatReaction[] }>(
+    `/api/chat/${encodeURIComponent(channelId)}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+    { method: on ? "PUT" : "DELETE" }
+  );
+  return data.reactions;
+}
+
 /** Manda uma figurinha ("s:rigel.oi" ou "r:voz-1h"). As raras só valem para quem ganhou a conquista (o servidor confere). */
-export async function sendChatSticker(channelId: string, sticker: string): Promise<ChatMessage> {
-  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { sticker });
+export async function sendChatSticker(channelId: string, sticker: string, replyTo?: number): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { sticker, ...(replyTo ? { replyTo } : {}) });
   return data.message;
 }
 
 export interface UploadOptions {
   /** Legenda (opcional). */
   caption?: string;
+  /** A mensagem que esta responde. */
+  replyTo?: number;
   width?: number;
   height?: number;
   /** De 0 a 1, enquanto o arquivo sobe. */
@@ -903,6 +962,7 @@ export function uploadChatMedia(channelId: string, file: Blob, options: UploadOp
     if (sentToken) xhr.setRequestHeader("Authorization", `Bearer ${sentToken}`);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     if (options.caption?.trim()) xhr.setRequestHeader("X-Caption", encodeURIComponent(options.caption.trim()));
+    if (options.replyTo) xhr.setRequestHeader("X-Reply-To", String(options.replyTo));
     xhr.responseType = "json";
 
     xhr.upload.onprogress = (event) => {

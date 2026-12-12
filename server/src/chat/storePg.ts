@@ -1,5 +1,6 @@
 import type { SqlPool } from "../storage/sql.js";
 import { isAttachment } from "./media.js";
+import { applyReaction, isReactionList, isReply } from "./social.js";
 import type { ListOptions, ListResult, MessageStore, NewMessage, StoredMessage } from "./store.js";
 
 function toStored(row: Record<string, unknown>): StoredMessage {
@@ -11,11 +12,13 @@ function toStored(row: Record<string, unknown>): StoredMessage {
     body: String(row.body),
     attachment: isAttachment(row.attachment) ? row.attachment : null,
     sticker: typeof row.sticker === "string" ? row.sticker : null,
+    reactions: isReactionList(row.reactions) ? row.reactions : [],
+    replyTo: isReply(row.reply_to) ? row.reply_to : null,
     createdAt: Number(row.created_at),
   };
 }
 
-const COLUMNS = "id, channel_id, author_id, author_name, body, attachment, sticker, created_at";
+const COLUMNS = "id, channel_id, author_id, author_name, body, attachment, sticker, reactions, reply_to, created_at";
 
 /** Mensagens na tabela `messages` do Postgres (criada em `ensureSchema`). */
 export function openPgMessageStore(pool: SqlPool): MessageStore {
@@ -25,15 +28,15 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
       // O DELETE enxerga o canal sem a mensagem nova, então mantém as `keep - 1` antigas mais a nova = `keep` no total.
       const result = await pool.query(
         `WITH inserted AS (
-           INSERT INTO messages (channel_id, author_id, author_name, body, created_at, attachment, sticker)
-           VALUES ($1, $2, $3, $4, $5, $7::jsonb, $8) RETURNING ${COLUMNS}
+           INSERT INTO messages (channel_id, author_id, author_name, body, created_at, attachment, sticker, reply_to)
+           VALUES ($1, $2, $3, $4, $5, $7::jsonb, $8, $9::jsonb) RETURNING ${COLUMNS}
          ), pruned AS (
            DELETE FROM messages
             WHERE channel_id = $1
               AND id <= (SELECT id FROM messages WHERE channel_id = $1 ORDER BY id DESC OFFSET $6 LIMIT 1)
          )
          SELECT ${COLUMNS} FROM inserted`,
-        [message.channelId, message.authorId, message.authorName, message.body, message.createdAt, keep - 1, message.attachment ? JSON.stringify(message.attachment) : null, message.sticker ?? null]
+        [message.channelId, message.authorId, message.authorName, message.body, message.createdAt, keep - 1, message.attachment ? JSON.stringify(message.attachment) : null, message.sticker ?? null, message.replyTo ? JSON.stringify(message.replyTo) : null]
       );
       return toStored(result.rows[0]);
     },
@@ -66,6 +69,24 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
     async remove(channelId, id) {
       const result = await pool.query("DELETE FROM messages WHERE channel_id = $1 AND id = $2", [channelId, id]);
       return (result.rowCount ?? 0) > 0;
+    },
+
+    async react(channelId, id, emoji, userId, on) {
+      // Sem transação: lê, calcula e grava só se ninguém mexeu nas reações nesse meio tempo (senão, tenta de novo).
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const result = await pool.query(`SELECT ${COLUMNS} FROM messages WHERE channel_id = $1 AND id = $2`, [channelId, id]);
+        if (!result.rows[0]) return { ok: false, reason: "not-found" } as const;
+        const message = toStored(result.rows[0]);
+        const before = message.reactions ?? [];
+        const next = applyReaction(before, emoji, userId, on);
+        if (!next) return { ok: false, reason: "limit" } as const;
+        const saved = await pool.query(
+          "UPDATE messages SET reactions = $3::jsonb WHERE channel_id = $1 AND id = $2 AND COALESCE(reactions, '[]'::jsonb) = $4::jsonb",
+          [channelId, id, JSON.stringify(next), JSON.stringify(before)]
+        );
+        if ((saved.rowCount ?? 0) > 0) return { ok: true, message: { ...message, reactions: next } } as const;
+      }
+      return { ok: false, reason: "limit" } as const;
     },
 
     async removeChannels(channelIds) {

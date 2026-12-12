@@ -1,4 +1,8 @@
+import { useState } from "react";
 import type { Group } from "../../lib/api";
+import CreateChannelDialog from "../groups/CreateChannelDialog";
+import NicknameDialog from "../groups/NicknameDialog";
+import ConstellationContextMenu, { type ConstellationMenuActions } from "./ConstellationContextMenu";
 import { PlusIcon } from "../icons";
 import GroupIcon, { hasGroupImage } from "../groups/GroupIcon";
 
@@ -16,6 +20,8 @@ interface ConstellationRailProps {
   orientation: "vertical" | "horizontal";
   onView: (groupId: string) => void;
   onAddGroup: () => void;
+  /** Sem isto, o botão direito não abre o menu da constelação. */
+  menu?: Pick<ConstellationMenuActions, "user" | "onInvite" | "onEdit" | "onManageMembers" | "onChanged">;
   className?: string;
 }
 
@@ -24,12 +30,16 @@ interface ConstellationRailProps {
  * um clique troca a constelação vista, sem abrir menu. Um ponto marca onde há gente em chamada; o "+" cria uma
  * constelação ou entra numa com convite.
  */
-export default function ConstellationRail({ groups, viewed, orientation, onView, onAddGroup, className = "" }: ConstellationRailProps) {
+export default function ConstellationRail({ groups, viewed, orientation, onView, onAddGroup, menu, className = "" }: ConstellationRailProps) {
+  const [context, setContext] = useState<{ group: Group; x: number; y: number } | null>(null);
+  const [nicknameFor, setNicknameFor] = useState<Group | null>(null);
+  const [channelFor, setChannelFor] = useState<Group | null>(null);
   const vertical = orientation === "vertical";
   const size = vertical ? "h-10 w-10" : "h-9 w-9";
   const button = `relative flex ${size} shrink-0 items-center justify-center rounded-xl outline-none transition focus-visible:ring-2 focus-visible:ring-accent`;
 
   return (
+    <>
     <ul
       aria-label="Constelações"
       className={`rail-scroll flex items-center ${
@@ -49,6 +59,18 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
             <button
               type="button"
               onClick={() => onView(group.id)}
+              onContextMenu={
+                menu
+                  ? (e) => {
+                      // Botão direito (ou a tecla de menu / Shift+F10): abre o menu desta constelação, sem trocar de constelação.
+                      e.preventDefault();
+                      const keyboard = e.clientX === 0 && e.clientY === 0;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setContext({ group, x: keyboard ? rect.right + 6 : e.clientX, y: keyboard ? rect.top : e.clientY });
+                    }
+                  : undefined
+              }
+              aria-haspopup={menu ? "menu" : undefined}
               aria-current={selected ? "true" : undefined}
               aria-label={`Constelação ${group.name}, ${status}`}
               title={`${group.name} · ${status}`}
@@ -82,5 +104,24 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
         </button>
       </li>
     </ul>
+    {menu && context && (
+      <ConstellationContextMenu
+        key={`${context.group.id}:${context.x}:${context.y}`}
+        group={groups?.find((g) => g.id === context.group.id) ?? context.group}
+        x={context.x}
+        y={context.y}
+        user={menu.user}
+        onInvite={menu.onInvite}
+        onEdit={menu.onEdit}
+        onManageMembers={menu.onManageMembers}
+        onNickname={setNicknameFor}
+        onCreateChannel={setChannelFor}
+        onChanged={menu.onChanged}
+        onClose={() => setContext(null)}
+      />
+    )}
+    {menu && nicknameFor && <NicknameDialog group={nicknameFor} accountName={menu.user.displayName} onClose={() => setNicknameFor(null)} onSaved={menu.onChanged} />}
+    {menu && channelFor && <CreateChannelDialog group={channelFor} onClose={() => setChannelFor(null)} onCreated={menu.onChanged} />}
+    </>
   );
 }

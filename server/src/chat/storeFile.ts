@@ -1,5 +1,6 @@
 import path from "node:path";
 import { openJsonStore } from "../storage/jsonStore.js";
+import { applyReaction } from "./social.js";
 import type { ListOptions, ListResult, MessageStore, NewMessage, StoredMessage } from "./store.js";
 
 interface FileData {
@@ -46,6 +47,19 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
         data.channels[channelId] = (data.channels[channelId] ?? []).filter((m) => m.id !== id);
       });
       return true;
+    },
+
+    async react(channelId, id, emoji, userId, on) {
+      const found = listOf(channelId).find((m) => m.id === id);
+      if (!found) return { ok: false, reason: "not-found" } as const;
+      const next = applyReaction(found.reactions ?? [], emoji, userId, on);
+      if (!next) return { ok: false, reason: "limit" } as const;
+      return store.update((data) => {
+        const message = (data.channels[channelId] ?? []).find((m) => m.id === id);
+        if (!message) return { ok: false, reason: "not-found" } as const;
+        message.reactions = next;
+        return { ok: true, message } as const;
+      });
     },
 
     async removeChannels(channelIds) {

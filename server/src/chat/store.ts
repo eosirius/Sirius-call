@@ -2,6 +2,7 @@
 // `storeFile.ts` (arquivo em DATA_DIR, modo local) e `storePg.ts` (tabela `messages` no Postgres).
 
 import type { MessageAttachment } from "./media.js";
+import type { MessageReply, ReactResult, StoredReaction } from "./social.js";
 
 /** Uma mensagem como fica guardada. O avatar não vai junto: é lido na hora, para valer o mais recente. */
 export interface StoredMessage {
@@ -17,6 +18,10 @@ export interface StoredMessage {
   attachment?: MessageAttachment | null;
   /** Figurinha: "s:<avatar>.<ação>" (livres) ou "r:<conquista>" (raras). Veja chat/stickers.ts. */
   sticker?: string | null;
+  /** Reações com emoji, na ordem em que apareceram. */
+  reactions?: StoredReaction[];
+  /** A mensagem que esta responde (resumo guardado). */
+  replyTo?: MessageReply | null;
   createdAt: number;
 }
 
@@ -27,6 +32,7 @@ export interface NewMessage {
   body: string;
   attachment?: MessageAttachment | null;
   sticker?: string | null;
+  replyTo?: MessageReply | null;
   createdAt: number;
 }
 
@@ -53,6 +59,8 @@ export interface MessageStore {
   get(channelId: string, id: number): Promise<StoredMessage | null>;
   /** Devolve false se a mensagem não existia. */
   remove(channelId: string, id: number): Promise<boolean>;
+  /** Soma (`on`) ou tira a reação de `userId`. A mensagem devolvida já tem a lista nova. */
+  react(channelId: string, id: number, emoji: string, userId: string, on: boolean): Promise<ReactResult>;
   /** As chaves de todas as mídias que alguma mensagem ainda usa (para a faxina do armazenamento de mídia). */
   attachmentKeys(): Promise<Set<string>>;
   /** Apaga tudo dos canais (quando o canal ou o grupo é apagado). */

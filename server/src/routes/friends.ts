@@ -1,10 +1,9 @@
 import type { Response } from "express";
 import { Router } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
-import { markDmRead, dmChannelId } from "../friends/dm.js";
+import { answerDmRequest, dmAccess, dmChannelId, markDmRead } from "../friends/dm.js";
 import {
   acceptRequest,
-  areFriends,
   blockUser,
   findUserByUsername,
   removeRelation,
@@ -141,6 +140,22 @@ friendsRouter.post("/:userId/accept", async (req, res, next) => {
   }
 });
 
+// POST /api/friends/:userId/dm/accept | decline  -> responde a solicitação de mensagem de quem não é amigo.
+// Aceitar libera a conversa (sem virar amizade); recusar esconde a conversa e a pessoa não consegue mandar mais mensagens.
+for (const action of ["accept", "decline"] as const) {
+  friendsRouter.post(`/:userId/dm/${action}`, async (req, res, next) => {
+    try {
+      const me = req.auth!.subjectId;
+      const id = userIdParam(req.params.userId);
+      if (!id || !(await answerDmRequest(getDb(), me, dmChannelId(me, id), action === "accept"))) return sendError(res, "not-found");
+      notifyFriendsChanged([me, id], "message-request");
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+}
+
 // POST /api/friends/:userId/block  -> bloqueia (desfaz amizade e pedidos)
 friendsRouter.post("/:userId/block", async (req, res, next) => {
   try {
@@ -161,8 +176,9 @@ friendsRouter.post("/:userId/read", async (req, res, next) => {
   try {
     const me = req.auth!.subjectId;
     const id = userIdParam(req.params.userId);
-    if (!id || !areFriends(getDb(), me, id)) return sendError(res, "not-found");
-    await markDmRead(getDb(), dmChannelId(me, id), me);
+    const channelId = id ? dmChannelId(me, id) : null;
+    if (!id || !channelId || !dmAccess(getDb(), me, channelId)) return sendError(res, "not-found");
+    await markDmRead(getDb(), channelId, me);
     res.json({ ok: true });
   } catch (err) {
     next(err);

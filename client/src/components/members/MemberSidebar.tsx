@@ -1,6 +1,9 @@
 import SkeletonRows from "../Skeleton";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../hooks/useAuth";
+import { useFriends } from "../../hooks/useFriends";
+import Presence from "../Presence";
+import MemberHoverCard, { type HoverTarget } from "./MemberHoverCard";
 import { useGroupMembers } from "../../hooks/useGroupMembers";
 import type { Group, GroupMember, MemberStatus } from "../../lib/api";
 import { fullDate, relativeTime } from "../../lib/groups/memberFormat";
@@ -10,7 +13,7 @@ import Badge from "../Badge";
 import StatusDot, { STATUS_LABEL } from "../friends/StatusDot";
 import FriendAction from "../friends/FriendAction";
 import ProfileCard from "../profile/ProfileCard";
-import { CrownIcon, UsersIcon } from "../icons";
+import { CrownIcon, MessageIcon, UsersIcon } from "../icons";
 
 interface MemberSidebarProps {
   group: Group;
@@ -19,6 +22,8 @@ interface MemberSidebarProps {
   onOpenCrew: () => void;
   /** Abre a tela detalhada de membros (só quem tem a permissão). */
   onManage: () => void;
+  /** Abre a conversa direta com um membro; com `text`, manda antes essa mensagem (solicitação de mensagem, se não são amigos). */
+  onMessage: (person: { id: string; name: string }, text?: string) => Promise<void>;
 }
 
 /** Cada seção da lista: o título, os membros e o número. */
@@ -53,12 +58,64 @@ function statusText(status: MemberStatus): string {
  * mini-cartão de perfil (banner, status e desde quando está na constelação). No computador fica fixo ao lado da área principal;
  * no celular abre por cima.
  */
-export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: MemberSidebarProps) {
+export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, onMessage }: MemberSidebarProps) {
   const { state } = useAuth();
   const selfId = state.status === "authenticated" ? state.user.id : null;
   const { members, error } = useGroupMembers(group.id);
   const [openId, setOpenId] = useState<string | null>(null);
   const sections = useMemo(() => (members ? sectionsOf(members) : []), [members]);
+  const friends = useFriends();
+
+  // Cartão ao passar o mouse: abre depois de um instante (não pisca ao cruzar a lista) e fica enquanto o mouse está na linha ou nele.
+  const [hover, setHover] = useState<HoverTarget | null>(null);
+  const showTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(showTimer.current);
+      clearTimeout(hideTimer.current);
+    },
+    []
+  );
+  useEffect(() => {
+    if (!hover) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setHover(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [hover]);
+
+  function targetOf(m: GroupMember, row: HTMLElement): HoverTarget {
+    const r = row.getBoundingClientRect();
+    return {
+      id: m.id,
+      name: m.name,
+      avatar: m.avatar,
+      banner: m.banner,
+      frame: m.frame,
+      badge: m.badge,
+      role: m.role,
+      subtitle: `${statusText(m.status)}${m.guest ? " · Convidado" : ""}`,
+      joined: joinedText(m),
+      rect: { top: r.top, left: r.left, bottom: r.bottom },
+      canMessage: friends.enabled && !m.guest && m.id !== selfId,
+      isFriend: friends.overview?.friends.some((f) => f.id === m.id) ?? false,
+    };
+  }
+  function scheduleShow(m: GroupMember, row: HTMLElement) {
+    clearTimeout(hideTimer.current);
+    clearTimeout(showTimer.current);
+    showTimer.current = setTimeout(() => setHover(targetOf(m, row)), hover ? 60 : 280);
+  }
+  function scheduleHide() {
+    clearTimeout(showTimer.current);
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setHover(null), 180);
+  }
+  function keepOpen() {
+    clearTimeout(hideTimer.current);
+  }
 
   return (
     <aside
@@ -102,13 +159,26 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
                   {section.members.map((m) => {
                     const open = openId === m.id;
                     const dim = m.status === "offline";
+                    const canMessage = friends.enabled && !m.guest && m.id !== selfId;
                     return (
-                      <li key={m.id}>
+                      <li
+                        key={m.id}
+                        className="group relative"
+                        onMouseEnter={(e) => !open && scheduleShow(m, e.currentTarget)}
+                        onMouseLeave={scheduleHide}
+                        onFocus={(e) => !open && scheduleShow(m, e.currentTarget)}
+                        onBlur={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) scheduleHide();
+                        }}
+                      >
                         <button
                           type="button"
                           aria-expanded={open}
-                          onClick={() => setOpenId(open ? null : m.id)}
-                          className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-accent"
+                          onClick={() => {
+                            setHover(null);
+                            setOpenId(open ? null : m.id);
+                          }}
+                          className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-accent ${hover?.id === m.id ? "bg-surface-700" : ""} ${canMessage ? "pr-9" : ""}`}
                         >
                           <span className={`relative shrink-0 ${dim ? "opacity-60" : ""}`}>
                             <Avatar avatar={m.avatar} name={m.name} frame={m.frame} className="h-8 w-8 text-xs" />
@@ -135,6 +205,20 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
                             )}
                           </span>
                         </button>
+                        {canMessage && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHover(null);
+                              void onMessage({ id: m.id, name: m.name });
+                            }}
+                            aria-label={`Mandar mensagem para ${m.name}`}
+                            title="Mandar mensagem"
+                            className="absolute right-1.5 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md bg-surface-600 text-gray-200 outline-none transition hover:text-white focus-visible:flex focus-visible:ring-2 focus-visible:ring-accent group-hover:flex group-focus-within:flex [@media(hover:none)]:flex"
+                          >
+                            <MessageIcon className="h-4 w-4" />
+                          </button>
+                        )}
 
                         {open && (
                           <div className="mb-1 mt-1">
@@ -149,6 +233,16 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
                             />
                             <p className="mt-1 rounded-lg bg-surface-900/50 px-3 py-2 text-xs text-gray-300">{joinedText(m)}</p>
                             {!m.guest && m.id !== selfId && <FriendAction userId={m.id} />}
+                            {canMessage && (
+                              <button
+                                type="button"
+                                onClick={() => void onMessage({ id: m.id, name: m.name })}
+                                className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg bg-surface-600 px-3 py-1.5 text-sm font-medium text-gray-100 outline-none transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                <MessageIcon className="h-4 w-4" />
+                                Mandar mensagem
+                              </button>
+                            )}
                           </div>
                         )}
                       </li>
@@ -175,6 +269,24 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage }: 
           </button>
         )}
       </footer>
+
+      <Presence show={hover !== null && hover.canMessage !== undefined}>
+        {hover && (
+          <MemberHoverCard
+            target={hover}
+            onEnter={keepOpen}
+            onLeave={scheduleHide}
+            onSend={async (text) => {
+              await onMessage({ id: hover.id, name: hover.name }, text);
+              setHover(null);
+            }}
+            onOpenChat={() => {
+              void onMessage({ id: hover.id, name: hover.name });
+              setHover(null);
+            }}
+          />
+        )}
+      </Presence>
     </aside>
   );
 }

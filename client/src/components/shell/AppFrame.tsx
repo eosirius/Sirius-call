@@ -3,12 +3,13 @@ import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
-import { isDirectChannel } from "../../lib/chat/direct";
+import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
+import { useMutedGroups } from "../../hooks/useMutedGroups";
 import { can, canModerateMessage } from "../../lib/roles";
 import { buildCommands } from "../../lib/commands";
 import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
-import DirectChat from "../chat/DirectChat";
+import DirectChat, { type DirectPeer } from "../chat/DirectChat";
 import FriendsPanel from "../friends/FriendsPanel";
 import EditGroupDialog from "../groups/EditGroupDialog";
 import InviteDialog from "../invites/InviteDialog";
@@ -149,7 +150,14 @@ export default function AppFrame(props: AppFrameProps) {
     openAddGroup: () => setAddingGroup(true),
   };
 
-  const { openChannelId, openChat, closeChat } = useChat();
+  const { openChannelId, openChat, closeChat, send: sendChat, store: chatStore } = useChat();
+  // Constelações silenciadas neste aparelho: os canais delas não contam mensagens não lidas.
+  const mutedGroups = useMutedGroups();
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const group of groups ?? []) if (group.id in mutedGroups) for (const channel of group.channels) ids.add(channel.id);
+    chatStore.setMuted(ids);
+  }, [groups, mutedGroups, chatStore]);
   const chatLayout = props.chatLayout ?? "full";
 
   // O canal do chat aberto, com o grupo dele. Se o canal sumiu (apagado, ou saí do grupo), o chat fecha.
@@ -164,19 +172,48 @@ export default function AppFrame(props: AppFrameProps) {
   // Conversa direta: o amigo vem da lista de amigos. Se deixou de ser amigo (removido ou bloqueado), o chat fecha.
   const directId = openChannelId !== null && isDirectChannel(openChannelId) ? openChannelId : null;
   const directFriend = directId ? friends.friendOfChannel(directId) : null;
+  // Quem não é amigo: a solicitação que recebi, a conversa aceita ou a que eu mandei (vêm da lista de amigos), ou alguém
+  // que acabei de procurar pelo cartão de um membro e ainda não escrevi (`strangers`).
+  const [strangers, setStrangers] = useState<Record<string, { id: string; name: string }>>({});
+  const directPeer = useMemo<DirectPeer | null>(() => {
+    if (!directId) return null;
+    if (directFriend) return { id: directFriend.id, name: directFriend.name, channelId: directId, relation: "friend" };
+    const received = friends.overview?.messageRequests.find((r) => r.channelId === directId);
+    if (received) return { id: received.id, name: received.name, channelId: directId, relation: "received" };
+    const talk = friends.overview?.conversations.find((c) => c.channelId === directId);
+    if (talk) return { id: talk.id, name: talk.name, channelId: directId, relation: talk.state === "sent" ? "sent" : "accepted" };
+    const stub = strangers[directId];
+    return stub ? { id: stub.id, name: stub.name, channelId: directId, relation: "new" } : null;
+  }, [directId, directFriend, friends.overview, strangers]);
   const chatGone =
     openChannelId !== null &&
-    (directId ? friends.overview !== null && directFriend === null : groups !== null && chatChannel === null);
+    (directId ? friends.overview !== null && directPeer === null : groups !== null && chatChannel === null);
   useEffect(() => {
     if (chatGone) closeChat();
   }, [chatGone, closeChat]);
 
+  /**
+   * Mensagem rápida a um membro (botão ou cartão ao passar o mouse). Com `text`, manda a mensagem primeiro: entre amigos
+   * é uma mensagem direta; entre quem não é amigo vira uma solicitação de mensagem (o servidor confere o grupo em comum).
+   * Se o envio falhar, o erro volta para quem chamou e a conversa não abre.
+   */
+  const messageMember = useCallback(
+    async (person: { id: string; name: string }, text?: string) => {
+      if (!friends.enabled || person.id === user.id) return;
+      const channelId = directChannelId(user.id, person.id);
+      setStrangers((current) => (current[channelId] ? current : { ...current, [channelId]: person }));
+      if (text) await sendChat(channelId, text);
+      openChat(channelId);
+    },
+    [friends.enabled, user.id, sendChat, openChat]
+  );
+
   const chat: ChatSlot = {
     layout: chatLayout,
-    panel: directFriend ? (
+    panel: directPeer ? (
       <DirectChat
-        key={directFriend.dm.channelId}
-        friend={directFriend}
+        key={directPeer.channelId}
+        peer={directPeer}
         selfId={user.id}
         onClose={closeChat}
         closeLabel={props.chatCloseLabel ?? "Fechar chat"}
@@ -297,6 +334,7 @@ export default function AppFrame(props: AppFrameProps) {
             onClose={toggleMembers}
             onOpenCrew={() => setCrewOpen(true)}
             onManage={() => setManaging(true)}
+            onMessage={messageMember}
           />
         )}
       </Presence>
@@ -312,6 +350,10 @@ export default function AppFrame(props: AppFrameProps) {
           onClose={() => setFriendsOpen(false)}
           onOpenDirect={(friend) => {
             openChat(friend.dm.channelId);
+            setFriendsOpen(false);
+          }}
+          onOpenChannel={(channelId) => {
+            openChat(channelId);
             setFriendsOpen(false);
           }}
           onJoinChannel={(channel) => {

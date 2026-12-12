@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatPage } from "../api";
+import type { ChatMessage, ChatPage, ChatReaction } from "../api";
 import { isDirectChannel } from "./direct";
 
 // O estado do chat no navegador: mensagens de cada canal, quantas ainda não foram lidas e se a conexão
@@ -44,6 +44,8 @@ export class ChatStore {
   private activeChannel: string | null = null;
   private connectionState: Connection = "connecting";
   private totalUnread = 0;
+  /** Canais de constelações silenciadas: não contam não lidas. */
+  private muted: ReadonlySet<string> = new Set();
 
   constructor(private readonly isVisible: () => boolean = () => typeof document === "undefined" || !document.hidden) {}
 
@@ -175,7 +177,7 @@ export class ChatStore {
     if (isDirectChannel(channelId)) {
       // As não lidas das conversas diretas são contadas pelo servidor (valem também para o que chegou com o app fechado).
       this.signalFriends();
-    } else if (!mine && !seen) {
+    } else if (!mine && !seen && !this.muted.has(channelId)) {
       this.unread.set(channelId, (this.unread.get(channelId) ?? 0) + 1);
       this.totalUnread += 1;
     }
@@ -187,6 +189,36 @@ export class ChatStore {
     const chat = this.getChannel(channelId);
     if (!chat.messages.some((m) => m.id === id)) return;
     this.set(channelId, { ...chat, messages: chat.messages.filter((m) => m.id !== id) });
+  }
+
+  /** As reações de uma mensagem mudaram (de qualquer pessoa): troca a lista inteira. */
+  setReactions(channelId: string, id: number, reactions: ChatReaction[]): void {
+    const chat = this.getChannel(channelId);
+    const index = chat.messages.findIndex((m) => m.id === id);
+    if (index === -1) {
+      // A mensagem ainda está no balde de quem chegou durante o carregamento do histórico.
+      const buffered = this.pending.get(channelId);
+      const at = buffered?.findIndex((m) => m.id === id) ?? -1;
+      if (buffered && at !== -1) this.pending.set(channelId, buffered.map((m, i) => (i === at ? { ...m, reactions } : m)));
+      return;
+    }
+    const messages = chat.messages.slice();
+    messages[index] = { ...messages[index], reactions };
+    this.set(channelId, { ...chat, messages });
+  }
+
+  /** Quais canais estão silenciados agora (constelações silenciadas): as não lidas deles somem e não voltam a contar. */
+  setMuted(channelIds: ReadonlySet<string>): void {
+    this.muted = channelIds;
+    let changed = false;
+    for (const id of channelIds) {
+      const count = this.unread.get(id) ?? 0;
+      if (count === 0) continue;
+      this.unread.delete(id);
+      this.totalUnread -= count;
+      changed = true;
+    }
+    if (changed) this.emit();
   }
 
   /** Sai da conta: esquece tudo. */

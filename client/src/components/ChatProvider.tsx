@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import { deleteChatMessage, fetchChatMessages, sendChatMessage, sendChatSticker, uploadChatMedia, type AuthUser, type UploadOptions } from "../lib/api";
+import { deleteChatMessage, fetchChatMessages, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
 import { ChatStore } from "../lib/chat/store";
 import { runChatStream } from "../lib/chat/stream";
 
 const PAGE_SIZE = 50;
+
+/** A mesma conta do servidor, para mostrar a reação antes de ele responder. */
+function applyLocalReaction(list: ChatReaction[], emoji: string, userId: string, on: boolean): ChatReaction[] {
+  const next = list.map((r) => ({ emoji: r.emoji, users: [...r.users] }));
+  const found = next.find((r) => r.emoji === emoji);
+  if (on) {
+    if (!found) next.push({ emoji, users: [userId] });
+    else if (!found.users.includes(userId)) found.users.push(userId);
+    return next;
+  }
+  return next.map((r) => (r.emoji === emoji ? { emoji, users: r.users.filter((u) => u !== userId) } : r)).filter((r) => r.users.length > 0);
+}
 
 /** Depois de uma queda de conexão, busca o que foi dito enquanto estávamos fora. */
 async function catchUp(store: ChatStore): Promise<void> {
@@ -48,6 +60,7 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         },
         onMessage: (message) => store.receive(message),
         onRemoved: (channelId, id) => store.removeMessage(channelId, id),
+        onReaction: (channelId, id, reactions) => store.setReactions(channelId, id, reactions),
         onFriends: () => store.signalFriends(),
         onDisconnected: () => store.setConnection("offline"),
       },
@@ -97,15 +110,15 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
   );
 
   const send = useCallback(
-    async (channelId: string, body: string) => {
-      store.receive(await sendChatMessage(channelId, body));
+    async (channelId: string, body: string, replyTo?: number) => {
+      store.receive(await sendChatMessage(channelId, body, replyTo));
     },
     [store]
   );
 
   const sendSticker = useCallback(
-    async (channelId: string, sticker: string) => {
-      store.receive(await sendChatSticker(channelId, sticker));
+    async (channelId: string, sticker: string, replyTo?: number) => {
+      store.receive(await sendChatSticker(channelId, sticker, replyTo));
     },
     [store]
   );
@@ -125,6 +138,25 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     [store]
   );
 
+  const react = useCallback(
+    async (channelId: string, messageId: number, emoji: string, on: boolean) => {
+      const self = user.id;
+      const message = store.getChannel(channelId).messages.find((m) => m.id === messageId);
+      if (!message) return;
+      const before = message.reactions ?? [];
+      // Otimista: aparece na hora; o servidor manda a lista certa (resposta e tempo real).
+      const optimistic = applyLocalReaction(before, emoji, self, on);
+      store.setReactions(channelId, messageId, optimistic);
+      try {
+        store.setReactions(channelId, messageId, await setChatReaction(channelId, messageId, emoji, on));
+      } catch (err) {
+        store.setReactions(channelId, messageId, before);
+        throw err;
+      }
+    },
+    [store, user.id]
+  );
+
   const value = useMemo<ChatContextValue>(
     () => ({
       store,
@@ -137,8 +169,9 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       sendSticker,
       sendMedia,
       remove,
+      react,
     }),
-    [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove]
+    [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react]
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

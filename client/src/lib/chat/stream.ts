@@ -1,10 +1,11 @@
-import { ApiError, openChatStream, type ChatMessage } from "../api";
+import { ApiError, openChatStream, type ChatMessage, type ChatReaction } from "../api";
 import { createSseParser, type SseEvent } from "./sse";
 
 export type ChatEvent =
   | { type: "ready" }
   | { type: "message"; message: ChatMessage }
   | { type: "removed"; channelId: string; id: number }
+  | { type: "reaction"; channelId: string; id: number; reactions: ChatReaction[] }
   | { type: "friends" };
 
 function isMessage(value: unknown): value is ChatMessage {
@@ -38,6 +39,14 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
     const d = data as { channelId?: unknown; id?: unknown } | null;
     return typeof d?.channelId === "string" && typeof d.id === "number" ? { type: "removed", channelId: d.channelId, id: d.id } : null;
   }
+  if (event.event === "reaction") {
+    const d = data as { channelId?: unknown; id?: unknown; reactions?: unknown } | null;
+    if (typeof d?.channelId !== "string" || typeof d.id !== "number" || !Array.isArray(d.reactions)) return null;
+    const reactions = d.reactions.filter(
+      (r): r is ChatReaction => !!r && typeof (r as ChatReaction).emoji === "string" && Array.isArray((r as ChatReaction).users)
+    );
+    return { type: "reaction", channelId: d.channelId, id: d.id, reactions };
+  }
   return null;
 }
 
@@ -53,6 +62,7 @@ export interface StreamHandlers {
   onReady: () => void;
   onMessage: (message: ChatMessage) => void;
   onRemoved: (channelId: string, id: number) => void;
+  onReaction: (channelId: string, id: number, reactions: ChatReaction[]) => void;
   /** Algo mudou na lista de amigos (pedido, amizade, status): o app consulta de novo. */
   onFriends: () => void;
   onDisconnected: () => void;
@@ -99,6 +109,7 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
           handlers.onReady();
         } else if (event.type === "message") handlers.onMessage(event.message);
         else if (event.type === "friends") handlers.onFriends();
+        else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions);
         else handlers.onRemoved(event.channelId, event.id);
       });
       for (;;) {

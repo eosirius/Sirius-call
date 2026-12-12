@@ -79,6 +79,20 @@ export interface BlockRecord {
   createdAt: number;
 }
 
+/**
+ * Solicitação de mensagem: quando duas pessoas que NÃO são amigas (mas dividem uma constelação) trocam mensagens, a primeira
+ * conversa vira uma solicitação. Quem escreveu (`from`) manda só texto e até DM_REQUEST_LIMIT mensagens; `to` aceita (ou
+ * responde, o que também aceita) ou recusa. Veja friends/dm.ts.
+ */
+export interface DmRequest {
+  from: string;
+  to: string;
+  status: "pending" | "accepted" | "declined";
+  /** Mensagens que `from` já mandou enquanto estava pendente. */
+  sent: number;
+  at: number;
+}
+
 /** O que o servidor sabe de uma conversa direta (as mensagens em si ficam no armazenamento de mensagens, como as dos canais). */
 export interface DmState {
   lastId: number;
@@ -90,6 +104,8 @@ export interface DmState {
   unread: Record<string, number>;
   /** Por pessoa: a última mensagem que ela já tinha visto quando abriu a conversa. */
   reads: Record<string, number>;
+  /** Só nas conversas entre quem não é amigo (ou deixou de ser). */
+  request?: DmRequest;
 }
 
 export interface UserStats {

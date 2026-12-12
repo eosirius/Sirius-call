@@ -5,8 +5,8 @@ import { subjectOfIdentity } from "../profile/activity.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import type { Presence } from "../storage/types.js";
-import { dmChannelId, dmState } from "./dm.js";
-import { blocksOf, FRIEND_LIMITS, incomingOf, outgoingOf, presenceOf } from "./friends.js";
+import { dmAccess, dmChannelId, dmState, parseDmChannel } from "./dm.js";
+import { areFriends, blocksOf, FRIEND_LIMITS, incomingOf, outgoingOf, presenceOf } from "./friends.js";
 
 /** O recorte do que o LiveKit devolve que interessa aqui: as salas e as identidades conectadas. */
 export interface CallRoom {
@@ -52,6 +52,30 @@ export interface FriendView {
   };
 }
 
+/** Uma solicitação de mensagem recebida: alguém que não é amigo escreveu e espera a resposta (aceitar ou recusar). */
+export interface MessageRequestView extends PersonView {
+  channelId: string;
+  /** Começo da última mensagem. */
+  lastBody: string;
+  unread: number;
+}
+
+/** Uma conversa direta com quem não é amigo: solicitação aceita, ou a que eu mandei e ainda espera resposta. */
+export interface ConversationView {
+  id: string;
+  name: string;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  channelId: string;
+  state: "accepted" | "sent";
+  unread: number;
+  lastAt: number | null;
+  lastAuthorId: string | null;
+  lastBody: string | null;
+}
+
 export interface FriendsOverview {
   /** Como eu apareço para os amigos. */
   presence: Presence;
@@ -61,6 +85,10 @@ export interface FriendsOverview {
   incoming: PersonView[];
   outgoing: PersonView[];
   blocked: PersonView[];
+  /** Solicitações de mensagem recebidas (de quem não é amigo). */
+  messageRequests: MessageRequestView[];
+  /** Conversas com quem não é amigo: solicitações aceitas e as que eu mandei. */
+  conversations: ConversationView[];
   /** Total que o dock mostra no selo: pedidos recebidos e mensagens não lidas. */
   attention: number;
 }
@@ -138,7 +166,39 @@ export function buildFriendsOverview(
   const incoming = incomingOf(db, me).map((f) => person(db, f.requesterId, f.createdAt));
   const outgoing = outgoingOf(db, me).map((f) => person(db, f.a === me ? f.b : f.a, f.createdAt));
   const blocked = blocksOf(db, me).map((b) => person(db, b.blockedId, b.createdAt));
-  const unread = friends.reduce((sum, f) => sum + f.dm.unread, 0);
+  // Conversas fora da amizade: as solicitações (a decidir) e as conversas aceitas ou enviadas.
+  const messageRequests: MessageRequestView[] = [];
+  const conversations: ConversationView[] = [];
+  for (const [channelId, state] of Object.entries(db.get().dms)) {
+    const pair = parseDmChannel(channelId);
+    if (!pair || !pair.includes(me) || !state.request || state.lastId === 0) continue;
+    const peer = pair[0] === me ? pair[1] : pair[0];
+    if (areFriends(db, me, peer)) continue;
+    const access = dmAccess(db, me, channelId);
+    if (!access) continue;
+    const who = { kind: "user" as const, subjectId: peer };
+    if (access.mode === "pending-receiver") {
+      messageRequests.push({ ...person(db, peer, state.lastAt), channelId, lastBody: state.lastBody, unread: state.unread[me] ?? 0 });
+    } else if (access.mode === "accepted" || access.mode === "pending-sender") {
+      conversations.push({
+        id: peer,
+        name: nameOf(db, peer),
+        avatar: getAvatar(db, who),
+        banner: getBanner(db, who),
+        frame: getFrame(db, who),
+        badge: getBadge(db, who),
+        channelId,
+        state: access.mode === "accepted" ? "accepted" : "sent",
+        unread: state.unread[me] ?? 0,
+        lastAt: state.lastAt,
+        lastAuthorId: state.lastAuthorId,
+        lastBody: state.lastBody,
+      });
+    }
+  }
+  messageRequests.sort((x, y) => y.at - x.at);
+  conversations.sort((x, y) => (y.lastAt ?? 0) - (x.lastAt ?? 0));
+  const unread = friends.reduce((sum, f) => sum + f.dm.unread, 0) + conversations.reduce((sum, c) => sum + c.unread, 0);
 
   return {
     presence: presenceOf(db, me),
@@ -147,6 +207,8 @@ export function buildFriendsOverview(
     incoming: incoming.sort((x, y) => y.at - x.at),
     outgoing: outgoing.sort((x, y) => y.at - x.at),
     blocked: blocked.sort((x, y) => y.at - x.at),
-    attention: incoming.length + unread,
+    messageRequests,
+    conversations,
+    attention: incoming.length + messageRequests.length + unread,
   };
 }

@@ -3,6 +3,7 @@ import { FriendsContext, type FriendsContextValue } from "../contexts/friendsCon
 import { useChat } from "../hooks/useChat";
 import {
   acceptFriendRequest,
+  answerMessageRequest,
   blockPerson,
   fetchFriends,
   markDirectRead,
@@ -90,7 +91,20 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
     setOverview((current) => {
       if (!current) return current;
       const friend = current.friends.find((f) => f.id === userId);
-      if (!friend || friend.dm.unread === 0) return current;
+      if (!friend) {
+        // Conversa com quem não é amigo (solicitação recebida ou conversa aceita).
+        const request = current.messageRequests.find((r) => r.id === userId);
+        const talk = current.conversations.find((c) => c.id === userId);
+        const unread = (request?.unread ?? 0) + (talk?.unread ?? 0);
+        if (unread === 0) return current;
+        return {
+          ...current,
+          messageRequests: current.messageRequests.map((r) => (r.id === userId ? { ...r, unread: 0 } : r)),
+          conversations: current.conversations.map((c) => (c.id === userId ? { ...c, unread: 0 } : c)),
+          attention: Math.max(0, current.attention - unread),
+        };
+      }
+      if (friend.dm.unread === 0) return current;
       return {
         ...current,
         friends: current.friends.map((f) => (f.id === userId ? { ...f, dm: { ...f.dm, unread: 0 } } : f)),
@@ -104,6 +118,14 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
     }
   }, []);
 
+  const answerRequest = useCallback(
+    async (userId: string, accept: boolean) => {
+      await answerMessageRequest(userId, accept);
+      await refresh();
+    },
+    [refresh]
+  );
+
   const value = useMemo<FriendsContextValue>(
     () => ({
       enabled,
@@ -116,9 +138,10 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
       unblock,
       setPresence,
       markRead,
+      answerMessageRequest: answerRequest,
       friendOfChannel: (channelId) => overview?.friends.find((f) => f.dm.channelId === channelId) ?? null,
     }),
-    [enabled, overview, refresh, request, accept, remove, block, unblock, setPresence, markRead]
+    [enabled, overview, refresh, request, accept, remove, block, unblock, setPresence, markRead, answerRequest]
   );
 
   return <FriendsContext.Provider value={value}>{children}</FriendsContext.Provider>;

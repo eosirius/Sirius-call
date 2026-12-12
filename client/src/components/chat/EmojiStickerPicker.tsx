@@ -40,7 +40,7 @@ interface EmojiStickerPickerProps {
   busy?: boolean;
 }
 
-function EmojiPanel({ onEmoji }: { onEmoji: (emoji: string) => void }) {
+export function EmojiPanel({ onEmoji }: { onEmoji: (emoji: string) => void }) {
   const [recent, setRecent] = useState<string[]>(loadRecentEmojis);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>(recent.length > 0 ? "recentes" : EMOJI_CATEGORIES[0].id);
