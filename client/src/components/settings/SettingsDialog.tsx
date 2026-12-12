@@ -8,6 +8,7 @@ import AppTab from "./AppTab";
 import AppearanceTab from "./AppearanceTab";
 import AudioVideoTab from "./AudioVideoTab";
 import CollectionTab from "./CollectionTab";
+import NotificationsTab from "./NotificationsTab";
 import ProfileTab from "./ProfileTab";
 import ScreenShareTab from "./ScreenShareTab";
 import SoundsTab from "./SoundsTab";
@@ -53,8 +54,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
   if (!present) return null;
 
   const scope = scopeOfTab(tab);
-  // Senha e e-mail são só de contas: convidado não tem a aba Conta.
-  const tabs = SETTINGS_TABS.filter((t) => t.scope === scope && (t.id !== "account" || user?.kind === "user"));
+  // Senha e e-mail são só de contas: convidado não tem as abas Conta e Notificações.
+  const tabs = SETTINGS_TABS.filter((t) => t.scope === scope && ((t.id !== "account" && t.id !== "notifications") || user?.kind === "user"));
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   return (
@@ -155,6 +156,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
                 <ProfileTab />
               ) : current.id === "account" ? (
                 <AccountTab />
+              ) : current.id === "notifications" ? (
+                <NotificationsTab />
               ) : current.id === "appearance" ? (
                 <AppearanceTab />
               ) : current.id === "collection" ? (

@@ -6,6 +6,8 @@ export type ChatEvent =
   | { type: "message"; message: ChatMessage }
   | { type: "removed"; channelId: string; id: number }
   | { type: "reaction"; channelId: string; id: number; reactions: ChatReaction[] }
+  | { type: "updated"; message: ChatMessage }
+  | { type: "typing"; channelId: string; userId: string; name: string }
   | { type: "friends" }
   | { type: "call"; event: DirectCallEvent };
 
@@ -43,6 +45,16 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
     }
     return null;
   }
+  if (event.event === "updated") {
+    const message = (data as { message?: unknown } | null)?.message;
+    return isMessage(message) ? { type: "updated", message } : null;
+  }
+  if (event.event === "typing") {
+    const d = data as { channelId?: unknown; userId?: unknown; name?: unknown } | null;
+    return typeof d?.channelId === "string" && typeof d.userId === "string" && typeof d.name === "string"
+      ? { type: "typing", channelId: d.channelId, userId: d.userId, name: d.name.slice(0, 40) }
+      : null;
+  }
   if (event.event === "message") {
     const message = (data as { message?: unknown } | null)?.message;
     return isMessage(message) ? { type: "message", message } : null;
@@ -74,6 +86,10 @@ export interface StreamHandlers {
   onReady: () => void;
   onMessage: (message: ChatMessage) => void;
   onRemoved: (channelId: string, id: number) => void;
+  /** Uma mensagem foi editada ou fixada/desafixada. */
+  onUpdated: (message: ChatMessage) => void;
+  /** Alguém está escrevendo num canal. */
+  onTyping: (channelId: string, userId: string, name: string) => void;
   onReaction: (channelId: string, id: number, reactions: ChatReaction[]) => void;
   /** Algo mudou na lista de amigos (pedido, amizade, status): o app consulta de novo. */
   onFriends: () => void;
@@ -122,6 +138,8 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
           attempt = 0;
           handlers.onReady();
         } else if (event.type === "message") handlers.onMessage(event.message);
+        else if (event.type === "updated") handlers.onUpdated(event.message);
+        else if (event.type === "typing") handlers.onTyping(event.channelId, event.userId, event.name);
         else if (event.type === "friends") handlers.onFriends();
         else if (event.type === "call") handlers.onCall(event.event);
         else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions);

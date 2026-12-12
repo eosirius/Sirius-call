@@ -1,9 +1,11 @@
 import { useAccount } from "../../hooks/useAccount";
 import ContactSection from "../account/ContactSection";
 import PasswordSection from "../account/PasswordSection";
+import SessionsSection from "../account/SessionsSection";
+import TwoFactorSection from "../account/TwoFactorSection";
 import UsernameSection from "../account/UsernameSection";
 
-/** Configurações → Conta: nome de usuário, e-mail e celular de recuperação (opcionais) e troca de senha. Só para contas, não para convidados. */
+/** Configurações → Conta: nome de usuário, e-mail e celular de recuperação (opcionais) troca de senha, verificação em duas etapas e sessões ativas. Só para contas, não para convidados. */
 export default function AccountTab() {
   const { overview, error, reload } = useAccount();
 
@@ -25,6 +27,8 @@ export default function AccountTab() {
       <ContactSection channel="email" overview={overview} onChanged={reload} />
       <ContactSection channel="phone" overview={overview} onChanged={reload} />
       <PasswordSection overview={overview} />
+      <TwoFactorSection overview={overview} onChanged={reload} />
+      <SessionsSection />
     </div>
   );
 }

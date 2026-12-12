@@ -1,9 +1,9 @@
 /** Abas da janela de Configurações. */
-export type SettingsTabId = "profile" | "account" | "appearance" | "collection" | "sounds" | "app" | "audio-video" | "screen";
+export type SettingsTabId = "profile" | "account" | "notifications" | "appearance" | "collection" | "sounds" | "app" | "audio-video" | "screen";
 
 /**
  * A janela de Configurações tem dois escopos, cada um com as suas abas:
- * - "app": o geral (engrenagem da barra lateral): Perfil, Conta, Temas (id "appearance"), Coleção, Sons e Aplicativo;
+ * - "app": o geral (engrenagem da barra lateral): Perfil, Conta, Notificações, Temas (id "appearance"), Coleção, Sons e Aplicativo;
  * - "call": só chamada e transmissão (engrenagem do dock da chamada): Áudio e vídeo e Compartilhamento de tela.
  */
 export type SettingsScope = "app" | "call";
@@ -11,6 +11,7 @@ export type SettingsScope = "app" | "call";
 export const SETTINGS_TABS: { id: SettingsTabId; label: string; scope: SettingsScope }[] = [
   { id: "profile", label: "Perfil", scope: "app" },
   { id: "account", label: "Conta", scope: "app" },
+  { id: "notifications", label: "Notificações", scope: "app" },
   { id: "appearance", label: "Temas", scope: "app" },
   { id: "collection", label: "Coleção", scope: "app" },
   { id: "sounds", label: "Sons", scope: "app" },

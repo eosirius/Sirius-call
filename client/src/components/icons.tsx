@@ -318,3 +318,60 @@ export const PhoneIcon = ({ className }: IconProps) => (
     <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
   </Svg>
 );
+
+export const PinIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M15 4.5 19.5 9l-3 1-3.5 3.5.5 4-1 1-4-4L4 19.5" />
+    <path d="m9.5 8.5 1-4 1-1L16 8" />
+  </Svg>
+);
+
+export const CopyIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </Svg>
+);
+
+export const HandIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11" />
+    <path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5" />
+    <path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V13" />
+    <path d="M8 12.5 6.6 11a1.6 1.6 0 0 0-2.3 2.2L8 18.5A5 5 0 0 0 12.2 21H13a4 4 0 0 0 4-4v-4" />
+  </Svg>
+);
+
+export const PipIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <rect x="12" y="11" width="7" height="5" rx="1" />
+  </Svg>
+);
+
+export const LayoutGridIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4" y="4" width="7" height="7" rx="1.5" />
+    <rect x="13" y="4" width="7" height="7" rx="1.5" />
+    <rect x="4" y="13" width="7" height="7" rx="1.5" />
+    <rect x="13" y="13" width="7" height="7" rx="1.5" />
+  </Svg>
+);
+
+export const LayoutSpeakerIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="11" rx="2" />
+    <rect x="4" y="17.5" width="4" height="3" rx="1" />
+    <rect x="10" y="17.5" width="4" height="3" rx="1" />
+    <rect x="16" y="17.5" width="4" height="3" rx="1" />
+  </Svg>
+);
+
+export const DataSaverIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 20v-3" />
+    <path d="M9 20v-7" />
+    <path d="M14 20V9" />
+    <path d="M19 20V4" />
+  </Svg>
+);

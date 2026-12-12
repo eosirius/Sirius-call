@@ -16,7 +16,8 @@ export type AuthState =
 
 export interface AuthContextValue {
   state: AuthState;
-  login: (username: string, password: string) => Promise<void>;
+  /** Entra. Devolve "two-factor" quando a senha está certa mas falta o código do app autenticador (chame de novo com `code`). */
+  login: (username: string, password: string, code?: string) => Promise<"ok" | "two-factor">;
   register: (username: string, password: string, avatar?: string) => Promise<void>;
   enterAsGuest: (displayName: string, avatar?: string) => Promise<void>;
   /** Atualiza o nome mostrado no app (depois de o servidor já ter trocado o nome da conta). */

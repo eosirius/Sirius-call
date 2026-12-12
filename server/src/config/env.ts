@@ -38,6 +38,26 @@ function readDatabaseUrl(): string | undefined {
   return match[0];
 }
 
+/** TWO_FACTOR_KEY: opcional; se definida, precisa ter 16 caracteres ou mais (nunca imprimimos o valor). */
+function readTwoFactorKey(): string | undefined {
+  const raw = clean(process.env.TWO_FACTOR_KEY);
+  if (!raw) return undefined;
+  if (raw.length < 16) throw new Error("TWO_FACTOR_KEY precisa ter pelo menos 16 caracteres (ou apague a variável).");
+  return raw;
+}
+
+/**
+ * Chaves do aviso com o app fechado (Web Push). Opcional: sem VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY o app funciona igual, só
+ * não avisa com o app fechado. Gere o par com `npm run vapid:generate`. VAPID_SUBJECT = "mailto:voce@exemplo.com" (opcional).
+ */
+function readVapid(): { publicKey: string; privateKey: string; subject: string } | undefined {
+  const publicKey = clean(process.env.VAPID_PUBLIC_KEY);
+  const privateKey = clean(process.env.VAPID_PRIVATE_KEY);
+  if (!publicKey && !privateKey) return undefined;
+  if (!publicKey || !privateKey) throw new Error("Defina VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY juntas (ou apague as duas).");
+  return { publicKey, privateKey, subject: clean(process.env.VAPID_SUBJECT) || "mailto:admin@example.com" };
+}
+
 /** Configuração de e-mail (códigos de confirmação e recuperação de senha). Tudo opcional. */
 function readMailConfig(): MailConfig {
   const host = clean(process.env.SMTP_HOST);
@@ -98,6 +118,10 @@ export const env = {
   mail: readMailConfig(),
   sms: readSmsConfig(),
   // Segredo que protege os códigos enviados por e-mail (HMAC). Sem AUTH_CODE_SECRET, derivamos um da chave do LiveKit.
+  // Chave opcional que cifra, no banco, o segredo da verificação em duas etapas (TWO_FACTOR_KEY, 16+ caracteres). Defina ANTES de
+  // as pessoas ligarem o 2FA e nunca a troque: segredos cifrados com uma chave só abrem com ela.
+  twoFactorKey: readTwoFactorKey(),
+  vapid: readVapid(),
   authCodeSecret:
     clean(process.env.AUTH_CODE_SECRET) ||
     createHash("sha256").update(`sirius-auth-codes:${required("LIVEKIT_API_SECRET")}`).digest("hex"),

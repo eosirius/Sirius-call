@@ -149,6 +149,7 @@ export default function DirectChat({ peer, selfId, onClose, closeLabel, layout }
       channelName={peer.name}
       groupName={peer.relation === "friend" ? "Mensagem direta" : "Mensagem direta · não são amigos"}
       prefix="@"
+      canPin={peer.relation === "friend"}
       selfId={selfId}
       onClose={onClose}
       closeLabel={closeLabel}

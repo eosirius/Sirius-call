@@ -105,6 +105,8 @@ Depois de trocar a senha (por qualquer caminho), as outras sessões da conta sã
    - `LIVEKIT_API_KEY`
    - `LIVEKIT_API_SECRET`
    - `TRUST_PROXY` com o valor `1`
+   - `TWO_FACTOR_KEY` (opcional: cifra o segredo do 2FA no banco; defina antes de alguém ativar e nunca mude)
+   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (opcionais: aviso com o app fechado; gere com `npm run vapid:generate`; veja "Aviso com o app fechado")
    - `DATABASE_URL` (a connection string do Neon; veja "Contas e onde elas ficam guardadas")
    - `RESEND_API_KEY` e `MAIL_FROM` (para "Esqueci minha senha" por e-mail; veja "Recuperar senha por e-mail ou SMS")
    - `DATA_DIR` (opcional, só vale sem `DATABASE_URL`, se tiver um disco persistente)
@@ -116,6 +118,19 @@ Observações:
 - Nos planos gratuitos de hospedagem o serviço costuma "dormir" depois de um tempo sem uso, e o primeiro acesso demora um pouco para acordar. Confira as condições atuais do plano no site do Render.
 - O LiveKit Cloud também tem limites no plano gratuito. Confira em https://livekit.io/pricing se o uso do grupo cabe.
 - Não é preciso configurar `PORT` nem `CLIENT_ORIGIN` no Render: o site e a API ficam no mesmo endereço.
+
+---
+
+## Aviso com o app fechado (Web Push)
+
+Com o par de chaves VAPID configurado, quem ativar em **Configurações → Notificações → Aviso com o app fechado** recebe um aviso no aparelho quando chega mensagem e o Sirius-call não está aberto. Sem as chaves o app funciona igual, só não avisa com ele fechado (a aba mostra isso).
+
+1. Na raiz do projeto, no seu computador: `npm run vapid:generate`. Ele imprime `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`.
+2. Cole as três no **Environment** do Render (e no `server/.env` se quiser testar localmente) e reinicie. No log aparece "Web Push ligado.".
+3. Guarde a chave privada e **não a troque** depois: quem já ativou teria que ativar de novo.
+4. Cada pessoa ativa em cada aparelho. Funciona no navegador e no site instalado (PWA), exige HTTPS (o Render já tem). Nos apps de computador (Electron) e Android (WebView) o navegador embutido não tem Web Push: lá o aviso é só com o app aberto.
+
+O aviso só sai para quem **não** está com o app aberto, nunca para o autor, e respeita o nível de cada pessoa (todas / só menções / nada) por constelação e por canal. O conteúdo vai cifrado (RFC 8291) e só passa pelos serviços de push do Google, Mozilla, Apple e Microsoft; o servidor recusa qualquer outro endereço.
 
 ---
 

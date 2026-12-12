@@ -1,6 +1,7 @@
 import { isGuestId } from "../auth/sessions.js";
 import { DM_REQUEST_LIMIT, dmAccess, recordDmMessage, recordDmRemoval, type DmMode } from "../friends/dm.js";
 import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js";
+import { mentionsIn } from "./mentions.js";
 import { groupOfChannel, nameInGroup } from "../groups/nicknames.js";
 import { can, outranks, roleOf } from "../groups/roles.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
@@ -39,6 +40,15 @@ export interface ChatMessageView {
   reactions: { emoji: string; users: string[] }[];
   /** A mensagem que esta responde (null = não é uma resposta). */
   replyTo: ReplyView | null;
+  /** Quando foi editada (null = nunca). */
+  editedAt: number | null;
+  /** Fixada: quando e por quem (null = não fixada). */
+  pinnedAt: number | null;
+  pinnedBy: string | null;
+  /** As pessoas mencionadas com @nome (só em canais de constelação): o app destaca o nome e avisa quem foi citado. */
+  mentions: { id: string; name: string }[];
+  /** A constelação do canal (null nas conversas diretas): o app usa para aplicar o nível de aviso da constelação. */
+  groupId: string | null;
   createdAt: number;
 }
 
@@ -67,7 +77,11 @@ export type ChatError =
   /** Solicitação de mensagem: só texto até a pessoa aceitar. */
   | "request-text-only"
   /** A pessoa recusou a solicitação de mensagem. */
-  | "request-declined";
+  | "request-declined"
+  /** Só mensagens com texto (ou legenda) podem ser editadas; figurinhas não. */
+  | "not-editable"
+  /** O canal já tem o máximo de mensagens fixadas. */
+  | "pin-limit";
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; error: ChatError };
 
 const fail = (error: ChatError): { ok: false; error: ChatError } => ({ ok: false, error });
@@ -107,6 +121,11 @@ export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageV
     attachment: message.attachment ?? null,
     sticker: message.sticker ?? null,
     reactions: (message.reactions ?? []).map((r) => ({ emoji: r.emoji, users: r.users })),
+    editedAt: message.editedAt ?? null,
+    pinnedAt: message.pinnedAt ?? null,
+    pinnedBy: message.pinnedBy ?? null,
+    mentions: mentionsIn(db, message.channelId, message.body),
+    groupId: groupOfChannel(db, message.channelId)?.id ?? null,
     replyTo: message.replyTo ? replyView(db, message.channelId, message.replyTo) : null,
     authorName: authorNameOf(db, message),
     avatar: getAvatar(db, who),
@@ -131,6 +150,8 @@ export interface ChannelAccess {
   recipients: string[];
   /** Esta pessoa pode apagar uma mensagem escrita por `authorId` (sem contar o caso de ser a própria autora)? */
   canModerate: (authorId: string) => boolean;
+  /** Esta pessoa pode fixar e desafixar mensagens aqui? (conversa direta: os dois; constelação: quem modera.) */
+  canPin: boolean;
   /** Só nas conversas diretas: o outro lado. */
   peerId: string | null;
   /** Só nas conversas diretas: a relação (amigos, solicitação...). Veja friends/dm.ts. */
@@ -142,7 +163,7 @@ export interface ChannelAccess {
 /** O acesso de `subjectId` ao canal, ou null se o canal "não existe" para ele. */
 export function accessFor(db: DbStore, subjectId: string, channelId: string): ChannelAccess | null {
   const dm = dmAccess(db, subjectId, channelId);
-  if (dm) return { recipients: [subjectId, dm.peerId], canModerate: () => false, peerId: dm.peerId, dmMode: dm.mode, requestSent: dm.sent };
+  if (dm) return { recipients: [subjectId, dm.peerId], canModerate: () => false, canPin: dm.mode === "friends" || dm.mode === "accepted", peerId: dm.peerId, dmMode: dm.mode, requestSent: dm.sent };
   const found = findChannelForMember(db, subjectId, channelId);
   if (!found) return null;
   const { group } = found;
@@ -151,6 +172,8 @@ export function accessFor(db: DbStore, subjectId: string, channelId: string): Ch
     recipients: group.memberIds,
     // Lê o grupo no momento da pergunta; quem já saiu do grupo tem nível 0 (qualquer moderador apaga as mensagens dele).
     canModerate: (authorId) => can(role, "messages.moderate") && outranks(role, roleOf(group, authorId)),
+    // Fixar usa a mesma permissão de moderar mensagens (Comandante e Oficiais): não criamos permissão nova.
+    canPin: can(role, "messages.moderate"),
     peerId: null,
     dmMode: null,
     requestSent: 0,
@@ -364,6 +387,87 @@ export async function reactToMessage(
   const result = await store.react(channelId, messageId, emoji, subjectId, on);
   if (!result.ok) return fail(result.reason === "limit" ? "reaction-limit" : "not-found");
   return ok({ recipients: access.recipients, reactions: toMessageView(db, result.message).reactions });
+}
+
+/** Quantas mensagens um canal pode ter fixadas ao mesmo tempo. */
+export const MAX_PINS = 20;
+
+/**
+ * Edita o texto de uma mensagem. Só quem escreveu (nem moderador edita a fala dos outros), só mensagens com texto ou
+ * legenda de foto/vídeo. A mensagem ganha a marca "editado". Texto igual ao atual não muda nada.
+ */
+export async function editMessage(
+  db: DbStore,
+  store: MessageStore,
+  subjectId: string,
+  channelId: string,
+  messageId: number,
+  rawBody: unknown,
+  now: number = Date.now()
+): Promise<ChatResult<{ recipients: string[]; message: ChatMessageView; changed: boolean }>> {
+  const access = accessFor(db, subjectId, channelId);
+  if (!access) return fail("not-found");
+  if (access.dmMode === "declined") return fail("request-declined");
+  const message = await store.get(channelId, messageId);
+  if (!message) return fail("not-found");
+  if (message.authorId !== subjectId) return fail("forbidden");
+  if (message.sticker) return fail("not-editable");
+
+  // Mídia pode ficar sem legenda; texto não.
+  const hasMedia = !!message.attachment;
+  let body: string;
+  if (hasMedia && typeof rawBody === "string" && rawBody.trim() === "") body = "";
+  else {
+    const normalized = normalizeBody(rawBody);
+    if (!normalized.ok) return normalized;
+    body = normalized.value;
+  }
+  if (body === message.body) return ok({ recipients: access.recipients, message: toMessageView(db, message), changed: false });
+  const saved = await store.patch(channelId, messageId, { body, editedAt: now });
+  if (!saved) return fail("not-found");
+  return ok({ recipients: access.recipients, message: toMessageView(db, saved), changed: true });
+}
+
+/** Fixa (`on`) ou desafixa uma mensagem. Em constelação, quem modera; em conversa direta, qualquer um dos dois. */
+export async function pinMessage(
+  db: DbStore,
+  store: MessageStore,
+  subjectId: string,
+  channelId: string,
+  messageId: number,
+  on: boolean,
+  now: number = Date.now()
+): Promise<ChatResult<{ recipients: string[]; message: ChatMessageView }>> {
+  const access = accessFor(db, subjectId, channelId);
+  if (!access) return fail("not-found");
+  if (!access.canPin) return fail("forbidden");
+  const message = await store.get(channelId, messageId);
+  if (!message) return fail("not-found");
+  if (!!message.pinnedAt === on) return ok({ recipients: access.recipients, message: toMessageView(db, message) });
+  if (on && (await store.pinned(channelId)).length >= MAX_PINS) return fail("pin-limit");
+  const saved = await store.patch(channelId, messageId, on ? { pinnedAt: now, pinnedBy: subjectId } : { pinnedAt: null, pinnedBy: null });
+  if (!saved) return fail("not-found");
+  return ok({ recipients: access.recipients, message: toMessageView(db, saved) });
+}
+
+/** As mensagens fixadas do canal (a mais recente primeiro). */
+export async function readPins(db: DbStore, store: MessageStore, subjectId: string, channelId: string): Promise<ChatResult<ChatMessageView[]>> {
+  if (!accessFor(db, subjectId, channelId)) return fail("not-found");
+  return ok((await store.pinned(channelId)).map((m) => toMessageView(db, m)));
+}
+
+/**
+ * "Fulano está escrevendo...": quem recebe o aviso e o nome a mostrar. Nada é guardado. Só conversas em que o outro lado já
+ * aceitou (amigos) ou canais de constelação; solicitações de mensagem não mostram nem avisam isso.
+ */
+export function typingTargets(db: DbStore, actor: Actor, channelId: string): { recipients: string[]; name: string } | null {
+  const access = accessFor(db, actor.subjectId, channelId);
+  if (!access) return null;
+  if (access.dmMode !== null && access.dmMode !== "friends" && access.dmMode !== "accepted") return null;
+  return {
+    recipients: access.recipients.filter((id) => id !== actor.subjectId),
+    name: authorNameOf(db, { authorId: actor.subjectId, authorName: actor.displayName, channelId }),
+  };
 }
 
 /** Lê um inteiro positivo de um parâmetro de URL (ou undefined se não veio ou é inválido). */

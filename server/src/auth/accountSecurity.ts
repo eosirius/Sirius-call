@@ -1,3 +1,4 @@
+import { twoFactorStatus, type TwoFactorStatus } from "./twoFactor.js";
 import type { DbStore } from "../storage/database.js";
 import type { CodeRecord, PendingContact, UserRecord } from "../storage/types.js";
 import { codeMail, codeSms, type CodePurpose } from "../mail/templates.js";
@@ -24,6 +25,8 @@ export interface SecurityDeps {
   sms: SmsSender;
   /** Segredo do HMAC dos códigos (env.authCodeSecret). */
   secret: string;
+  /** Chave que cifra o segredo da verificação em duas etapas (env.twoFactorKey; opcional). */
+  twoFactorKey?: string;
   now?: () => number;
 }
 
@@ -145,6 +148,8 @@ export interface AccountOverview {
   canResetBySms: boolean;
   /** Como os códigos saem neste servidor: "log" = só no log do servidor (modo de teste). */
   delivery: { email: Mailer["kind"]; sms: SmsSender["kind"] };
+  /** Verificação em duas etapas (app autenticador). */
+  twoFactor: TwoFactorStatus;
 }
 
 export function accountOverview(user: UserRecord, deps: Pick<SecurityDeps, "mailer" | "sms">, now: number): AccountOverview {
@@ -163,6 +168,7 @@ export function accountOverview(user: UserRecord, deps: Pick<SecurityDeps, "mail
     canResetByEmail: verified(user, "email") !== null,
     canResetBySms: verified(user, "phone") !== null,
     delivery: { email: deps.mailer.kind, sms: deps.sms.kind },
+    twoFactor: twoFactorStatus(user),
   };
 }
 

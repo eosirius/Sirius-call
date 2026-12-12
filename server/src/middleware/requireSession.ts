@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { findSession } from "../auth/sessions.js";
+import { findSession, touchSession } from "../auth/sessions.js";
 import { getDb } from "../storage/database.js";
 
 /** Quem está fazendo o pedido, depois de validado. Disponível em `req.auth`. */
@@ -34,6 +34,7 @@ export function requireSession(req: Request, res: Response, next: NextFunction):
     res.status(401).json({ error: "Sessão inválida ou expirada. Entre novamente." });
     return;
   }
+  touchSession(getDb(), session);
   req.auth = {
     kind: session.kind,
     subjectId: session.subjectId,

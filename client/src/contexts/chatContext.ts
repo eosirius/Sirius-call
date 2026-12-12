@@ -19,6 +19,10 @@ export interface ChatContextValue {
   /** Envia uma foto ou vídeo (com legenda opcional). */
   sendMedia: (channelId: string, file: Blob, options?: UploadOptions) => Promise<void>;
   remove: (channelId: string, messageId: number) => Promise<void>;
+  /** Edita o texto de uma mensagem sua. */
+  edit: (channelId: string, messageId: number, body: string) => Promise<void>;
+  /** Fixa (on) ou desafixa uma mensagem. */
+  pin: (channelId: string, messageId: number, on: boolean) => Promise<void>;
   /** Reage (on) ou tira a reação (off) com um emoji. Atualiza na hora e desfaz se o servidor recusar. */
   react: (channelId: string, messageId: number, emoji: string, on: boolean) => Promise<void>;
 }

@@ -1,12 +1,13 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
-import { accessFor, CHAT_LIMITS, parseId, postMedia, postMessage, postSticker, reactToMessage, readMessages, removeMessage, stickerLockedBy, type ChatError } from "../chat/chat.js";
+import { accessFor, CHAT_LIMITS, editMessage, MAX_PINS, parseId, pinMessage, postMedia, postMessage, postSticker, reactToMessage, readMessages, readPins, removeMessage, stickerLockedBy, typingTargets, type ChatError } from "../chat/chat.js";
 import { DM_REQUEST_LIMIT } from "../friends/dm.js";
 import { detectMedia, formatMb, maxBytesFor, parseDimension, type MessageAttachment } from "../chat/media.js";
 import { getMediaStore } from "../chat/mediaStore.js";
 import { env } from "../config/env.js";
 import { formatEvent, getChatHub } from "../chat/hub.js";
+import { announceNewMessage } from "../push/announce.js";
 import { notifyFriendsOfPresence } from "../friends/notify.js";
 import { getMessageStore } from "../chat/store.js";
 import { getDb } from "../storage/database.js";
@@ -32,6 +33,8 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   },
   "request-text-only": { status: 403, message: "Até a pessoa aceitar a solicitação de mensagem, só dá para mandar texto." },
   "request-declined": { status: 403, message: "Essa pessoa não aceitou a sua solicitação de mensagem." },
+  "not-editable": { status: 400, message: "Figurinhas não podem ser editadas." },
+  "pin-limit": { status: 409, message: `Este canal já tem ${MAX_PINS} mensagens fixadas. Desafixe alguma antes.` },
 };
 
 function sendError(res: Response, error: ChatError, message?: string): void {
@@ -122,7 +125,7 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
     }
 
     const { message, recipients } = result.value;
-    getChatHub().publish(recipients, "message", { message });
+    announceNewMessage(message, recipients);
     res.status(201).json({ message });
   } catch (err) {
     next(err);
@@ -152,6 +155,74 @@ function reactionHandler(on: boolean) {
 }
 chatRouter.put("/:channelId/messages/:id/reactions/:emoji", reactionHandler(true));
 chatRouter.delete("/:channelId/messages/:id/reactions/:emoji", reactionHandler(false));
+
+// PATCH /api/chat/:channelId/messages/:id  { body }  -> edita o texto (só quem escreveu)
+const editLimiter = createRateLimiter({ max: 12, windowMs: 10_000 });
+chatRouter.patch("/:channelId/messages/:id", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "not-found");
+    if (!editLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está editando rápido demais." });
+      return;
+    }
+    const result = await editMessage(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, req.body?.body);
+    if (!result.ok) return sendError(res, result.error);
+    if (result.value.changed) getChatHub().publish(result.value.recipients, "updated", { message: result.value.message });
+    res.json({ message: result.value.message });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT | DELETE /api/chat/:channelId/messages/:id/pin  -> fixa / desafixa (quem modera, ou os dois numa conversa direta)
+function pinHandler(on: boolean) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const auth = req.auth!;
+      const id = parseId(req.params.id);
+      if (id === undefined) return sendError(res, "not-found");
+      if (!editLimiter.consume(auth.subjectId)) {
+        res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+        return;
+      }
+      const result = await pinMessage(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, on);
+      if (!result.ok) return sendError(res, result.error, result.error === "forbidden" ? "Só quem modera o canal pode fixar mensagens." : undefined);
+      getChatHub().publish(result.value.recipients, "updated", { message: result.value.message });
+      res.json({ message: result.value.message });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+chatRouter.put("/:channelId/messages/:id/pin", pinHandler(true));
+chatRouter.delete("/:channelId/messages/:id/pin", pinHandler(false));
+
+// GET /api/chat/:channelId/pins  -> { messages }   (as fixadas, a mais recente primeiro)
+chatRouter.get("/:channelId/pins", async (req, res, next) => {
+  try {
+    const result = await readPins(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId);
+    if (!result.ok) return sendError(res, result.error);
+    res.json({ messages: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/chat/:channelId/typing  -> avisa os outros que você está escrevendo (nada é guardado; o app manda no máximo 1 a cada poucos segundos)
+const typingLimiter = createRateLimiter({ max: 6, windowMs: 10_000 });
+chatRouter.post("/:channelId/typing", (req, res) => {
+  const auth = req.auth!;
+  if (!typingLimiter.consume(`${auth.subjectId}:${req.params.channelId}`)) {
+    res.status(204).end(); // excesso: ignora em silêncio (é só um aviso)
+    return;
+  }
+  const target = typingTargets(getDb(), auth, req.params.channelId);
+  if (!target) return sendError(res, "not-found");
+  getChatHub().publish(target.recipients, "typing", { channelId: req.params.channelId, userId: auth.subjectId, name: target.name });
+  res.status(204).end();
+});
 
 // DELETE /api/chat/:channelId/messages/:id  -> quem escreveu ou o dono do grupo
 chatRouter.delete("/:channelId/messages/:id", async (req, res, next) => {
@@ -254,7 +325,7 @@ chatRouter.post(
       }
       key = null;
       const { message, recipients } = result.value;
-      getChatHub().publish(recipients, "message", { message });
+      announceNewMessage(message, recipients);
       res.status(201).json({ message });
     } catch (err) {
       if (key) await getMediaStore().remove(key).catch(() => undefined);

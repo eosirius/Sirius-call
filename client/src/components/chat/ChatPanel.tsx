@@ -2,13 +2,14 @@ import { useClosing } from "../../hooks/useClosing";
 import { uiMotionEnabled } from "../../lib/motion/ui";
 import SkeletonRows from "../Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useChannelChat, useChat, useChatConnection } from "../../hooks/useChat";
-import type { ChatMessage, ChatReply } from "../../lib/api";
+import { useChannelChat, useChat, useChatConnection, useTyping } from "../../hooks/useChat";
+import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
+import { sendTyping, type ChatMessage, type ChatReply } from "../../lib/api";
 import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import ConfirmButton from "../groups/ConfirmButton";
-import { CameraIcon, PaperclipIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon } from "../icons";
+import { CameraIcon, PaperclipIcon, PencilIcon, PinIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon } from "../icons";
 import Presence from "../Presence";
 import CameraCaptureDialog from "./CameraCaptureDialog";
 import { useSettings } from "../../hooks/useSettings";
@@ -16,6 +17,8 @@ import MessageSticker from "./MessageSticker";
 import EmojiStickerPicker from "./EmojiStickerPicker";
 import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
+import MentionPicker from "./MentionPicker";
+import PinnedPanel from "./PinnedPanel";
 import MessageReactions, { QUICK_REACTIONS } from "./MessageReactions";
 import ReactionPicker from "./ReactionPicker";
 import ReplyQuote, { replySummary } from "./ReplyQuote";
@@ -33,6 +36,10 @@ interface ChatPanelProps {
   prefix?: "#" | "@";
   /** Pode apagar a mensagem de `authorId` (Comandante/Oficial com nível maior; o servidor confere). Sem isto, só as próprias. */
   canModerate?: (authorId: string) => boolean;
+  /** Pode fixar e desafixar mensagens neste canal (quem modera a constelação; nas conversas diretas, amigos). O servidor confere. */
+  canPin?: boolean;
+  /** A constelação do canal: de lá vêm os nomes para o @ (nas conversas diretas não há menções). */
+  groupId?: string;
   selfId: string;
   /** Sem isto, o chat não tem botão de fechar (é o chat fixo da área principal do lobby). */
   onClose?: () => void;
@@ -69,11 +76,14 @@ function Row({
   selfId,
   canDelete,
   canReact,
+  canPin,
   highlighted,
   onDelete,
   onReply,
   onReact,
   onJump,
+  onEdit,
+  onPin,
 }: {
   message: ChatMessage;
   grouped: boolean;
@@ -81,7 +91,11 @@ function Row({
   selfId: string;
   canDelete: boolean;
   canReact: boolean;
+  canPin: boolean;
   highlighted: boolean;
+  /** Salva o texto novo; recusa (erro) se o servidor não aceitou. */
+  onEdit: (body: string) => Promise<void>;
+  onPin: (on: boolean) => void;
   onDelete: () => void;
   onReply: () => void;
   onReact: (emoji: string, on: boolean) => void;
@@ -90,6 +104,55 @@ function Row({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [more, setMore] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  // Edição no próprio lugar da mensagem: Enter salva, Esc cancela.
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const editBox = useRef<HTMLTextAreaElement>(null);
+  const canEdit = mine && !message.sticker;
+
+  useEffect(() => {
+    if (!editing) return;
+    const el = editBox.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [editing]);
+
+  function startEdit() {
+    setEditText(message.body);
+    setEditError(null);
+    setPickerOpen(false);
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    const body = editText.trim();
+    if (saving) return;
+    if (body === message.body) {
+      setEditing(false);
+      return;
+    }
+    if (!body && !message.attachment) {
+      setEditError("A mensagem não pode ficar vazia. Para tirá-la, use Apagar.");
+      return;
+    }
+    if (body.length > MAX_CHARS) {
+      setEditError(`A mensagem passa de ${MAX_CHARS} caracteres.`);
+      return;
+    }
+    setSaving(true);
+    setEditError(null);
+    try {
+      await onEdit(body);
+      setEditing(false);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Não foi possível editar.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // O seletor de reação fecha com Esc ou clicando fora.
   useEffect(() => {
@@ -117,6 +180,8 @@ function Row({
 
   const side = mine ? "items-end" : "items-start";
   const hasBubble = message.body.length > 0;
+  const pinned = !!message.pinnedAt;
+  const mentionsMe = (message.mentions ?? []).some((m) => m.id === selfId);
   const quote = message.replyTo ? <ReplyQuote reply={message.replyTo} mine={mine} onJump={onJump} /> : null;
   const bubble = mine ? "rounded-2xl rounded-tr-md bg-accent/15" : "rounded-2xl rounded-tl-md bg-surface-700";
 
@@ -144,13 +209,68 @@ function Row({
           </p>
         )}
         {quote && !hasBubble && <div className="w-full max-w-xs">{quote}</div>}
+        {pinned && (
+          <span className="mb-0.5 flex items-center gap-1 text-[10px] font-medium text-accent">
+            <PinIcon className="h-3 w-3" /> Fixada
+          </span>
+        )}
         {message.sticker && <MessageSticker id={message.sticker} />}
         {message.attachment && <MessageMedia attachment={message.attachment} />}
-        {hasBubble && (
-          <div className={`min-w-0 max-w-full px-3 py-1.5 ${bubble}`}>
-            {quote}
-            <MessageText text={message.body} />
+        {editing ? (
+          <div className="w-full min-w-[14rem] max-w-full">
+            <textarea
+              ref={editBox}
+              value={editText}
+              rows={Math.min(8, Math.max(2, editText.split("\n").length))}
+              maxLength={MAX_CHARS + 200}
+              aria-label="Editar mensagem"
+              onChange={(e) => {
+                setEditText(e.target.value);
+                if (editError) setEditError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void saveEdit();
+                } else if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setEditing(false);
+                }
+              }}
+              className="block w-full resize-none rounded-xl bg-surface-700 px-3 py-2 text-sm text-gray-100 outline-none ring-1 ring-accent/60 focus-visible:ring-2 focus-visible:ring-accent"
+            />
+            {editError && (
+              <p role="alert" className="mt-1 text-xs text-red-400">
+                {editError}
+              </p>
+            )}
+            <p className="mt-1 flex items-center gap-2 text-[11px] text-gray-400">
+              <span className="flex-1">Esc cancela · Enter salva</span>
+              <button type="button" onClick={() => setEditing(false)} className="rounded px-2 py-0.5 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void saveEdit()}
+                className="rounded bg-accent px-2 py-0.5 font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50"
+              >
+                {saving ? "Salvando..." : "Salvar"}
+              </button>
+            </p>
           </div>
+        ) : (
+          hasBubble && (
+            <div className={`min-w-0 max-w-full px-3 py-1.5 ${bubble} ${mentionsMe ? "ring-1 ring-accent/60" : ""}`}>
+              {quote}
+              <MessageText text={message.body} mentions={message.mentions} selfId={selfId} />
+              {message.editedAt && (
+                <span title={`Editada ${formatMessageTime(message.editedAt)}`} className="select-none text-[10px] text-gray-500">
+                  (editado)
+                </span>
+              )}
+            </div>
+          )
         )}
         <MessageReactions reactions={message.reactions ?? []} selfId={selfId} align={mine ? "end" : "start"} onToggle={(emoji, on) => onReact(emoji, on)} />
       </div>
@@ -172,6 +292,29 @@ function Row({
               className="rounded px-1.5 py-1 text-gray-400 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
             >
               <SmileIcon className="h-4 w-4" />
+            </button>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={startEdit}
+              aria-label="Editar mensagem"
+              title="Editar"
+              className="rounded px-1.5 py-1 text-gray-400 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <PencilIcon className="h-4 w-4" />
+            </button>
+          )}
+          {canPin && (
+            <button
+              type="button"
+              onClick={() => onPin(!pinned)}
+              aria-label={pinned ? "Desafixar mensagem" : "Fixar mensagem"}
+              aria-pressed={pinned}
+              title={pinned ? "Desafixar" : "Fixar"}
+              className={`rounded px-1.5 py-1 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent ${pinned ? "text-accent" : "text-gray-400 hover:text-ink"}`}
+            >
+              <PinIcon className="h-4 w-4" />
             </button>
           )}
           <button
@@ -223,8 +366,8 @@ function Row({
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
-export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra }: ChatPanelProps) {
-  const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react } = useChat();
+export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, canPin = false, groupId, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra }: ChatPanelProps) {
+  const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react, edit, pin } = useChat();
   const limits = useMediaLimits();
   const { devices } = useSettings();
   const chat = useChannelChat(channelId);
@@ -246,6 +389,13 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [jumpNote, setJumpNote] = useState<string | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Fixadas (painel do cabeçalho), @menções e o aviso "escrevendo...".
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const typing = useTyping(channelId);
+  const lastTypingPing = useRef(0);
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
   const textOnly = restriction === "text-only";
   const blocked = restriction === "blocked";
   const fileInput = useRef<HTMLInputElement>(null);
@@ -264,6 +414,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setReplyTo(null);
     setHighlightId(null);
     setJumpNote(null);
+    setPinsOpen(false);
+    lastTypingPing.current = 0;
   }, [channelId]);
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
 
@@ -300,6 +452,56 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setReplyTo(replyOfMessage(message));
     input.current?.focus();
   }
+  // O painel de fixadas pede a lista de novo quando uma das mensagens carregadas muda de fixação.
+  const pinRev = messages.filter((m) => m.pinnedAt).map((m) => m.id).join(",");
+
+  // @menção: "@" (começo do texto ou depois de espaço) com o início de um nome logo antes do cursor.
+  const mentionMatch = groupId && !textOnly ? /(^|\s)@([^\s@]{0,30})$/u.exec(draft.slice(0, caret)) : null;
+  const mentionQuery = mentionMatch ? mentionMatch[2] : null;
+  const people = useMentionCandidates(groupId, selfId, mentionQuery !== null);
+  const mentionList: MentionCandidate[] =
+    mentionQuery === null || mentionDismissed === `${caret}:${draft}`
+      ? []
+      : people
+          .filter((c) => c.name.toLowerCase().includes(mentionQuery.toLowerCase()))
+          .sort((a, b) => Number(b.name.toLowerCase().startsWith(mentionQuery.toLowerCase())) - Number(a.name.toLowerCase().startsWith(mentionQuery.toLowerCase())))
+          .slice(0, 6);
+  const mentionActive = Math.min(mentionIndex, Math.max(0, mentionList.length - 1));
+
+  function pickMention(candidate: MentionCandidate) {
+    if (!mentionMatch) return;
+    const start = caret - mentionMatch[2].length - 1; // posição do "@"
+    const before = draft.slice(0, start);
+    const after = draft.slice(caret);
+    const inserted = `@${candidate.name} `;
+    setDraft(`${before}${inserted}${after}`);
+    setMentionIndex(0);
+    const next = before.length + inserted.length;
+    setCaret(next);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(next, next);
+    });
+  }
+
+  /** Avisa os outros que estou escrevendo, no máximo uma vez a cada 3,5 s. */
+  function pingTyping() {
+    const now = Date.now();
+    if (now - lastTypingPing.current < 3500 || connection !== "online") return;
+    lastTypingPing.current = now;
+    void sendTyping(channelId).catch(() => {
+      // Aviso de cortesia: se falhar, ninguém precisa saber.
+    });
+  }
+
+  const typingText =
+    typing.length === 0
+      ? null
+      : typing.length === 1
+        ? `${typing[0].name} está escrevendo...`
+        : typing.length === 2
+          ? `${typing[0].name} e ${typing[1].name} estão escrevendo...`
+          : "Várias pessoas estão escrevendo...";
   const lastId = messages.length > 0 ? messages[messages.length - 1].id : null;
   const firstMessageId = messages.length > 0 ? messages[0].id : null;
 
@@ -422,6 +624,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       }
       setReplyTo(null);
       setDraft("");
+      setCaret(0);
+      lastTypingPing.current = 0;
       stickToBottom.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível enviar a mensagem.");
@@ -519,12 +723,35 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           Solte a foto ou o vídeo aqui
         </div>
       )}
-      <header className="flex items-center gap-2 border-b border-surface-600/60 bg-surface-700 px-3 py-2">
+      <header className="relative flex items-center gap-2 border-b border-surface-600/60 bg-surface-700 px-3 py-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
           <p className="truncate text-xs text-gray-400">{groupName}</p>
         </div>
         {headerExtra}
+        <button
+          type="button"
+          onClick={() => setPinsOpen((open) => !open)}
+          aria-label="Mensagens fixadas"
+          aria-expanded={pinsOpen}
+          title="Mensagens fixadas"
+          className={`relative shrink-0 rounded-lg px-2 py-1.5 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${pinsOpen || pinRev ? "text-accent" : "text-gray-300"}`}
+        >
+          <PinIcon className="h-4 w-4" />
+        </button>
+        <Presence show={pinsOpen}>
+          <PinnedPanel
+            channelId={channelId}
+            rev={pinRev}
+            canPin={canPin}
+            onJump={(id) => {
+              setPinsOpen(false);
+              jumpTo(id);
+            }}
+            onUnpin={(id) => void pin(channelId, id, false).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível desafixar."))}
+            onClose={() => setPinsOpen(false)}
+          />
+        </Presence>
         {connection !== "online" && (
           <span role="status" className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
             {connection === "connecting" ? "Conectando..." : "Reconectando..."}
@@ -579,6 +806,9 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   mine={message.authorId === selfId}
                   selfId={selfId}
                   canReact={restriction !== "blocked"}
+                  canPin={canPin && restriction !== "blocked"}
+                  onEdit={(body) => edit(channelId, message.id, body)}
+                  onPin={(on) => void pin(channelId, message.id, on).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível fixar."))}
                   highlighted={highlightId === message.id}
                   onReply={() => startReply(message)}
                   onJump={jumpTo}
@@ -620,6 +850,16 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           void submit();
         }}
       >
+        {typingText && (
+          <p role="status" className="pointer-events-none absolute -top-5 left-3 z-10 rounded-full bg-surface-800 px-2 text-xs text-gray-300">
+            {typingText}
+          </p>
+        )}
+        {mentionList.length > 0 && (
+          <div className="absolute bottom-full left-2 z-20 mb-1">
+            <MentionPicker candidates={mentionList} active={mentionActive} onPick={pickMention} onHover={setMentionIndex} />
+          </div>
+        )}
         {notice && <div className="mb-2">{notice}</div>}
         {error && (
           <p role="alert" className="mb-1.5 rounded bg-red-500/10 px-2 py-1 text-xs text-red-400">
@@ -737,11 +977,36 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                 void stageFile(file);
               }
             }}
+            role={groupId ? "combobox" : undefined}
+            aria-expanded={groupId ? mentionList.length > 0 : undefined}
+            aria-controls={mentionList.length > 0 ? "mention-list" : undefined}
+            aria-autocomplete={groupId ? "list" : undefined}
             onChange={(e) => {
               setDraft(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+              setMentionIndex(0);
               if (error) setError(null);
+              if (e.target.value.trim().length > 0) pingTyping();
             }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={(e) => {
+              if (mentionList.length > 0 && !e.nativeEvent.isComposing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex((mentionActive + (e.key === "ArrowDown" ? 1 : mentionList.length - 1)) % mentionList.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pickMention(mentionList[mentionActive]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setMentionDismissed(`${caret}:${draft}`);
+                  return;
+                }
+              }
               // Enter envia; Shift+Enter quebra a linha. Durante a composição (acentos, japonês...) Enter só confirma o texto.
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();

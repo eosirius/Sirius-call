@@ -22,7 +22,8 @@
     "desktop:pack": "npm run pack --prefix desktop",
     "desktop:dist": "npm run dist --prefix desktop",
     "desktop:typecheck": "npm run typecheck --prefix desktop",
-    "check:secrets": "node scripts/check-secrets.mjs"
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "vapid:generate": "node scripts/generate-vapid.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

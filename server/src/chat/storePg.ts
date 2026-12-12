@@ -1,7 +1,7 @@
 import type { SqlPool } from "../storage/sql.js";
 import { isAttachment } from "./media.js";
 import { applyReaction, isReactionList, isReply } from "./social.js";
-import type { ListOptions, ListResult, MessageStore, NewMessage, StoredMessage } from "./store.js";
+import type { ListOptions, ListResult, MessagePatch, MessageStore, NewMessage, StoredMessage } from "./store.js";
 
 function toStored(row: Record<string, unknown>): StoredMessage {
   return {
@@ -14,11 +14,14 @@ function toStored(row: Record<string, unknown>): StoredMessage {
     sticker: typeof row.sticker === "string" ? row.sticker : null,
     reactions: isReactionList(row.reactions) ? row.reactions : [],
     replyTo: isReply(row.reply_to) ? row.reply_to : null,
+    editedAt: row.edited_at === null || row.edited_at === undefined ? null : Number(row.edited_at),
+    pinnedAt: row.pinned_at === null || row.pinned_at === undefined ? null : Number(row.pinned_at),
+    pinnedBy: typeof row.pinned_by === "string" ? row.pinned_by : null,
     createdAt: Number(row.created_at),
   };
 }
 
-const COLUMNS = "id, channel_id, author_id, author_name, body, attachment, sticker, reactions, reply_to, created_at";
+const COLUMNS = "id, channel_id, author_id, author_name, body, attachment, sticker, reactions, reply_to, edited_at, pinned_at, pinned_by, created_at";
 
 /** Mensagens na tabela `messages` do Postgres (criada em `ensureSchema`). */
 export function openPgMessageStore(pool: SqlPool): MessageStore {
@@ -64,6 +67,27 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
     async get(channelId, id) {
       const result = await pool.query(`SELECT ${COLUMNS} FROM messages WHERE channel_id = $1 AND id = $2`, [channelId, id]);
       return result.rows[0] ? toStored(result.rows[0]) : null;
+    },
+
+    async patch(channelId, id, changes: MessagePatch) {
+      // Só colunas conhecidas entram na consulta (nunca texto vindo de fora no nome da coluna).
+      const columns: [string, unknown][] = [];
+      if (changes.body !== undefined) columns.push(["body", changes.body]);
+      if (changes.editedAt !== undefined) columns.push(["edited_at", changes.editedAt]);
+      if (changes.pinnedAt !== undefined) columns.push(["pinned_at", changes.pinnedAt]);
+      if (changes.pinnedBy !== undefined) columns.push(["pinned_by", changes.pinnedBy]);
+      if (columns.length === 0) return this.get(channelId, id);
+      const sets = columns.map(([name], i) => `${name} = $${i + 3}`).join(", ");
+      const result = await pool.query(
+        `UPDATE messages SET ${sets} WHERE channel_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
+        [channelId, id, ...columns.map(([, value]) => value)]
+      );
+      return result.rows[0] ? toStored(result.rows[0]) : null;
+    },
+
+    async pinned(channelId) {
+      const result = await pool.query(`SELECT ${COLUMNS} FROM messages WHERE channel_id = $1 AND pinned_at IS NOT NULL ORDER BY pinned_at DESC`, [channelId]);
+      return result.rows.map(toStored);
     },
 
     async remove(channelId, id) {

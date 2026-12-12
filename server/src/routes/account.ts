@@ -16,6 +16,8 @@ import {
   type SecurityDeps,
 } from "../auth/accountSecurity.js";
 import { createRateLimiter } from "../auth/rateLimit.js";
+import { hashToken, listSessions, revokeOtherSessions, revokeSession } from "../auth/sessions.js";
+import { confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startTwoFactor, type TwoFactorDeps } from "../auth/twoFactor.js";
 import { updateLiveNames } from "../services/liveNames.js";
 
 const MINUTE = 60 * 1000;
@@ -113,6 +115,87 @@ export function createAccountRouter(deps: SecurityDeps) {
         void updateLiveNames(deps.db, me(req), outcome.username);
       }
       reply(res, outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Verificação em duas etapas (app autenticador) ----
+  const twoFactor = (): TwoFactorDeps => ({ db: deps.db, key: deps.twoFactorKey, now: deps.now });
+
+  // POST /api/account/2fa/setup  { password } -> { secret, secretGrouped, otpauth }  (ainda não vale até confirmar)
+  router.post("/2fa/setup", async (req, res, next) => {
+    try {
+      if (!guess.consume(me(req))) return limited(res);
+      const outcome = await startTwoFactor(twoFactor(), me(req), req.body?.password);
+      if (outcome.ok) guess.reset(me(req));
+      reply(res, outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/account/2fa/enable  { code } -> { backupCodes }  (os códigos de backup só aparecem esta vez)
+  router.post("/2fa/enable", async (req, res, next) => {
+    try {
+      if (!codes.consume(me(req))) return limited(res);
+      reply(res, await confirmTwoFactor(twoFactor(), me(req), req.body?.code));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/account/2fa/disable  { password, code }
+  router.post("/2fa/disable", async (req, res, next) => {
+    try {
+      if (!guess.consume(me(req)) || !codes.consume(me(req))) return limited(res);
+      const outcome = await disableTwoFactor(twoFactor(), me(req), req.body?.password, req.body?.code);
+      if (outcome.ok) guess.reset(me(req));
+      reply(res, outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/account/2fa/backup-codes  { password, code } -> { backupCodes }  (gera dez novos; os antigos deixam de valer)
+  router.post("/2fa/backup-codes", async (req, res, next) => {
+    try {
+      if (!guess.consume(me(req)) || !codes.consume(me(req))) return limited(res);
+      const outcome = await regenerateBackupCodes(twoFactor(), me(req), req.body?.password, req.body?.code);
+      if (outcome.ok) guess.reset(me(req));
+      reply(res, outcome);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Sessões ativas ----
+
+  // GET /api/account/sessions -> { sessions: [{ id, current, createdAt, lastSeenAt, expiresAt, userAgent, ipHint }] }
+  router.get("/sessions", (req, res) => {
+    res.json({ sessions: listSessions(deps.db, me(req), hashToken(req.auth!.token), (deps.now ?? Date.now)()) });
+  });
+
+  // POST /api/account/sessions/revoke-others -> encerra todas, menos esta
+  router.post("/sessions/revoke-others", async (req, res, next) => {
+    try {
+      res.json({ ok: true, revoked: await revokeOtherSessions(deps.db, me(req), hashToken(req.auth!.token)) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // DELETE /api/account/sessions/:id -> encerra uma sessão (esta não: para sair daqui, use "Sair")
+  router.delete("/sessions/:id", async (req, res, next) => {
+    try {
+      const result = await revokeSession(deps.db, me(req), req.params.id, hashToken(req.auth!.token));
+      if (result === "missing") {
+        res.status(404).json({ error: "Essa sessão não existe mais." });
+      } else if (result === "current") {
+        res.status(400).json({ error: "Esta é a sessão em que você está. Para sair daqui, use o botão Sair." });
+      } else {
+        res.json({ ok: true });
+      }
     } catch (err) {
       next(err);
     }

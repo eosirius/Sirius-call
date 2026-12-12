@@ -1,6 +1,6 @@
 import { useContext, useSyncExternalStore } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import type { ChannelChat, Connection } from "../lib/chat/store";
+import type { ChannelChat, Connection, TypingUser } from "../lib/chat/store";
 
 export function useChat(): ChatContextValue {
   const value = useContext(ChatContext);
@@ -28,4 +28,10 @@ export function useTotalUnread(): number {
 export function useChatConnection(): Connection {
   const { store } = useChat();
   return useSyncExternalStore(store.subscribe, store.getConnection);
+}
+
+/** Quem está escrevendo neste canal agora (sem mim). */
+export function useTyping(channelId: string): readonly TypingUser[] {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, () => store.getTyping(channelId));
 }

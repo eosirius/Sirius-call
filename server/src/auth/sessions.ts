@@ -19,6 +19,9 @@ export interface NewSession {
   displayName: string;
   /** Avatar de convidado (um boneco de Órion escolhido na entrada). */
   avatar?: string | null;
+  /** De onde a pessoa entrou (só para ela reconhecer a sessão na lista). */
+  userAgent?: string;
+  ipHint?: string;
 }
 
 /** Prefixo do id de quem entrou como convidado (ex.: "gst_3fa9..."). */
@@ -52,7 +55,10 @@ export async function createSession(
     displayName: input.displayName,
     createdAt: now,
     expiresAt: now + ttlMs,
+    lastSeenAt: now,
     ...(input.avatar ? { avatar: input.avatar } : {}),
+    ...(input.userAgent ? { userAgent: input.userAgent.slice(0, 300) } : {}),
+    ...(input.ipHint ? { ipHint: input.ipHint.slice(0, 45) } : {}),
   };
 
   await db.update((data) => {
@@ -90,4 +96,73 @@ export async function deleteSession(db: DbStore, token: string): Promise<void> {
   await db.update((data) => {
     data.sessions = data.sessions.filter((s) => s.tokenHash !== tokenHash);
   });
+}
+
+/** Só atualiza "visto por último" se passou este tempo: evita gravar no banco a cada pedido. */
+const TOUCH_EVERY_MS = 10 * 60 * 1000;
+
+/** Marca que a sessão foi usada agora (no máximo a cada 10 minutos). Não espera a gravação nem falha o pedido. */
+export function touchSession(db: DbStore, session: SessionRecord, now: number = Date.now()): void {
+  if (now - (session.lastSeenAt ?? session.createdAt) < TOUCH_EVERY_MS) return;
+  const hash = session.tokenHash;
+  void db
+    .update((data) => {
+      const own = data.sessions.find((s) => s.tokenHash === hash);
+      if (own) own.lastSeenAt = now;
+    })
+    .catch(() => undefined);
+}
+
+/** O id público de uma sessão (aparece na lista de sessões e serve para encerrá-la). Não dá para tirar o token dele. */
+export function sessionPublicId(tokenHash: string): string {
+  return tokenHash.slice(0, 16);
+}
+
+export interface SessionView {
+  id: string;
+  current: boolean;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
+  userAgent: string | null;
+  ipHint: string | null;
+}
+
+/** As sessões abertas de uma conta, a atual primeiro e depois as mais recentes. */
+export function listSessions(db: DbStore, subjectId: string, currentTokenHash: string, now: number = Date.now()): SessionView[] {
+  return db
+    .get()
+    .sessions.filter((s) => s.subjectId === subjectId && s.kind === "user" && s.expiresAt > now)
+    .map((s) => ({
+      id: sessionPublicId(s.tokenHash),
+      current: s.tokenHash === currentTokenHash,
+      createdAt: s.createdAt,
+      lastSeenAt: s.lastSeenAt ?? s.createdAt,
+      expiresAt: s.expiresAt,
+      userAgent: s.userAgent ?? null,
+      ipHint: s.ipHint ?? null,
+    }))
+    .sort((a, b) => Number(b.current) - Number(a.current) || b.lastSeenAt - a.lastSeenAt);
+}
+
+/** Encerra uma sessão da conta pelo id público. Devolve false se não existe (ou é de outra pessoa). A sessão atual não se encerra por aqui. */
+export async function revokeSession(db: DbStore, subjectId: string, id: string, currentTokenHash: string): Promise<"ok" | "missing" | "current"> {
+  const target = db.get().sessions.find((s) => s.subjectId === subjectId && sessionPublicId(s.tokenHash) === id);
+  if (!target) return "missing";
+  if (target.tokenHash === currentTokenHash) return "current";
+  await db.update((data) => {
+    data.sessions = data.sessions.filter((s) => s.tokenHash !== target.tokenHash);
+  });
+  return "ok";
+}
+
+/** Encerra todas as sessões da conta, menos a atual. Devolve quantas foram encerradas. */
+export async function revokeOtherSessions(db: DbStore, subjectId: string, currentTokenHash: string): Promise<number> {
+  let removed = 0;
+  await db.update((data) => {
+    const before = data.sessions.length;
+    data.sessions = data.sessions.filter((s) => s.subjectId !== subjectId || s.tokenHash === currentTokenHash);
+    removed = before - data.sessions.length;
+  });
+  return removed;
 }

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { openJsonStore } from "../storage/jsonStore.js";
 import { applyReaction } from "./social.js";
-import type { ListOptions, ListResult, MessageStore, NewMessage, StoredMessage } from "./store.js";
+import type { ListOptions, ListResult, MessagePatch, MessageStore, NewMessage, StoredMessage } from "./store.js";
 
 interface FileData {
   nextId: number;
@@ -39,6 +39,25 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
 
     async get(channelId, id) {
       return listOf(channelId).find((m) => m.id === id) ?? null;
+    },
+
+    async patch(channelId, id, changes: MessagePatch) {
+      if (!listOf(channelId).some((m) => m.id === id)) return null;
+      return store.update((data) => {
+        const message = (data.channels[channelId] ?? []).find((m) => m.id === id);
+        if (!message) return null;
+        if (changes.body !== undefined) message.body = changes.body;
+        if (changes.editedAt !== undefined) message.editedAt = changes.editedAt;
+        if (changes.pinnedAt !== undefined) message.pinnedAt = changes.pinnedAt;
+        if (changes.pinnedBy !== undefined) message.pinnedBy = changes.pinnedBy;
+        return message;
+      });
+    },
+
+    async pinned(channelId) {
+      return listOf(channelId)
+        .filter((m) => m.pinnedAt)
+        .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
     },
 
     async remove(channelId, id) {

@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useLocalParticipant } from "@livekit/components-react";
+import { useCallSignals } from "../hooks/useCallSignals";
 import { useChat, useTotalUnread } from "../hooks/useChat";
 import { useToast } from "../hooks/useToast";
 import { useFriends } from "../hooks/useFriends";
@@ -13,6 +14,7 @@ import {
   ChatIcon,
   GearIcon,
   HeadphonesIcon,
+  HandIcon,
   HeadphonesOffIcon,
   LeaveIcon,
   MicIcon,
@@ -20,12 +22,14 @@ import {
   ScreenShareIcon,
   ScreenShareOffIcon,
   SearchIcon,
+  SmileIcon,
   UserIcon,
   UserPlusIcon,
   VideoIcon,
   VideoOffIcon,
 } from "./icons";
 import ParticipantElapsed from "./ParticipantElapsed";
+import ReactionTray from "./call/ReactionTray";
 import Toast from "./Toast";
 import ScreenShareStatsMenu from "./ScreenShareStatsMenu";
 import ScreenSourcePicker from "./ScreenSourcePicker";
@@ -63,6 +67,9 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   const micOptions = toAudioProcessing(devices);
   // Lembra se o microfone estava aberto antes de ensurdecer, para restaurar depois
   const micBeforeDeafen = useRef(false);
+  // A bandeja de reações e mão levantada.
+  const [trayOpen, setTrayOpen] = useState(false);
+  const { myHand } = useCallSignals();
 
   async function toggleMic() {
     try {
@@ -170,6 +177,17 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
         </span>
       )}
 
+      {/* Reações e mão levantada (no celular, o mesmo botão mora no menu "Mais"). */}
+      <DockButton
+        label={myHand ? "Reações (sua mão está levantada)" : "Reações e mão levantada"}
+        tone={trayOpen || myHand ? "active" : "normal"}
+        hideOnPhone
+        onClick={() => setTrayOpen((open) => !open)}
+      >
+        {myHand ? <HandIcon /> : <SmileIcon />}
+      </DockButton>
+      {trayOpen && <ReactionTray onClose={() => setTrayOpen(false)} />}
+
       {chatChannelId && (
         <DockButton
           label={openChannelId === chatChannelId ? "Fechar o chat" : "Abrir o chat"}
@@ -201,6 +219,7 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
       {/* No celular, o que não cabe na linha do dock mora aqui. */}
       <DockMore
         items={[
+          { label: myHand ? "Reações (mão levantada)" : "Reações e mão levantada", icon: myHand ? <HandIcon /> : <SmileIcon />, onClick: () => setTrayOpen(true) },
           ...(friends.enabled
             ? [{ label: "Amigos", icon: <UserPlusIcon />, badge: friends.overview?.attention ?? 0, onClick: onToggleFriends }]
             : []),

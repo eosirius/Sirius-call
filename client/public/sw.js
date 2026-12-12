@@ -24,3 +24,48 @@ self.addEventListener("fetch", (event) => {
     )
   );
 });
+
+/*
+ * Aviso com o app fechado (Web Push). O servidor manda um JSON cifrado { title, body, tag, channelId }; o navegador
+ * decifra e chama "push". Se a pessoa já está olhando o Sirius-call (aba em foco), não mostramos nada: ela já vê a mensagem.
+ */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const title = typeof data.title === "string" && data.title ? data.title : "Sirius-call";
+  const body = typeof data.body === "string" ? data.body : "";
+  const channelId = typeof data.channelId === "string" ? data.channelId : "";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      if (windows.some((w) => w.visibilityState === "visible" && w.focused)) return undefined;
+      return self.registration.showNotification(title, {
+        body,
+        tag: typeof data.tag === "string" ? data.tag : channelId || "sirius-call",
+        renotify: true,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { channelId },
+      });
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const channelId = event.notification.data && event.notification.data.channelId;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows[0];
+      if (open) {
+        if (channelId) open.postMessage({ type: "open-channel", channelId });
+        return open.focus();
+      }
+      // App fechado: abre e deixa o canal na URL; o app o lê ao iniciar (?canal=).
+      return self.clients.openWindow(channelId ? "/?canal=" + encodeURIComponent(channelId) : "/");
+    })
+  );
+});

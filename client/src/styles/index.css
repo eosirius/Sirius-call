@@ -246,6 +246,9 @@ body::after {
 .ui-page {
   animation: ui-fade-in 320ms ease-out backwards;
 }
+.ui-float {
+  animation: ui-float-up 2600ms ease-out forwards;
+}
 .ui-tile {
   animation: ui-tile-in 260ms var(--ui-ease) backwards;
 }
@@ -361,6 +364,25 @@ html.ui-leaving #root {
     transform: translateY(-10px);
   }
 }
+/* Reação subindo na tile de quem mandou: só transform e opacity. Sem animação (modo desempenho, menos movimento) o emoji
+   fica parado e a tela o tira sozinha quando o tempo acaba (CallSignals.REACTION_MS). */
+@keyframes ui-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-120px) scale(1);
+  }
+}
 @keyframes ui-tile-in {
   from {
     opacity: 0;
@@ -379,12 +401,12 @@ html.ui-leaving #root {
 
 /* As mesmas regras de movimento do resto do app: paradas no modo desempenho e quando o sistema pede menos movimento (a
    menos que a pessoa tenha ligado "Animar mesmo com..."). Sem animação, nada fica invisível: o estado final é o normal. */
-html[data-perf="sharing"] :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *),
+html[data-perf="sharing"] :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *, .ui-float),
 html[data-perf="sharing"].ui-leaving #root {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-motion-force="on"]) :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *),
+  html:not([data-motion-force="on"]) :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *, .ui-float),
   html:not([data-motion-force="on"]).ui-leaving #root {
     animation: none !important;
   }
@@ -817,6 +839,7 @@ html[data-perf="sharing"] .animate-star-pulse {
 .bn-paused .bn-anim {
   animation-play-state: paused;
 }
+html[data-banner-motion="off"] .ui-float,
 html[data-banner-motion="off"] .bn-anim,
 html[data-banner-motion="off"] .fx-anim,
 html[data-banner-motion="off"] .sky-anim:not(.sky-preview) {

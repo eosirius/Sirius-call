@@ -1,3 +1,5 @@
+import type { NotifyLevel, NotifyPrefs } from "./notify/levels";
+
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
 /** Erro de uma chamada ao servidor. `status` é o código HTTP (0 quando o servidor nem respondeu). */
@@ -252,8 +254,18 @@ export function registerAccount(username: string, password: string, avatar?: str
   return postJson<AuthSession>("/api/auth/register", { username, password, avatar });
 }
 
-export function loginAccount(username: string, password: string): Promise<AuthSession> {
-  return postJson<AuthSession>("/api/auth/login", { username, password });
+/** A senha estava certa, mas a conta tem verificação em duas etapas: falta o código do app autenticador. */
+export interface TwoFactorChallenge {
+  twoFactorRequired: true;
+}
+
+export function isTwoFactorChallenge(result: AuthSession | TwoFactorChallenge): result is TwoFactorChallenge {
+  return "twoFactorRequired" in result;
+}
+
+/** Entra. Com 2FA ligado, a primeira chamada (sem `code`) devolve o desafio; a segunda leva o código (ou um código de backup). */
+export function loginAccount(username: string, password: string, code?: string): Promise<AuthSession | TwoFactorChallenge> {
+  return postJson<AuthSession | TwoFactorChallenge>("/api/auth/login", { username, password, ...(code ? { code } : {}) });
 }
 
 export function loginGuest(displayName: string, avatar?: string): Promise<AuthSession> {
@@ -290,6 +302,8 @@ export interface AccountOverview {
   canResetBySms: boolean;
   /** "log" = o servidor ainda não tem provedor: o código aparece só no log dele (modo de teste). */
   delivery: { email: "resend" | "smtp" | "log"; sms: "twilio" | "log" };
+  /** Verificação em duas etapas (app autenticador). */
+  twoFactor: { enabled: boolean; enabledAt: number | null; backupLeft: number };
 }
 
 export function fetchAccount(): Promise<AccountOverview> {
@@ -319,6 +333,60 @@ export function changeUsername(username: string, password: string): Promise<{ us
 }
 
 /** Troca a senha sabendo a atual. As outras sessões (outros aparelhos) são encerradas. */
+// ---- Verificação em duas etapas e sessões ativas ----
+
+export interface TwoFactorSetup {
+  /** O segredo em base32, para digitar no app autenticador. */
+  secret: string;
+  secretGrouped: string;
+  /** O endereço otpauth:// (alguns apps abrem ao tocar). */
+  otpauth: string;
+}
+
+export function setupTwoFactor(password: string): Promise<TwoFactorSetup> {
+  return postJson<TwoFactorSetup>("/api/account/2fa/setup", { password });
+}
+
+/** Termina de ligar com o código que o app mostra. Devolve os códigos de backup (só aparecem esta vez). */
+export async function enableTwoFactor(code: string): Promise<string[]> {
+  const data = await postJson<{ backupCodes: string[] }>("/api/account/2fa/enable", { code });
+  return data.backupCodes;
+}
+
+export function disableTwoFactor(password: string, code: string): Promise<void> {
+  return postJson<void>("/api/account/2fa/disable", { password, code });
+}
+
+export async function regenerateBackupCodes(password: string, code: string): Promise<string[]> {
+  const data = await postJson<{ backupCodes: string[] }>("/api/account/2fa/backup-codes", { password, code });
+  return data.backupCodes;
+}
+
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
+  userAgent: string | null;
+  ipHint: string | null;
+}
+
+export async function fetchSessions(): Promise<SessionInfo[]> {
+  const data = await request<{ sessions: SessionInfo[] }>("/api/account/sessions");
+  return data.sessions;
+}
+
+export function revokeSessionById(id: string): Promise<void> {
+  return request<void>(`/api/account/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Encerra todas as sessões, menos a atual. Devolve quantas foram encerradas. */
+export async function revokeOtherSessions(): Promise<number> {
+  const data = await postJson<{ revoked: number }>("/api/account/sessions/revoke-others", {});
+  return data.revoked;
+}
+
 export function changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<void> {
   return postJson<void>("/api/account/password", { currentPassword, newPassword, confirmPassword });
 }
@@ -915,6 +983,15 @@ export interface ChatMessage {
   reactions: ChatReaction[];
   /** A mensagem que esta responde (null = não é uma resposta). */
   replyTo: ChatReply | null;
+  /** Quando foi editada (null/ausente = nunca). */
+  editedAt?: number | null;
+  /** Fixada: quando e por quem. */
+  pinnedAt?: number | null;
+  pinnedBy?: string | null;
+  /** Pessoas mencionadas com @nome (só em canais de constelação). */
+  mentions?: { id: string; name: string }[];
+  /** A constelação do canal (null/ausente nas conversas diretas): serve para aplicar o nível de aviso da constelação. */
+  groupId?: string | null;
   createdAt: number;
 }
 
@@ -1053,6 +1130,33 @@ export async function fetchRareStickers(): Promise<RareStickerState[]> {
   return data.rare;
 }
 
+/** Edita o texto de uma mensagem sua. */
+export async function editChatMessage(channelId: string, id: number, body: string): Promise<ChatMessage> {
+  const data = await request<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ body }),
+  });
+  return data.message;
+}
+
+/** Fixa (on) ou desafixa uma mensagem. */
+export async function pinChatMessage(channelId: string, id: number, on: boolean): Promise<ChatMessage> {
+  const data = await request<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}/pin`, { method: on ? "PUT" : "DELETE" });
+  return data.message;
+}
+
+/** As mensagens fixadas do canal. */
+export async function fetchPins(channelId: string): Promise<ChatMessage[]> {
+  const data = await request<{ messages: ChatMessage[] }>(`/api/chat/${encodeURIComponent(channelId)}/pins`);
+  return data.messages;
+}
+
+/** Avisa que você está escrevendo (o servidor repassa aos outros; erros não importam). */
+export function sendTyping(channelId: string): Promise<void> {
+  return request<void>(`/api/chat/${encodeURIComponent(channelId)}/typing`, { method: "POST" });
+}
+
 export function deleteChatMessage(channelId: string, id: number): Promise<void> {
   return request<void>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}`, { method: "DELETE" });
 }
@@ -1076,4 +1180,48 @@ export async function openChatStream(signal: AbortSignal): Promise<Response> {
   if (res.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
   if (!res.ok || !res.body) throw new ApiError(`Erro ${res.status} ao abrir o chat.`, res.status);
   return res;
+}
+
+// ---- Notificações (níveis por constelação/canal e aviso com o app fechado) ------------------------
+
+export interface NotificationsInfo {
+  prefs: NotifyPrefs;
+  push: {
+    /** O servidor tem as chaves VAPID (sem elas não há aviso com o app fechado). */
+    available: boolean;
+    /** Chave pública para o navegador criar a inscrição. */
+    publicKey: string | null;
+    /** Quantos aparelhos já estão inscritos nesta conta. */
+    devices: number;
+  };
+}
+
+export function fetchNotifications(): Promise<NotificationsInfo> {
+  return request<NotificationsInfo>("/api/notifications");
+}
+
+/** Muda só o que veio: `null` num canal ou constelação volta ao padrão. Devolve as preferências completas. */
+export async function saveNotifyPrefs(patch: {
+  dm?: NotifyLevel;
+  groups?: Record<string, NotifyLevel | null>;
+  channels?: Record<string, NotifyLevel | null>;
+}): Promise<NotifyPrefs> {
+  const data = await request<{ prefs: NotifyPrefs }>("/api/notifications", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return data.prefs;
+}
+
+export function registerPushSubscription(subscription: PushSubscriptionJSON): Promise<{ ok: true }> {
+  return postJson("/api/notifications/push", subscription);
+}
+
+export function removePushSubscription(endpoint: string): Promise<{ ok: true }> {
+  return request("/api/notifications/push", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint }),
+  });
 }

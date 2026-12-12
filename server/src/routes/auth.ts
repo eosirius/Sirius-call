@@ -3,6 +3,7 @@ import { Router } from "express";
 import { registerUser, verifyLogin } from "../auth/accounts.js";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { createSession, deleteSession, GUEST_ID_PREFIX, newId, SESSION_TTL_MS } from "../auth/sessions.js";
+import { isTwoFactorOn, useSecondFactor } from "../auth/twoFactor.js";
 import { passwordFormatProblem } from "../auth/passwordRules.js";
 import { NEW_USERNAME_RULE, parseAccountUsername, parseNewAccountUsername, sanitizeUsername } from "../lib/validate.js";
 import { isOrionId, presetAvatar } from "../profile/avatars.js";
@@ -20,6 +21,21 @@ const loginIpLimiter = createRateLimiter({ max: 60, windowMs: 15 * 60 * 1000 });
 /** Libera o limite de tentativas de login de uma conta (usado depois de redefinir a senha por código). */
 export function clearLoginLimit(usernameKey: string): void {
   loginLimiter.reset(usernameKey);
+}
+
+/** O endereço de rede com o final apagado (ex.: "187.12.34.x"): serve para a pessoa reconhecer uma sessão, sem guardar o IP inteiro. */
+export function maskIp(ip: string | undefined): string | undefined {
+  if (!ip) return undefined;
+  const v4 = /(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/.exec(ip);
+  if (v4) return `${v4[1]}.x`;
+  if (ip.includes(":")) return `${ip.split(":").slice(0, 4).join(":")}:…`;
+  return undefined;
+}
+
+/** De onde veio o pedido (navegador e rede), para a lista de sessões ativas. */
+function originOf(req: Request): { userAgent?: string; ipHint?: string } {
+  const userAgent = req.header?.("user-agent");
+  return { ...(userAgent ? { userAgent } : {}), ...(maskIp(req.ip) ? { ipHint: maskIp(req.ip) } : {}) };
 }
 
 interface PublicSession {
@@ -45,7 +61,7 @@ function parseSignupAvatar(input: unknown): string | null | false {
  * Cadastro, convidado, login, sessão atual e logout. Não há mais código de acesso: criar conta e entrar como
  * convidado são abertos a qualquer pessoa, limitados por IP (`signupLimiter`).
  */
-export function createAuthRouter() {
+export function createAuthRouter(options: { twoFactorKey?: string } = {}) {
   const router = Router();
 
   function limitedByIp(req: Request, res: Response): boolean {
@@ -85,7 +101,7 @@ export function createAuthRouter() {
 
       const { token, session } = await createSession(
         getDb(),
-        { kind: "user", subjectId: user.id, displayName: user.username },
+        { kind: "user", subjectId: user.id, displayName: user.username, ...originOf(req) },
         SESSION_TTL_MS.user
       );
       res.status(201).json(toPublic(token, session, avatar));
@@ -120,11 +136,25 @@ export function createAuthRouter() {
         invalid();
         return;
       }
+
+      // Verificação em duas etapas: com a senha certa, o app pede o código (nada de sessão ainda, e o limite de tentativas
+      // continua contando: só zera quando a entrada termina de verdade).
+      if (isTwoFactorOn(user)) {
+        const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+        if (!code) {
+          res.json({ twoFactorRequired: true });
+          return;
+        }
+        if ((await useSecondFactor({ db: getDb(), key: options.twoFactorKey }, user, code)) !== "ok") {
+          res.status(401).json({ error: "Código incorreto. Use o código do app autenticador ou um código de backup." });
+          return;
+        }
+      }
       loginLimiter.reset(key);
 
       const { token, session } = await createSession(
         getDb(),
-        { kind: "user", subjectId: user.id, displayName: user.username },
+        { kind: "user", subjectId: user.id, displayName: user.username, ...originOf(req) },
         SESSION_TTL_MS.user
       );
       res.json(toPublic(
@@ -159,7 +189,7 @@ export function createAuthRouter() {
 
       const { token, session } = await createSession(
         getDb(),
-        { kind: "guest", subjectId: newId(GUEST_ID_PREFIX), displayName, avatar },
+        { kind: "guest", subjectId: newId(GUEST_ID_PREFIX), displayName, avatar, ...originOf(req) },
         SESSION_TTL_MS.guest
       );
       res.status(201).json(toPublic(token, session, avatar));

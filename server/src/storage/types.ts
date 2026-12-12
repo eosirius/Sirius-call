@@ -41,6 +41,47 @@ export interface UserRecord {
   passwordChangedAt?: number | null;
   /** Quando o nome de usuário foi trocado pela última vez (sem o campo = nunca trocou). Só uma troca a cada 72 horas. */
   nameChangedAt?: number | null;
+  /** Verificação em duas etapas (app autenticador). Sem o campo ou null = desligada. */
+  totp?: TotpRecord | null;
+  /** Quanto a pessoa quer ser avisada (por conversa direta, constelação e canal). Sem o campo = tudo. */
+  notify?: NotifyPrefs;
+  /** Aparelhos que receberão aviso mesmo com o app fechado (Web Push). */
+  pushSubs?: PushSubscriptionRecord[];
+}
+
+export type NotifyLevel = "all" | "mentions" | "none";
+
+export interface NotifyPrefs {
+  /** Conversas diretas ("mentions" não existe nelas e vale como "all"). */
+  dm: NotifyLevel;
+  /** Por constelação (id do grupo). */
+  groups: Record<string, NotifyLevel>;
+  /** Por canal (id do canal); vale mais que o da constelação. */
+  channels: Record<string, NotifyLevel>;
+}
+
+/** Uma inscrição de Web Push: o endereço que o navegador do aparelho nos deu e as chaves para cifrar o aviso. */
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  /** Chave pública do aparelho (base64url, 65 bytes). */
+  p256dh: string;
+  /** Segredo de autenticação (base64url, 16 bytes). */
+  auth: string;
+  createdAt: number;
+  /** Para a pessoa reconhecer o aparelho. */
+  userAgent?: string;
+}
+
+/** Verificação em duas etapas por código de app autenticador (TOTP, RFC 6238). */
+export interface TotpRecord {
+  /** Segredo em base32, cifrado em repouso ("v1.iv.tag.texto", AES-256-GCM). Nunca sai do servidor depois de ativada. */
+  secret: string;
+  /** Quando a pessoa provou com um código que o app está certo. null = configuração ainda não concluída. */
+  enabledAt: number | null;
+  /** Último intervalo de 30 s aceito: o mesmo código não vale duas vezes. */
+  lastStep: number;
+  /** Hashes (sha256) dos códigos de backup ainda não usados. */
+  backup: string[];
 }
 
 /** Um código temporário enviado por e-mail ou SMS. Nunca guardamos o código: só um HMAC com sal (auth/codes.ts). */
@@ -134,6 +175,12 @@ export interface SessionRecord {
   expiresAt: number;
   /** Avatar de quem entrou como convidado (contas guardam o avatar na própria conta). */
   avatar?: string | null;
+  /** Último pedido autenticado (atualizado no máximo a cada poucos minutos). Alimenta "Sessões ativas". */
+  lastSeenAt?: number;
+  /** O navegador/aparelho que entrou (cabeçalho User-Agent, cortado). Só para a pessoa reconhecer a sessão. */
+  userAgent?: string;
+  /** O endereço de rede de onde entrou, com o final apagado (ex.: "187.12.34.x"). */
+  ipHint?: string;
 }
 
 /** Um canal de voz dentro de um grupo. Cada canal é uma sala de chamada. */

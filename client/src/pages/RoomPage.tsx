@@ -4,6 +4,8 @@ import { DisconnectReason } from "livekit-client";
 import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
 import CallPanelHeader from "../components/call/CallPanelHeader";
 import ParticipantsList from "../components/call/ParticipantsList";
+import BandwidthSaver from "../components/call/BandwidthSaver";
+import CallSignals from "../components/call/CallSignals";
 import CallSounds from "../components/CallSounds";
 import VoiceMixer from "../components/call/VoiceMixer";
 import ControlBar from "../components/ControlBar";
@@ -98,7 +100,11 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
         <WatchTimeReporter />
         {/* Sons de entrada e saída da chamada. */}
         <CallSounds />
+        {/* Economia de dados: a qualidade das câmeras dos outros (escolha de quem assiste). */}
+        <BandwidthSaver />
 
+        {/* Mão levantada e reações (pelo canal de dados do LiveKit). */}
+        <CallSignals>
         {/* O mesmo quadro do lobby (constelações e canais no alto, dock embaixo) em volta da sala. */}
         <CallFrame
           session={session}
@@ -146,6 +152,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
             )
           }
         </CallFrame>
+        </CallSignals>
       </StreamWatchProvider>
 
       <SettingsDialog

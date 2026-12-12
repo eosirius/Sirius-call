@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { VideoTrack, type TrackReference } from "@livekit/components-react";
 import type { Participant } from "livekit-client";
 import type { WatchMode } from "../lib/streamWatch";
-import { ScreenShareIcon } from "./icons";
+import { pipSupported, togglePip, videoIn } from "../lib/call/pip";
+import { PipIcon, ScreenShareIcon } from "./icons";
 
 interface ScreenShareStageProps {
   tracks: TrackReference[];
@@ -123,6 +124,18 @@ export default function ScreenShareStage({ tracks, mode, watching, onLeave, onWa
               <div className="flex h-full items-center justify-center text-sm text-gray-400">Carregando a transmissão...</div>
             )}
             <div className="absolute right-2 top-2 flex gap-1.5">
+              {pipSupported() && (
+                <button
+                  type="button"
+                  onClick={() => void togglePip(videoIn(containerRef.current))}
+                  aria-label="Abrir a tela numa janela flutuante"
+                  title="Janela flutuante: a tela continua por cima dos outros programas"
+                  className="flex items-center gap-1 rounded bg-black/60 px-2 py-1 text-xs transition hover:bg-black/80"
+                >
+                  <PipIcon className="h-3.5 w-3.5" />
+                  Janela
+                </button>
+              )}
               <button
                 type="button"
                 onClick={goFullscreen}

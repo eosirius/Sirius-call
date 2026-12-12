@@ -4,6 +4,7 @@ import { AuthContext, type AuthContextValue, type AuthState } from "../contexts/
 import {
   ApiError,
   fetchMe,
+  isTwoFactorChallenge,
   loginAccount,
   loginGuest,
   logoutRequest,
@@ -85,8 +86,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
-      async login(username, password) {
-        applySession(await loginAccount(username, password));
+      async login(username, password, code) {
+        const result = await loginAccount(username, password, code);
+        // Conta com verificação em duas etapas: ainda falta o código (a tela de entrada pede).
+        if (isTwoFactorChallenge(result)) return "two-factor";
+        applySession(result);
+        return "ok";
       },
       async register(username, password, avatar) {
         applySession(await registerAccount(username, password, avatar));

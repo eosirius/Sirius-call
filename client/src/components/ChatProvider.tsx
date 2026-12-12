@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import { deleteChatMessage, fetchChatMessages, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
+import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
 import { ChatStore } from "../lib/chat/store";
+import { isDirectChannel } from "../lib/chat/direct";
+import { levelFor } from "../lib/notify/levels";
+import { getNotifyPrefs, onNotifyPrefsChange, resetNotifyPrefs, setNotifyPrefs } from "../lib/notify/prefsStore";
 import { runChatStream } from "../lib/chat/stream";
 import { playSound } from "../lib/sounds/engine";
 
@@ -56,6 +59,46 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     return () => store.setNotifier(null);
   }, [store]);
 
+  // Níveis de aviso (por constelação, canal e conversas diretas): vêm da conta e valem para o som e a contagem de não lidas.
+  // Convidado não tem preferências (usa o padrão: avisa tudo).
+  useEffect(() => {
+    store.setLevelResolver((channelId, groupId) =>
+      levelFor(getNotifyPrefs(), channelId, isDirectChannel(channelId), () => groupId ?? undefined)
+    );
+    const off = onNotifyPrefsChange(() =>
+      store.setLevelResolver((channelId, groupId) => levelFor(getNotifyPrefs(), channelId, isDirectChannel(channelId), () => groupId ?? undefined))
+    );
+    if (user.kind === "user") {
+      fetchNotifications()
+        .then((info) => setNotifyPrefs(info.prefs))
+        .catch(() => undefined); // sem rede agora: vale o padrão até a próxima vez
+    }
+    return () => {
+      off();
+      resetNotifyPrefs();
+    };
+  }, [store, user.kind]);
+
+  // Clicar num aviso (com o app fechado ou em segundo plano) abre o canal dele: o service worker manda o canal por mensagem,
+  // ou, se o app estava fechado, pela URL (?canal=).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("canal");
+    if (fromUrl) {
+      setOpenChannelId(fromUrl);
+      params.delete("canal");
+      const query = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    }
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; channelId?: unknown } | null;
+      if (data && data.type === "open-channel" && typeof data.channelId === "string") setOpenChannelId(data.channelId);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
+
   // Conexão de tempo real: abre ao entrar no app, reconecta sozinha, fecha ao sair.
   useEffect(() => {
     const controller = new AbortController();
@@ -67,6 +110,8 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         },
         onMessage: (message) => store.receive(message),
         onRemoved: (channelId, id) => store.removeMessage(channelId, id),
+        onUpdated: (message) => store.updateMessage(message),
+        onTyping: (channelId, userId, name) => store.setTyping(channelId, userId, name),
         onReaction: (channelId, id, reactions) => store.setReactions(channelId, id, reactions),
         onFriends: () => store.signalFriends(),
         onCall: (event) => store.signalCall(event),
@@ -146,6 +191,20 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     [store]
   );
 
+  const edit = useCallback(
+    async (channelId: string, messageId: number, body: string) => {
+      store.updateMessage(await editChatMessage(channelId, messageId, body));
+    },
+    [store]
+  );
+
+  const pin = useCallback(
+    async (channelId: string, messageId: number, on: boolean) => {
+      store.updateMessage(await pinChatMessage(channelId, messageId, on));
+    },
+    [store]
+  );
+
   const react = useCallback(
     async (channelId: string, messageId: number, emoji: string, on: boolean) => {
       const self = user.id;
@@ -177,9 +236,11 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       sendSticker,
       sendMedia,
       remove,
+      edit,
+      pin,
       react,
     }),
-    [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react]
+    [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, edit, pin, react]
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

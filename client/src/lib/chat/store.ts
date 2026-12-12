@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatPage, ChatReaction, DirectCallEvent } from "../api";
+import { shouldNotify, type NotifyLevel } from "../notify/levels";
 import { isDirectChannel } from "./direct";
 
 // O estado do chat no navegador: mensagens de cada canal, quantas ainda não foram lidas e se a conexão
@@ -21,6 +22,16 @@ export interface ChannelChat {
 }
 
 export type Connection = "connecting" | "online" | "offline";
+
+/** Alguém escrevendo agora (aviso de tempo real que expira sozinho). */
+export interface TypingUser {
+  userId: string;
+  name: string;
+  until: number;
+}
+
+const TYPING_MS = 6000;
+const NO_TYPING: readonly TypingUser[] = [];
 
 const EMPTY: ChannelChat = { status: "idle", messages: [], hasMore: false, loadingMore: false, error: null };
 
@@ -48,7 +59,12 @@ export class ChatStore {
   /** Canais de constelações silenciadas: não contam não lidas. */
   private muted: ReadonlySet<string> = new Set();
   /** Chamado quando chega uma mensagem de outra pessoa que não está à vista (o app toca o som de notificação, se estiver ligado). */
-  private notifier: (() => void) | null = null;
+  private levelOf: (channelId: string, groupId: string | null) => NotifyLevel = () => "all";
+  /** A constelação de cada canal já visto (para recalcular o nível quando a pessoa muda as preferências). */
+  private groupOf = new Map<string, string | null>();
+  private typing = new Map<string, readonly TypingUser[]>();
+  private typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private notifier: ((message: ChatMessage, mentioned: boolean) => void) | null = null;
 
   constructor(private readonly isVisible: () => boolean = () => typeof document === "undefined" || !document.hidden) {}
 
@@ -97,8 +113,61 @@ export class ChatStore {
 
   // ---- Escrita ----
 
-  setNotifier(fn: (() => void) | null): void {
+  /** Quem toca o som (e mostra o aviso do navegador) quando chega uma mensagem que deve avisar. */
+  setNotifier(fn: ((message: ChatMessage, mentioned: boolean) => void) | null): void {
     this.notifier = fn;
+  }
+
+  /** Como descobrir o nível de aviso de um canal (veja lib/notify/levels.ts). */
+  setLevelResolver(fn: (channelId: string, groupId: string | null) => NotifyLevel): void {
+    this.levelOf = fn;
+    // As contagens de agora já foram feitas com os níveis antigos; quem passou a "Nada" some da contagem.
+    let changed = false;
+    for (const [channelId, count] of [...this.unread]) {
+      if (fn(channelId, this.groupOf.get(channelId) ?? null) !== "none") continue;
+      this.unread.delete(channelId);
+      this.totalUnread -= count;
+      changed = true;
+    }
+    if (changed) this.emit();
+  }
+
+  getTyping = (channelId: string): readonly TypingUser[] => this.typing.get(channelId) ?? NO_TYPING;
+
+  /** "Fulano está escrevendo...": dura poucos segundos e some sozinho. Eu mesmo nunca apareço. */
+  setTyping(channelId: string, userId: string, name: string): void {
+    if (userId === this.selfId) return;
+    const now = Date.now();
+    const rest = this.getTyping(channelId).filter((t) => t.userId !== userId && t.until > now);
+    this.typing.set(channelId, [...rest, { userId, name, until: now + TYPING_MS }]);
+    this.scheduleTypingPrune(channelId);
+    this.emit();
+  }
+
+  private clearTyping(channelId: string, userId: string): void {
+    const current = this.getTyping(channelId);
+    if (!current.some((t) => t.userId === userId)) return;
+    const rest = current.filter((t) => t.userId !== userId);
+    if (rest.length > 0) this.typing.set(channelId, rest);
+    else this.typing.delete(channelId);
+  }
+
+  private scheduleTypingPrune(channelId: string): void {
+    clearTimeout(this.typingTimers.get(channelId));
+    const list = this.getTyping(channelId);
+    if (list.length === 0) return;
+    const next = Math.min(...list.map((t) => t.until)) - Date.now();
+    this.typingTimers.set(
+      channelId,
+      setTimeout(() => {
+        const now = Date.now();
+        const alive = this.getTyping(channelId).filter((t) => t.until > now);
+        if (alive.length > 0) this.typing.set(channelId, alive);
+        else this.typing.delete(channelId);
+        this.scheduleTypingPrune(channelId);
+        this.emit();
+      }, Math.max(50, next + 20))
+    );
   }
 
   setSelf(id: string | null): void {
@@ -191,14 +260,19 @@ export class ChatStore {
 
     const mine = message.authorId === this.selfId;
     const seen = this.activeChannel === channelId && this.isVisible();
+    // Quem acabou de mandar mensagem não está mais "escrevendo".
+    this.clearTyping(channelId, message.authorId);
+    const mentioned = (message.mentions ?? []).some((m) => m.id === this.selfId);
+    this.groupOf.set(channelId, message.groupId ?? null);
+    const notify = shouldNotify(this.levelOf(channelId, message.groupId ?? null), mentioned);
     if (isDirectChannel(channelId)) {
       // As não lidas das conversas diretas são contadas pelo servidor (valem também para o que chegou com o app fechado).
       this.signalFriends();
-      if (!mine && !seen) this.notifier?.();
-    } else if (!mine && !seen && !this.muted.has(channelId)) {
+      if (!mine && !seen && notify) this.notifier?.(message, mentioned);
+    } else if (!mine && !seen && !this.muted.has(channelId) && notify) {
       this.unread.set(channelId, (this.unread.get(channelId) ?? 0) + 1);
       this.totalUnread += 1;
-      this.notifier?.();
+      this.notifier?.(message, mentioned);
     }
     this.emit();
   }
@@ -208,6 +282,21 @@ export class ChatStore {
     const chat = this.getChannel(channelId);
     if (!chat.messages.some((m) => m.id === id)) return;
     this.set(channelId, { ...chat, messages: chat.messages.filter((m) => m.id !== id) });
+  }
+
+  /** A mensagem foi editada ou fixada/desafixada (por qualquer pessoa): troca pela versão nova. */
+  updateMessage(message: ChatMessage): void {
+    const { channelId, id } = message;
+    const chat = this.getChannel(channelId);
+    const buffered = this.pending.get(channelId);
+    const at = buffered?.findIndex((m) => m.id === id) ?? -1;
+    if (buffered && at !== -1) this.pending.set(channelId, buffered.map((m, i) => (i === at ? message : m)));
+    const index = chat.messages.findIndex((m) => m.id === id);
+    if (index === -1) return;
+    const messages = chat.messages.slice();
+    messages[index] = message;
+    this.set(channelId, { ...chat, messages });
+    if (isDirectChannel(channelId)) this.signalFriends(); // a prévia da lista de conversas pode ser esta mensagem
   }
 
   /** As reações de uma mensagem mudaram (de qualquer pessoa): troca a lista inteira. */
@@ -244,6 +333,9 @@ export class ChatStore {
   reset(): void {
     this.channels.clear();
     this.pending.clear();
+    this.typing.clear();
+    for (const timer of this.typingTimers.values()) clearTimeout(timer);
+    this.typingTimers.clear();
     this.unread.clear();
     this.totalUnread = 0;
     this.activeChannel = null;

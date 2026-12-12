@@ -2,6 +2,9 @@ import { useRoomContext, useTracks } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { useStreamWatch } from "../hooks/useStreamWatch";
 import { isOwnPhoneScreen } from "../lib/phoneScreen";
+import { useCallView } from "../lib/call/view";
+import SpeakerLayout from "./call/SpeakerLayout";
+import ViewBar from "./call/ViewBar";
 import ParticipantGrid from "./ParticipantGrid";
 import ScreenShareStage from "./ScreenShareStage";
 
@@ -18,11 +21,15 @@ export default function RoomLayout({ panel = false }: { panel?: boolean }) {
   const hasScreenShare = screenTracks.length > 0;
   // O palco só ocupa a tela se eu estiver vendo alguma transmissão (a minha própria também conta).
   const stageOpen = screenTracks.some((t) => watching(t.participant));
+  const { layout } = useCallView();
+  // O orador vale quando não há tela em destaque e a sala tem espaço (no painel estreito ao lado do chat fica a grade).
+  const speaker = layout === "speaker" && !stageOpen && !panel;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ViewBar compact={panel} showLayout={!stageOpen && !panel} />
       {hasScreenShare && <ScreenShareStage tracks={screenTracks} mode={mode} watching={watching} onLeave={leave} onWatch={watch} />}
-      <ParticipantGrid compact={stageOpen} panel={panel && !stageOpen} />
+      {speaker ? <SpeakerLayout /> : <ParticipantGrid compact={stageOpen} panel={panel && !stageOpen} />}
     </div>
   );
 }

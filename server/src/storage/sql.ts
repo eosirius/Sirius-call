@@ -173,6 +173,9 @@ export async function ensureSchema(pool: SqlPool): Promise<void> {
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker text");
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reactions jsonb");
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to jsonb");
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at bigint");
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at bigint");
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by text");
   // Arquivos de foto e vídeo das mensagens (o tamanho máximo vem de CHAT_IMAGE_MAX_MB e CHAT_VIDEO_MAX_MB).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS chat_media (

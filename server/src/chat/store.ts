@@ -22,8 +22,16 @@ export interface StoredMessage {
   reactions?: StoredReaction[];
   /** A mensagem que esta responde (resumo guardado). */
   replyTo?: MessageReply | null;
+  /** Quando o texto foi editado pela última vez (null/ausente = nunca). */
+  editedAt?: number | null;
+  /** Mensagem fixada: quando e por quem (null/ausente = não fixada). */
+  pinnedAt?: number | null;
+  pinnedBy?: string | null;
   createdAt: number;
 }
+
+/** O que dá para mudar numa mensagem já gravada (o resto é fixo). */
+export type MessagePatch = Partial<Pick<StoredMessage, "body" | "editedAt" | "pinnedAt" | "pinnedBy">>;
 
 export interface NewMessage {
   channelId: string;
@@ -57,6 +65,10 @@ export interface MessageStore {
   /** Sem `before`/`after`: as mais recentes. */
   list(channelId: string, options: ListOptions): Promise<ListResult>;
   get(channelId: string, id: number): Promise<StoredMessage | null>;
+  /** Muda o texto, a marca de editada ou a de fixada. Devolve a mensagem nova, ou null se ela não existe mais. */
+  patch(channelId: string, id: number, changes: MessagePatch): Promise<StoredMessage | null>;
+  /** As mensagens fixadas do canal, da fixada mais recentemente para a mais antiga. */
+  pinned(channelId: string): Promise<StoredMessage[]>;
   /** Devolve false se a mensagem não existia. */
   remove(channelId: string, id: number): Promise<boolean>;
   /** Soma (`on`) ou tira a reação de `userId`. A mensagem devolvida já tem a lista nova. */

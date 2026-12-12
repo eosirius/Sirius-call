@@ -10,6 +10,8 @@ const SKIP_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".sv
 const RULES = [
   { name: "endereço de banco com senha (postgres://usuario:senha@...)", re: /postgres(?:ql)?:\/\/[^\s:@/]+:[^\s@/]{3,}@/i, ignore: /(usuario|user|seu_?usuario|senha|password|xxx|\*\*\*|\.\.\.)/i },
   { name: "chave privada", re: /-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----/ },
+  { name: "VAPID_PRIVATE_KEY com valor", re: /VAPID_PRIVATE_KEY\s*=\s*["']?[A-Za-z0-9_-]{40,}/ },
+  { name: "TWO_FACTOR_KEY com valor", re: /TWO_FACTOR_KEY\s*=\s*["']?[^\s"']{16,}/ },
   { name: "LIVEKIT_API_SECRET com valor", re: /LIVEKIT_API_SECRET\s*=\s*["']?[A-Za-z0-9]{20,}/ },
   { name: "chave da AWS", re: /AKIA[0-9A-Z]{16}/ },
   { name: "token do GitHub", re: /gh[pousr]_[A-Za-z0-9]{30,}/ },

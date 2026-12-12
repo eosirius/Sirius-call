@@ -19,6 +19,7 @@ export type SoundName =
   | "streamJoin"
   | "streamLeave"
   | "notify"
+  | "hand"
   | "ring"
   | "dial";
 
@@ -97,6 +98,8 @@ export const SOUNDS: Record<SoundName, SoundStep[]> = {
   ],
   // Notificação (mensagem nova, pedido): duas notas bem baixinhas, quase um sussurro
   notify: notes([B5, E6], { gap: 0.1, decay: 0.34, gain: 0.1 }),
+  // Alguém levantou a mão na chamada: duas notas curtinhas e macias, bem baixinhas
+  hand: notes([E5, A5], { gap: 0.12, decay: 0.3, gain: 0.12, timbre: "soft" }),
   // Ligação recebida (repete a cada ~3 s enquanto toca): quatro notas alegres porém curtas
   ring: notes([E5, B5, E5, B5], { gap: 0.16, decay: 0.45, gain: 0.34 }),
   // Chamando (do lado de quem ligou): duas notas calmas

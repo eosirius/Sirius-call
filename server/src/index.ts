@@ -7,6 +7,8 @@ import { buildAssetLinks } from "./config/assetlinks.js";
 import { requireAccount, requireSession } from "./middleware/requireSession.js";
 import { createAccountRouter } from "./routes/account.js";
 import { createAuthRouter } from "./routes/auth.js";
+import { notificationsRouter } from "./routes/notifications.js";
+import { configurePush } from "./push/push.js";
 import { createRecoveryRouter } from "./routes/recovery.js";
 import { pruneAuthCodes, type SecurityDeps } from "./auth/accountSecurity.js";
 import { createMailer } from "./mail/mailer.js";
@@ -95,9 +97,16 @@ setInterval(() => void pruneGuestMembers(db).catch(() => undefined), 60 * 60 * 1
 // E-mail (códigos de confirmação e de recuperação de senha). Sem provedor configurado, o código aparece só no log.
 const mailer = createMailer(env.mail);
 const sms = createSmsSender(env.sms);
-const security: SecurityDeps = { db, mailer, sms, secret: env.authCodeSecret };
+const security: SecurityDeps = { db, mailer, sms, secret: env.authCodeSecret, twoFactorKey: env.twoFactorKey };
 await pruneAuthCodes(db).catch(() => 0);
 setInterval(() => void pruneAuthCodes(db).catch(() => 0), 60 * 60 * 1000).unref();
+
+// Aviso com o app fechado (Web Push): só liga se as chaves VAPID existem e estão certas.
+{
+  const problem = configurePush(env.vapid ?? null);
+  if (problem) console.warn(`Web Push desligado: ${problem}`);
+  else if (env.vapid) console.log("Web Push ligado.");
+}
 
 const app = express();
 app.disable("x-powered-by");
@@ -138,7 +147,8 @@ app.get("/.well-known/assetlinks.json", (_req, res) => {
 });
 
 // Cadastro e convidado são abertos (só com limite de tentativas por IP). Grupos, salas e tokens exigem uma sessão válida.
-app.use("/api/auth", createAuthRouter());
+app.use("/api/auth", createAuthRouter({ twoFactorKey: env.twoFactorKey }));
+app.use("/api/notifications", notificationsRouter);
 app.use("/api/auth", createRecoveryRouter(security));
 app.use("/api/account", requireSession, requireAccount, createAccountRouter(security));
 app.use("/api/invites", invitesRouter);
