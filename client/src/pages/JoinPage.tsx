@@ -1,5 +1,5 @@
 import { clearLeaving } from "../lib/motion/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import LobbyHome from "../components/lobby/LobbyHome";
 import SettingsDialog from "../components/settings/LazySettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
@@ -8,10 +8,12 @@ import LobbyDock from "../components/shell/LobbyDock";
 import Toast from "../components/Toast";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useAuth } from "../hooks/useAuth";
+import { useChat } from "../hooks/useChat";
 import { useGroups } from "../hooks/useGroups";
 import { useGroupView } from "../hooks/useGroupView";
 import { useToast } from "../hooks/useToast";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "../lib/api";
+import { isDirectChannel } from "../lib/chat/direct";
 import { clearPendingInvite, getPendingInvite } from "../lib/invites/pending";
 
 interface JoinPageProps {
@@ -35,8 +37,31 @@ export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPa
   const { loading, error, run } = useAsyncAction();
   const { toast, show } = useToast();
   const { viewed, setViewGroupId, acceptInvite } = useGroupView(groups, refresh, show);
+  const { openChannelId, openChat } = useChat();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("audio-video");
+
+  // A área principal do lobby é o chat de texto da constelação vista: sempre há um canal aberto (o último que a pessoa
+  // usou naquela constelação, ou o primeiro). Conversas diretas e o chat de outra constelação aberto pela busca ficam como estão.
+  const lastChannel = useRef(new Map<string, string>());
+  const lastViewedId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!viewed || viewed.channels.length === 0) {
+      lastViewedId.current = viewed?.id ?? null;
+      return;
+    }
+    const changedGroup = lastViewedId.current !== viewed.id;
+    lastViewedId.current = viewed.id;
+    if (openChannelId !== null && isDirectChannel(openChannelId)) return;
+    if (openChannelId !== null && viewed.channels.some((c) => c.id === openChannelId)) {
+      lastChannel.current.set(viewed.id, openChannelId);
+      return;
+    }
+    if (openChannelId !== null && !changedGroup) return;
+    const remembered = lastChannel.current.get(viewed.id);
+    const target = viewed.channels.find((c) => c.id === remembered) ?? viewed.channels[0];
+    openChat(target.id);
+  }, [viewed, openChannelId, openChat]);
 
   // Aviso que veio da chamada (removido por alguém da tripulação).
   useEffect(() => {
@@ -86,6 +111,8 @@ export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPa
         onJoinQuickRoom={(room) => join({ kind: "room", room })}
         onOpenSettings={openSettings}
         onLogout={() => void logout()}
+        chatPinned
+        chatCloseLabel="Voltar ao canal"
         dock={(actions: FrameActions) => <LobbyDock user={user} actions={actions} onOpenSettings={openSettings} onLogout={() => void logout()} />}
       >
         {(actions: FrameActions, chat: ChatSlot) =>
@@ -94,8 +121,6 @@ export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPa
             user={user}
             groups={groups}
             viewed={viewed}
-            busy={loading}
-            onJoinChannel={(channel) => join({ kind: "channel", channelId: channel.id })}
             onAddGroup={actions.openAddGroup}
             onQuickRoom={actions.openQuickRoom}
           />

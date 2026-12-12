@@ -85,6 +85,8 @@ interface AppFrameProps {
   dock: (actions: FrameActions) => ReactNode;
   /** Como o chat aberto aparece: ao lado da chamada ou ocupando a área principal. Padrão: ocupando. */
   chatLayout?: "side" | "full";
+  /** O chat de canal fica fixo na área principal (sem botão de fechar). Conversas diretas continuam fecháveis. */
+  chatPinned?: boolean;
   /** Texto do botão que fecha o chat. */
   chatCloseLabel?: string;
   /** A área principal (a tela de boas-vindas ou a chamada). */
@@ -188,7 +190,7 @@ export default function AppFrame(props: AppFrameProps) {
         groupName={chatChannel.group.name}
         canModerate={(authorId) => canModerateMessage(chatChannel.group, user.id, authorId)}
         selfId={user.id}
-        onClose={closeChat}
+        onClose={props.chatPinned ? undefined : closeChat}
         closeLabel={props.chatCloseLabel ?? "Fechar chat"}
         layout={chatLayout}
       />

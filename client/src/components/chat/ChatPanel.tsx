@@ -22,8 +22,9 @@ interface ChatPanelProps {
   /** Pode apagar a mensagem de `authorId` (Comandante/Oficial com nível maior; o servidor confere). Sem isto, só as próprias. */
   canModerate?: (authorId: string) => boolean;
   selfId: string;
-  onClose: () => void;
-  closeLabel: string;
+  /** Sem isto, o chat não tem botão de fechar (é o chat fixo da área principal do lobby). */
+  onClose?: () => void;
+  closeLabel?: string;
   /** "side" = coluna ao lado da chamada; "full" = ocupa a área principal. */
   layout: "side" | "full";
 }
@@ -158,7 +159,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
 
   // A conversa tem superfície própria e sólida (a cor vem do tema): o fundo da tela nunca vaza por trás do texto.
   const remaining = MAX_CHARS - draft.length;
-  const closing = useClosing(onClose);
+  const closing = useClosing(onClose ?? (() => undefined));
   const frame =
     layout === "side"
       ? "h-[45%] w-full shrink-0 md:order-1 md:h-auto md:min-w-0 md:flex-1"
@@ -176,13 +177,15 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             {connection === "connecting" ? "Conectando..." : "Reconectando..."}
           </span>
         )}
-        <button
-          type="button"
-          onClick={closing.close}
-          className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-gray-300 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          {closeLabel}
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={closing.close}
+            className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-gray-300 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {closeLabel ?? "Fechar chat"}
+          </button>
+        )}
       </header>
 
       <div className="relative min-h-0 flex-1">
