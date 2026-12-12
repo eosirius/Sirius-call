@@ -21,7 +21,8 @@
     "desktop:start": "npm run start --prefix desktop",
     "desktop:pack": "npm run pack --prefix desktop",
     "desktop:dist": "npm run dist --prefix desktop",
-    "desktop:typecheck": "npm run typecheck --prefix desktop"
+    "desktop:typecheck": "npm run typecheck --prefix desktop",
+    "check:secrets": "node scripts/check-secrets.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

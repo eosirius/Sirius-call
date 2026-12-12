@@ -13,6 +13,9 @@ import { getDb } from "../storage/database.js";
 // Cadastro e convidado: por IP. Login: pelo nome de usuário (protege cada conta contra adivinhação).
 const signupLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
 const loginLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+// Login também por IP: quem testa a mesma senha em muitas contas diferentes (ou senhas vazadas de outro site) esbarra aqui.
+// Alto o bastante para uma casa ou república inteira entrar na mesma rede.
+const loginIpLimiter = createRateLimiter({ max: 60, windowMs: 15 * 60 * 1000 });
 
 /** Libera o limite de tentativas de login de uma conta (usado depois de redefinir a senha por código). */
 export function clearLoginLimit(usernameKey: string): void {
@@ -102,6 +105,10 @@ export function createAuthRouter() {
         return;
       }
 
+      if (!loginIpLimiter.consume(req.ip ?? "desconhecido")) {
+        res.status(429).json({ error: "Muitas tentativas deste endereço. Aguarde alguns minutos." });
+        return;
+      }
       const key = username.toLowerCase();
       if (!loginLimiter.consume(key)) {
         res.status(429).json({ error: "Muitas tentativas para esta conta. Aguarde alguns minutos." });

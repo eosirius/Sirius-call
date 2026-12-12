@@ -20,6 +20,7 @@ import { avatarsRouter } from "./routes/avatars.js";
 import { invitesRouter } from "./routes/invites.js";
 import { activityRouter } from "./routes/activity.js";
 import { profileRouter } from "./routes/profile.js";
+import { securityHeaders } from "./middleware/securityHeaders.js";
 import { callsRouter, startCallSweeper } from "./routes/calls.js";
 import { roomsRouter } from "./routes/rooms.js";
 import { tokenRouter } from "./routes/token.js";
@@ -100,6 +101,7 @@ setInterval(() => void pruneAuthCodes(db).catch(() => 0), 60 * 60 * 1000).unref(
 
 const app = express();
 app.disable("x-powered-by");
+app.use(securityHeaders);
 
 // Atrás de um proxy (Render), o IP real vem num cabeçalho. Só confiamos nele se o dono configurar.
 if (env.trustProxy > 0) app.set("trust proxy", env.trustProxy);

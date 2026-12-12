@@ -8,3 +8,16 @@ server/data/
 .vscode/*
 !.vscode/extensions.json
 desktop/release
+
+# Segredos: nunca vão para o GitHub (só o .env.example, que não tem valores reais)
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+android/keystore.properties
+android/local.properties
+desktop/.env*
+server/data/
