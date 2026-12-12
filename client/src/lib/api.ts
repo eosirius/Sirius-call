@@ -42,7 +42,7 @@ export interface Session {
 }
 
 /** Onde entrar: uma sala rápida (pelo nome) ou um canal de grupo (pelo id). */
-export type JoinTarget = { kind: "room"; room: string } | { kind: "channel"; channelId: string };
+export type JoinTarget = { kind: "room"; room: string } | { kind: "channel"; channelId: string } | { kind: "call"; callId: string };
 
 export interface Participant {
   identity: string;
@@ -343,8 +343,52 @@ export function resetForgottenPassword(identifier: string, code: string, newPass
 
 /** Pede o token para entrar. O nome de quem entra vem da sessão, não é enviado por aqui. */
 export function fetchToken(target: JoinTarget): Promise<Session> {
-  const body = target.kind === "room" ? { room: target.room } : { channelId: target.channelId };
+  const body =
+    target.kind === "room" ? { room: target.room } : target.kind === "call" ? { callId: target.callId } : { channelId: target.channelId };
   return postJson<Session>("/api/token", body);
+}
+
+// ---- Ligação direta entre amigos --------------------------------------------------------------------
+
+/** Uma ligação direta (tocando ou em andamento), do ponto de vista de quem pergunta. Só existe enquanto a ligação dura. */
+export interface DirectCallView {
+  id: string;
+  state: "ringing" | "active";
+  /** "caller" = eu liguei; "callee" = estão me ligando. */
+  role: "caller" | "callee";
+  /** Nome da sala no LiveKit (começa com "dc:"). */
+  room: string;
+  createdAt: number;
+  answeredAt: number | null;
+  peer: { id: string; name: string; avatar: string | null; frame: string | null; badge: string | null };
+}
+
+export type DirectCallEnd = "declined" | "canceled" | "missed" | "hangup" | "expired";
+
+/** Aviso de tempo real sobre uma ligação. */
+export type DirectCallEvent = { type: "update"; call: DirectCallView } | { type: "ended"; id: string; reason: DirectCallEnd; peerName: string };
+
+/** Liga para um amigo: devolve a ligação (tocando). Só contas, só amigos com o app aberto. */
+export async function inviteCall(userId: string): Promise<DirectCallView> {
+  const data = await postJson<{ call: DirectCallView }>("/api/calls/invite", { userId });
+  return data.call;
+}
+
+/** Atende (accept = true) ou recusa uma ligação que está tocando. */
+export async function answerCall(id: string, accept: boolean): Promise<DirectCallView | null> {
+  const data = await postJson<{ call: DirectCallView | null }>(`/api/calls/${encodeURIComponent(id)}/answer`, { accept });
+  return data.call;
+}
+
+/** Cancela (enquanto toca) ou desliga. */
+export function endCall(id: string): Promise<void> {
+  return postJson<void>(`/api/calls/${encodeURIComponent(id)}/end`, {});
+}
+
+/** A ligação em que estou agora, se houver (para retomar depois de recarregar). */
+export async function fetchCurrentCall(): Promise<DirectCallView | null> {
+  const data = await request<{ call: DirectCallView | null }>("/api/calls/current");
+  return data.call;
 }
 
 /** Token do app Android para transmitir a tela na sala em que estou (`room` é o nome da sala no LiveKit). */
@@ -465,6 +509,7 @@ export interface GroupBan {
 export type AuditAction =
   | "role.set"
   | "call.disconnect"
+  | "call.mute"
   | "member.kick"
   | "member.ban"
   | "member.unban"
@@ -516,6 +561,11 @@ export function fetchAudit(groupId: string, before?: number): Promise<{ entries:
 /** Tira a pessoa da chamada em que estiver (ela continua na constelação). Comandante e Oficiais, só em quem tem nível menor. */
 export function disconnectMember(groupId: string, userId: string): Promise<void> {
   return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/disconnect`, {});
+}
+
+/** Muta o microfone da pessoa para todos na chamada em que estiver ("mutar para todos"). Mesma permissão de tirar da chamada; ela pode ligar de novo. */
+export function muteMember(groupId: string, userId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`, {});
 }
 
 /** Expulsa da CONSTELAÇÃO: perde o acesso aos canais e ao chat, e só volta com um convite válido. Comandante e Oficiais, só em quem tem nível menor. */

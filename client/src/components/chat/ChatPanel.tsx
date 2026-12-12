@@ -8,8 +8,10 @@ import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import ConfirmButton from "../groups/ConfirmButton";
-import { PaperclipIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon } from "../icons";
+import { CameraIcon, PaperclipIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon } from "../icons";
 import Presence from "../Presence";
+import CameraCaptureDialog from "./CameraCaptureDialog";
+import { useSettings } from "../../hooks/useSettings";
 import MessageSticker from "./MessageSticker";
 import EmojiStickerPicker from "./EmojiStickerPicker";
 import MessageMedia from "./MessageMedia";
@@ -39,6 +41,8 @@ interface ChatPanelProps {
   layout: "side" | "full";
   /** Aviso fixo acima da caixa de texto (solicitação de mensagem: pendente, recusada...). */
   notice?: ReactNode;
+  /** Botões extras no cabeçalho (ex.: "Ligar" nas conversas diretas). */
+  headerExtra?: ReactNode;
   /**
    * "text-only": só texto (sem foto, vídeo nem figurinha), como na solicitação de mensagem pendente.
    * "blocked": não dá para escrever (o aviso explica); a caixa some.
@@ -219,9 +223,10 @@ function Row({
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
-export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, selfId, onClose, closeLabel, layout, notice, restriction }: ChatPanelProps) {
+export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra }: ChatPanelProps) {
   const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react } = useChat();
   const limits = useMediaLimits();
+  const { devices } = useSettings();
   const chat = useChannelChat(channelId);
   const connection = useChatConnection();
   const [draft, setDraft] = useState("");
@@ -233,6 +238,9 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const [progress, setProgress] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // A janelinha da câmera (tirar foto na hora).
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const canUseCamera = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
   // Resposta em andamento (a mensagem que será citada) e a mensagem que acabou de ser aberta pela citação.
   const [replyTo, setReplyTo] = useState<ChatReply | null>(null);
   const [highlightId, setHighlightId] = useState<number | null>(null);
@@ -348,18 +356,18 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   );
 
   /** Confere o arquivo (tipo e tamanho, com os mesmos limites do servidor) e o deixa pronto para enviar. */
-  async function stageFile(file: File) {
+  async function stageFile(file: File): Promise<(PreparedMedia & { name: string; previewUrl: string }) | null> {
     setError(null);
     const kind = classifyFile(file);
     if (!kind) {
       setError(UNSUPPORTED);
-      return;
+      return null;
     }
     // Barra antes de mexer no arquivo: um vídeo enorme nem chega a subir.
     const early = sizeError(kind === "video" ? "video" : "image", kind === "video" ? file.size : Math.min(file.size, limits.imageMaxBytes), limits);
     if (kind === "video" && early) {
       setError(early);
-      return;
+      return null;
     }
     let prepared: PreparedMedia;
     if (kind === "video") {
@@ -373,13 +381,21 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     const tooBig = sizeError(prepared.kind, prepared.blob.size, limits);
     if (tooBig) {
       setError(tooBig);
-      return;
+      return null;
     }
     if (stagedUrl.current) URL.revokeObjectURL(stagedUrl.current);
     const previewUrl = URL.createObjectURL(prepared.blob);
     stagedUrl.current = previewUrl;
-    setStaged({ ...prepared, name: file.name, previewUrl });
+    const item = { ...prepared, name: file.name, previewUrl };
+    setStaged(item);
     input.current?.focus();
+    return item;
+  }
+
+  /** A foto tirada na câmera: vai para a prévia do chat (para pôr legenda) ou, no envio rápido, sai na hora. */
+  async function takePhoto(file: File, sendNow: boolean) {
+    const item = await stageFile(file);
+    if (item && sendNow) await submit(item);
   }
 
   function pickFiles(files: FileList | File[] | null | undefined) {
@@ -387,9 +403,9 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     if (file) void stageFile(file);
   }
 
-  async function submit() {
+  async function submit(media: (PreparedMedia & { name: string; previewUrl: string }) | null = staged) {
     const body = draft.trim();
-    if ((!body && !staged) || sending) return;
+    if ((!body && !media) || sending) return;
     if (body.length > MAX_CHARS) {
       setError(`A mensagem passa de ${MAX_CHARS} caracteres.`);
       return;
@@ -397,9 +413,9 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setSending(true);
     setError(null);
     try {
-      if (staged) {
+      if (media) {
         setProgress(0);
-        await sendMedia(channelId, staged.blob, { caption: body, width: staged.width, height: staged.height, onProgress: setProgress, replyTo: replyTo?.id });
+        await sendMedia(channelId, media.blob, { caption: body, width: media.width, height: media.height, onProgress: setProgress, replyTo: replyTo?.id });
         dropStaged();
       } else {
         await send(channelId, body, replyTo?.id);
@@ -508,6 +524,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
           <p className="truncate text-xs text-gray-400">{groupName}</p>
         </div>
+        {headerExtra}
         {connection !== "online" && (
           <span role="status" className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
             {connection === "connecting" ? "Conectando..." : "Reconectando..."}
@@ -693,6 +710,18 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             <PaperclipIcon className="h-5 w-5" />
           </button>
           )}
+          {!textOnly && canUseCamera && (
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              disabled={sending}
+              aria-label="Tirar foto com a câmera"
+              title="Tirar foto com a câmera"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-700 text-gray-300 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+            >
+              <CameraIcon className="h-5 w-5" />
+            </button>
+          )}
           <textarea
             ref={input}
             value={draft}
@@ -751,6 +780,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         )}
       </form>
       )}
+      {cameraOpen && <CameraCaptureDialog deviceId={devices.videoinput} onClose={() => setCameraOpen(false)} onPhoto={(file, sendNow) => void takePhoto(file, sendNow)} />}
     </section>
   );
 }

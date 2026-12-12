@@ -3,6 +3,7 @@ import { env } from "../config/env.js";
 import { channelIdOfRoom, channelRoomName, findChannelForMember, isChannelRoom } from "../groups/groups.js";
 import { nameInGroup } from "../groups/nicknames.js";
 import { sanitizeRoomName } from "../lib/validate.js";
+import { getCallRegistry } from "./calls.js";
 import { getPublicProfile } from "../profile/profile.js";
 import { createRoomToken } from "../services/livekit.js";
 import { getDb } from "../storage/database.js";
@@ -11,6 +12,7 @@ export const tokenRouter = Router();
 
 // POST /api/token  { "room": "geral" }          -> sala rápida (aberta)
 // POST /api/token  { "channelId": "chn_..." }   -> canal de um grupo (só para membros)
+// POST /api/token  { "callId": "..." }            -> ligação direta entre amigos (só para os dois)
 // Com o cabeçalho Authorization: Bearer <sessão>. O nome vem da sessão, não do que o navegador mandar.
 tokenRouter.post("/", async (req, res, next) => {
   try {
@@ -23,7 +25,21 @@ tokenRouter.post("/", async (req, res, next) => {
     let title: string;
     let subtitle: string | null = null;
 
-    if (typeof req.body?.channelId === "string") {
+    if (typeof req.body?.callId === "string") {
+      // Ligação direta: só quem faz parte dela (e quem recebe só depois de atender). Mesma resposta para "não existe" e "não é sua".
+      if (auth.kind === "guest") {
+        res.status(403).json({ error: "Ligações diretas são só para contas." });
+        return;
+      }
+      const found = getCallRegistry().forToken(req.body.callId, auth.subjectId);
+      if (!found) {
+        res.status(404).json({ error: "Ligação não encontrada (talvez já tenha acabado)." });
+        return;
+      }
+      room = found.room;
+      title = "Ligação direta";
+      subtitle = "Ligação direta";
+    } else if (typeof req.body?.channelId === "string") {
       const found = findChannelForMember(getDb(), auth.subjectId, req.body.channelId);
       if (!found) {
         // Mesma resposta para "não existe" e "não é seu": não revela quais canais existem.

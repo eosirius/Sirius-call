@@ -13,6 +13,7 @@ import {
   GROUP_LIMITS,
   listBans,
   recordCallDisconnect,
+  recordCallMute,
   transferOwnership,
   unbanMember,
   banMember,
@@ -40,7 +41,7 @@ import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { requireAccount } from "../middleware/requireSession.js";
-import { closeRoom, getRoomSnapshot, removeSubjectFromRooms } from "../services/livekit.js";
+import { closeRoom, getRoomSnapshot, muteSubjectInRooms, removeSubjectFromRooms } from "../services/livekit.js";
 import { updateLiveNames } from "../services/liveNames.js";
 import { PHOTO_MAX_BYTES, getPhotoStore } from "../profile/photoStore.js";
 import { getDb } from "../storage/database.js";
@@ -364,6 +365,31 @@ groupsRouter.post("/:groupId/members/:userId/disconnect", requireAccount, async 
     }
     await recordCallDisconnect(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId); // só se mesmo desconectou
     res.json({ ok: true, disconnected: removed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/members/:userId/mute   (Comandante e Oficiais, só em quem tem nível menor)
+// MUTAR PARA TODOS: silencia o microfone da pessoa na chamada em que estiver (a mesma permissão de tirar da chamada).
+// A pessoa continua na sala e pode ligar o microfone de novo.
+groupsRouter.post("/:groupId/members/:userId/mute", requireAccount, async (req, res, next) => {
+  try {
+    const result = disconnectFromCall(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
+    if (!result.ok) return sendGroupError(res, result.error);
+
+    const { muted, failed, found } = await muteSubjectInRooms(result.value.roomNames, req.params.userId);
+    if (!found) {
+      if (failed) res.status(502).json({ error: "Não consegui falar com o servidor de chamadas. Tente de novo." });
+      else res.status(409).json({ error: "Essa pessoa não está em nenhuma chamada desta constelação." });
+      return;
+    }
+    if (muted === 0 && failed) {
+      res.status(502).json({ error: "Não consegui mutar agora. Tente de novo." });
+      return;
+    }
+    if (muted > 0) await recordCallMute(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId); // só se mesmo mutou
+    res.json({ ok: true, muted });
   } catch (err) {
     next(err);
   }

@@ -1,4 +1,4 @@
-import { SOUNDS, type NoteStep, type SoundName, type SweepStep } from "./catalog";
+import { stepsFor, type NoteStep, type SoundName, type SoundProfileId, type SweepStep } from "./catalog";
 import { loadSoundSettings, type SoundSettings } from "./settings";
 
 /**
@@ -20,6 +20,8 @@ const REPEAT_GUARD_MS = 250;
 /** Entrada/saída de outras pessoas: no máximo um aviso a cada meio segundo, para não virar barulheira. */
 let lastPeerSound = 0;
 const PEER_GUARD_MS = 500;
+/** Sons que se repetem sozinhos (toque da ligação) e o de notificação têm a sua própria folga entre um e outro. */
+const NOTIFY_GUARD_MS = 1200;
 
 export function applySoundSettings(next: SoundSettings): void {
   current = next;
@@ -76,9 +78,15 @@ const SOFT_PARTIALS: [number, number, number][] = [
   [1, 1, 1],
   [2, 0.08, 0.5],
 ];
+// Timbre grave: a nota baixa ganha harmônicos para soar em caixas e fones pequenos
+const DEEP_PARTIALS: [number, number, number][] = [
+  [1, 1, 1],
+  [2, 0.42, 0.7],
+  [3, 0.14, 0.4],
+];
 
 function playNote(audio: AudioContext, start: number, step: NoteStep): void {
-  const partials = step.timbre === "soft" ? SOFT_PARTIALS : GLASS_PARTIALS;
+  const partials = step.timbre === "soft" ? SOFT_PARTIALS : step.timbre === "deep" ? DEEP_PARTIALS : GLASS_PARTIALS;
   for (const [multiple, level, length] of partials) {
     const freq = step.freq * multiple;
     if (freq > 8000) continue;
@@ -96,7 +104,7 @@ function playNote(audio: AudioContext, start: number, step: NoteStep): void {
 
     osc.connect(env);
     env.connect(master!);
-    if (echoSend) env.connect(echoSend);
+    if (echoSend && !step.dry) env.connect(echoSend);
     osc.start(start);
     osc.stop(end + 0.03);
     osc.onended = () => {
@@ -133,13 +141,16 @@ function playSweep(audio: AudioContext, start: number, step: SweepStep): void {
  * Toca um efeito. Nunca lança erro: sem Web Audio, com os sons desligados ou com o volume em zero,
  * simplesmente não faz nada. `force` ignora a chave "ligado" (usado no botão "Ouvir exemplo").
  */
-export function playSound(name: SoundName, { force = false }: { force?: boolean } = {}): void {
+export function playSound(name: SoundName, { force = false, profile }: { force?: boolean; profile?: SoundProfileId } = {}): void {
   try {
-    if (!force && !current.enabled) return;
+    // A notificação tem a sua própria chave (começa desligada) e não depende da chave dos efeitos da chamada.
+    if (name === "notify") {
+      if (!force && !current.notify) return;
+    } else if (!force && !current.enabled) return;
     if (current.volume <= 0) return;
 
     const now = Date.now();
-    if (now - (lastPlayed.get(name) ?? 0) < REPEAT_GUARD_MS) return;
+    if (now - (lastPlayed.get(name) ?? 0) < (name === "notify" ? NOTIFY_GUARD_MS : REPEAT_GUARD_MS)) return;
     if (name === "peerJoin" || name === "peerLeave") {
       if (now - lastPeerSound < PEER_GUARD_MS) return;
       lastPeerSound = now;
@@ -149,7 +160,7 @@ export function playSound(name: SoundName, { force = false }: { force?: boolean 
     const audio = getContext();
     if (!audio || !master) return;
     const start = audio.currentTime + 0.02;
-    for (const step of SOUNDS[name]) {
+    for (const step of stepsFor(name, profile ?? current.profile)) {
       if (step.kind === "note") playNote(audio, start + step.at, step);
       else playSweep(audio, start + step.at, step);
     }

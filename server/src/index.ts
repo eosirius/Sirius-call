@@ -20,6 +20,7 @@ import { avatarsRouter } from "./routes/avatars.js";
 import { invitesRouter } from "./routes/invites.js";
 import { activityRouter } from "./routes/activity.js";
 import { profileRouter } from "./routes/profile.js";
+import { callsRouter, startCallSweeper } from "./routes/calls.js";
 import { roomsRouter } from "./routes/rooms.js";
 import { tokenRouter } from "./routes/token.js";
 import { setMessageStore } from "./chat/store.js";
@@ -70,6 +71,7 @@ setInterval(() => void cleanupPhotos(db, photos).catch(() => 0), 60 * 60 * 1000)
 for (const problem of validateCatalog()) console.warn(`Conquistas: ${problem}`);
 for (const problem of validateAvatarRewards()) console.warn(`Avatares de conquista: ${problem}`);
 startActivityTracker(db, getRoomSnapshot);
+startCallSweeper();
 
 // Mensagens de texto dos canais (tabela `messages` no Postgres, ou `messages.json` em DATA_DIR).
 const messages = setMessageStore(pool ? openPgMessageStore(pool) : await openFileMessageStore(env.dataDir));
@@ -142,6 +144,7 @@ app.use("/api/avatars", avatarsRouter);
 app.use("/api/profile", requireSession, profileRouter);
 app.use("/api/activity", requireSession, activityRouter);
 app.use("/api/friends", requireSession, requireAccount, friendsRouter);
+app.use("/api/calls", requireSession, requireAccount, callsRouter);
 app.use("/api/groups", requireSession, groupsRouter);
 app.use("/api/chat-media", chatMediaRouter);
 app.use("/api/stickers", requireSession, stickersRouter);

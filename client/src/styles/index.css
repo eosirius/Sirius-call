@@ -803,6 +803,16 @@ html[data-perf="sharing"] .animate-star-pulse {
   animation: none !important;
 }
 
+/* Listas com vários banners, molduras ou figurinhas (Coleção, Perfil): tudo fica parado (a animação de SVG repinta a
+   lista inteira a cada quadro, e com 10 ou mais ao mesmo tempo isso engasga). Só o item sob o mouse ou com o foco se mexe.
+   Ponha `ui-still` direto no <ul>: assim só a cadeia do item apontado entra na regra. */
+.ui-still :is(.bn-anim, .fx-anim, .sky-anim, [class*="stk-"], [class*="sky-meteor"]) {
+  animation-play-state: paused;
+}
+.ui-still :is(:hover, :focus-within) :is(.bn-anim, .fx-anim, .sky-anim, [class*="stk-"], [class*="sky-meteor"]) {
+  animation-play-state: running;
+}
+
 /* Banner trancado na lista do Perfil: aparece parado. */
 .bn-paused .bn-anim {
   animation-play-state: paused;

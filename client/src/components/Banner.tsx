@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { memo, useId } from "react";
+import { useInView } from "../hooks/useInView";
 import { BANNER_ART } from "../lib/banners/art";
 import { avatarPhotoUrl } from "../lib/api";
 import { bannerPhotoKey, parseBanner } from "../lib/banners/catalog";
@@ -8,10 +9,13 @@ interface BannerProps {
   banner: string | null | undefined;
   /** Tamanho e forma, por exemplo "h-16 w-full". O desenho preenche o espaço (corta o excesso). */
   className?: string;
+  /** Em listas com muitos banners: só desenha o banner quando ele chega perto da tela (antes é só um espaço reservado). */
+  lazy?: boolean;
 }
 
 /** A faixa de fundo do cartão de perfil. Desenho em SVG leve (ou a foto da pessoa); os de 1 mês a 1 ano se mexem (veja styles/index.css). */
-export default function Banner({ banner, className = "h-20 w-full" }: BannerProps) {
+function Banner({ banner, className = "h-20 w-full", lazy = false }: BannerProps) {
+  const [viewRef, seen] = useInView<HTMLSpanElement>();
   const uid = useId().replace(/:/g, "");
   const id = parseBanner(banner);
   const photo = bannerPhotoKey(banner);
@@ -35,6 +39,10 @@ export default function Banner({ banner, className = "h-20 w-full" }: BannerProp
     return <span aria-hidden="true" className={`block bg-star-gradient opacity-60 ${className}`} />;
   }
 
+  if (lazy && !seen) {
+    return <span ref={viewRef} aria-hidden="true" className={`block bg-surface-900 ${className}`} />;
+  }
+
   const Art = BANNER_ART[id];
   return (
     <svg
@@ -47,3 +55,5 @@ export default function Banner({ banner, className = "h-20 w-full" }: BannerProp
     </svg>
   );
 }
+
+export default memo(Banner);

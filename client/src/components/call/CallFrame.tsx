@@ -14,6 +14,7 @@ import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChat } from "../../hooks/useChat";
 import AppFrame, { type ChatSlot, type FrameActions } from "../shell/AppFrame";
 import Toast from "../Toast";
+import { CallGroupContext } from "../../contexts/callGroupContext";
 
 /** O id do canal a partir do nome da sala ("ch:abc" -> "abc"); salas rápidas não têm canal (null). */
 export function channelIdOfRoom(room: string): string | null {
@@ -61,6 +62,8 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
     channels: group.channels.map((c) => (c.room === session.room ? { ...c, participants: live } : c)),
   });
   const inQuickRoom = session.subtitle === null;
+  // A constelação do canal em que estou (para os controles de mutar para todos).
+  const callGroup = groups?.find((g) => g.channels.some((c) => c.room === session.room)) ?? null;
 
   async function goTo(target: JoinTarget) {
     if (switching) return;
@@ -73,7 +76,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
   }
 
   return (
-    <>
+    <CallGroupContext.Provider value={callGroup}>
       <AppFrame
         user={user}
         groups={groups ? groups.map(withLive) : null}
@@ -99,6 +102,6 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
         )}
       </AppFrame>
       <Toast toast={toast} />
-    </>
+    </CallGroupContext.Provider>
   );
 }

@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 import { useAuth } from "./hooks/useAuth";
 import { useSettings } from "./hooks/useSettings";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
+import DirectCallProvider from "./components/DirectCallProvider";
+import { useDirectCall } from "./hooks/useDirectCall";
 import ChatProvider from "./components/ChatProvider";
 import FriendsProvider from "./components/FriendsProvider";
 import { useChat } from "./hooks/useChat";
@@ -63,7 +65,43 @@ function SignedInApp({ user }: { user: AuthUser }) {
   const [session, setSession] = useState<Session | null>(null);
   // Aviso para o lobby (ex.: alguém tirou você da chamada); some depois de mostrado.
   const [notice, setNotice] = useState<string | null>(null);
+
+  return (
+    <DirectCallProvider
+      user={user}
+      room={session?.room ?? null}
+      onJoin={setSession}
+      onEndedInRoom={(room, message) => {
+        setSession((current) => (current && current.room === room ? null : current));
+        setNotice(message);
+      }}
+      onNotice={setNotice}
+    >
+      <SignedInShell user={user} session={session} setSession={setSession} notice={notice} setNotice={setNotice} />
+    </DirectCallProvider>
+  );
+}
+
+interface ShellProps {
+  user: AuthUser;
+  session: Session | null;
+  setSession: (next: Session | null | ((current: Session | null) => Session | null)) => void;
+  notice: string | null;
+  setNotice: (message: string | null) => void;
+}
+
+const isCallRoom = (room: string) => room.startsWith("dc:");
+
+/** Lobby ou sala, conforme haja sessão. */
+function SignedInShell({ user, session, setSession, notice, setNotice }: ShellProps) {
   const { openChannelId, closeChat } = useChat();
+  const { call, hangup } = useDirectCall();
+
+  // Numa sala de ligação direta, a ligação acabar (desliguei pelo aviso "Cancelar", o servidor encerrou) leva de volta ao lobby.
+  const inCallRoom = session !== null && isCallRoom(session.room);
+  useEffect(() => {
+    if (inCallRoom && call === null) setSession(null);
+  }, [inCallRoom, call, setSession]);
 
   // Com o app já na tela, baixa o código da chamada nos tempos ociosos: entrar numa sala fica instantâneo.
   useEffect(() => {
@@ -89,9 +127,11 @@ function SignedInApp({ user }: { user: AuthUser }) {
       const next = await fetchToken(target);
       // O servidor limpa o nome da sala (ex.: "Geral" vira "geral"). Se for a mesma, não há o que trocar.
       if (next.room === session.room) return;
+      // Saiu da ligação direta para outra sala: a ligação acaba.
+      if (isCallRoom(session.room)) void hangup();
       setSession(next);
     },
-    [session]
+    [session, hangup, setSession]
   );
 
   // Só volta para o lobby se a sala que caiu ainda é a sala atual.
@@ -99,11 +139,13 @@ function SignedInApp({ user }: { user: AuthUser }) {
   const handleDisconnected = useCallback((room: string, removed: boolean) => {
     if (removed) setNotice("Você foi removido da chamada por alguém da tripulação.");
     setSession((current) => (current && current.room === room ? null : current));
-  }, []);
+  }, [setNotice, setSession]);
 
   // Sair da chamada: o app esmaece e o lobby entra com fade.
   async function leaveRoom() {
+    const wasCall = session !== null && isCallRoom(session.room);
     await fadeOutApp(160);
+    if (wasCall) void hangup();
     setSession(null);
   }
 

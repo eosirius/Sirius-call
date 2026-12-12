@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useChannelChat } from "../../hooks/useChat";
 import { useFriends } from "../../hooks/useFriends";
+import CallButton from "../call/CallButton";
 import ChatPanel from "./ChatPanel";
 
 /** Espelha o limite do servidor (server/src/friends/dm.ts). */
@@ -165,6 +166,16 @@ export default function DirectChat({ peer, selfId, onClose, closeLabel, layout }
         ) : undefined
       }
       restriction={restriction}
+      headerExtra={
+        peer.relation === "friend" ? (
+          <CallButton
+            friendId={peer.id}
+            friendName={peer.name}
+            onError={setError}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-300 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        ) : undefined
+      }
     />
   );
 }

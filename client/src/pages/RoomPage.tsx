@@ -5,6 +5,7 @@ import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
 import CallPanelHeader from "../components/call/CallPanelHeader";
 import ParticipantsList from "../components/call/ParticipantsList";
 import CallSounds from "../components/CallSounds";
+import VoiceMixer from "../components/call/VoiceMixer";
 import ControlBar from "../components/ControlBar";
 import MicNoiseFilter from "../components/MicNoiseFilter";
 import SharePerfMode from "../components/SharePerfMode";
@@ -85,6 +86,8 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
         {/* Toca o áudio dos outros participantes, inclusive o áudio de telas compartilhadas.
             Ensurdecer silencia tudo. */}
         <RoomAudioRenderer muted={deafened} />
+        {/* Volume e "mutar para mim" de cada pessoa (escolhas só suas). */}
+        <VoiceMixer deafened={deafened} />
         {/* Aplica o microfone, a saída de som e a câmera escolhidos antes. */}
         <DeviceSync />
         {/* Filtro de ruído avançado no microfone. */}

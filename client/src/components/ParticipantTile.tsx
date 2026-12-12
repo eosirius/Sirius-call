@@ -14,6 +14,7 @@ import Avatar from "./Avatar";
 import { MicOffIcon } from "./icons";
 import ParticipantElapsed from "./ParticipantElapsed";
 import { StarMark } from "./Logo";
+import VoiceButton from "./call/VoiceButton";
 
 interface ParticipantTileProps {
   trackRef: TrackReferenceOrPlaceholder;
@@ -34,7 +35,7 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
 
   return (
     <div
-      className={`ui-tile relative aspect-video overflow-hidden rounded-xl bg-surface-800 transition-shadow duration-150 ${
+      className={`ui-tile group/tile relative aspect-video overflow-hidden rounded-xl bg-surface-800 transition-shadow duration-150 ${
         isSpeaking ? "speaking-glow" : "tile-rim"
       }`}
     >
@@ -50,6 +51,8 @@ export default function ParticipantTile({ trackRef }: ParticipantTileProps) {
           <Avatar avatar={avatar} name={name} frame={frame} animateFrame className="h-20 w-20 text-3xl max-sm:group-data-[dense=true]:h-11 max-sm:group-data-[dense=true]:w-11 max-sm:group-data-[dense=true]:text-lg sm:h-24 sm:w-24" />
         </div>
       )}
+
+      {!participant.isLocal && <VoiceButton identity={participant.identity} name={name} variant="tile" />}
 
       {/* Estrelinha que pulsa enquanto a pessoa fala. */}
       {isSpeaking && <StarMark className="absolute right-2 top-2 h-6 w-6 animate-star-pulse" />}

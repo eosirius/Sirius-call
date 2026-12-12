@@ -10,6 +10,7 @@ import AudioVideoTab from "./AudioVideoTab";
 import CollectionTab from "./CollectionTab";
 import ProfileTab from "./ProfileTab";
 import ScreenShareTab from "./ScreenShareTab";
+import SoundsTab from "./SoundsTab";
 import { SETTINGS_TABS, scopeOfTab, type SettingsScope, type SettingsTabId } from "./settingsTabs";
 
 const SCOPE_TITLE: Record<SettingsScope, string> = { app: "Configurações", call: "Configurações da chamada" };
@@ -158,6 +159,8 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
                 <AppearanceTab />
               ) : current.id === "collection" ? (
                 <CollectionTab />
+              ) : current.id === "sounds" ? (
+                <SoundsTab />
               ) : current.id === "app" ? (
                 <AppTab />
               ) : current.id === "audio-video" ? (

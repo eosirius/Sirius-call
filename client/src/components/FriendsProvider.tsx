@@ -16,6 +16,7 @@ import {
   type Presence,
 } from "../lib/api";
 import { samePayload } from "../lib/samePayload";
+import { playSound } from "../lib/sounds/engine";
 
 const POLL_MS = 5000;
 
@@ -28,6 +29,16 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
   const { store } = useChat();
   const [overview, setOverview] = useState<FriendsOverview | null>(null);
   const mounted = useRef(true);
+
+  // Pedido de amizade ou solicitação de mensagem nova: toca o som de notificação (se ligado). A primeira consulta só marca o ponto de partida.
+  const seenIncoming = useRef<{ friends: number; requests: number } | null>(null);
+  useEffect(() => {
+    if (!overview) return;
+    const now = { friends: overview.incoming.length, requests: overview.messageRequests.length };
+    const before = seenIncoming.current;
+    seenIncoming.current = now;
+    if (before && (now.friends > before.friends || now.requests > before.requests)) playSound("notify");
+  }, [overview]);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;

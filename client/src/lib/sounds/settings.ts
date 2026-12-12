@@ -1,18 +1,35 @@
 const STORAGE_KEY = "discord-lite:sound-settings";
 
-/** Escolhas dos efeitos sonoros (entrar, sair, mutar, compartilhar). */
+/** O "jeito" dos efeitos: o padrão (sinos de cristal), suave e discreto, ou grave. */
+export type SoundProfile = "default" | "soft" | "deep";
+
+export const SOUND_PROFILES: { id: SoundProfile; name: string; description: string }[] = [
+  { id: "default", name: "Padrão", description: "Sinos de cristal, claros e alegres." },
+  { id: "soft", name: "Suave e discreto", description: "Bem baixinho, curto e sem eco: quase um toque. Ótimo para não chamar atenção." },
+  { id: "deep", name: "Grave", description: "Mais graves e redondos, com o corpo de uma nota baixa. Soma bem com fones e caixas de som." },
+];
+
+/** Escolhas dos efeitos sonoros (entrar, sair, mutar, compartilhar) e do som de notificação. */
 export interface SoundSettings {
   enabled: boolean;
   /** Volume dos efeitos, de 0 a 1 (só dos efeitos; não mexe no volume da chamada). */
   volume: number;
+  /** O jeito dos efeitos (e também do som de notificação). */
+  profile: SoundProfile;
+  /** Som de notificação (mensagem nova, pedido de amizade). Começa DESLIGADO: só toca se a pessoa ligar. */
+  notify: boolean;
 }
 
-export const DEFAULT_SOUND_SETTINGS: SoundSettings = { enabled: true, volume: 0.6 };
+export const DEFAULT_SOUND_SETTINGS: SoundSettings = { enabled: true, volume: 0.6, profile: "default", notify: false };
 
 function clampVolume(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.min(1, Math.max(0, value))
     : DEFAULT_SOUND_SETTINGS.volume;
+}
+
+function asProfile(value: unknown): SoundProfile {
+  return value === "soft" || value === "deep" || value === "default" ? value : DEFAULT_SOUND_SETTINGS.profile;
 }
 
 /** Lê as escolhas salvas. Qualquer dado estranho cai de volta no padrão. */
@@ -22,10 +39,12 @@ export function loadSoundSettings(): SoundSettings {
     if (!raw) return DEFAULT_SOUND_SETTINGS;
     const data: unknown = JSON.parse(raw);
     if (data && typeof data === "object") {
-      const { enabled, volume } = data as Record<string, unknown>;
+      const { enabled, volume, profile, notify } = data as Record<string, unknown>;
       return {
         enabled: typeof enabled === "boolean" ? enabled : DEFAULT_SOUND_SETTINGS.enabled,
         volume: clampVolume(volume),
+        profile: asProfile(profile),
+        notify: typeof notify === "boolean" ? notify : DEFAULT_SOUND_SETTINGS.notify,
       };
     }
   } catch {

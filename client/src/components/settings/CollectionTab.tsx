@@ -92,7 +92,7 @@ function BannerThumb({
         onClick={() => (locked ? onPreview() : onChoose(selected ? null : item.id))}
         className="block h-full w-full outline-none transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
       >
-        <Banner banner={id} className="h-full w-full" />
+        <Banner banner={id} className="h-full w-full" lazy />
       </button>
       {locked && <LockChip text={lockText} />}
       {selected && (
@@ -174,7 +174,7 @@ function RewardChip({ reward, unlocked, avatar, name, onPreview }: { reward: Rew
       className="flex items-center gap-2 rounded-lg bg-surface-900 py-1 pl-1 pr-2.5 text-left outline-none transition hover:bg-surface-600/50 focus-visible:ring-2 focus-visible:ring-accent"
     >
       <span className={`bn-paused relative flex h-7 shrink-0 items-center justify-center overflow-hidden ${reward.type === "banner" ? "w-14 rounded" : "w-7"}`}>
-        {reward.type === "banner" && <Banner banner={reward.id} className="h-full w-full" />}
+        {reward.type === "banner" && <Banner banner={reward.id} className="h-full w-full" lazy />}
         {reward.type === "frame" && <Avatar avatar={avatar} name={name} frame={reward.id} className="h-5 w-5 text-[9px]" />}
         {reward.type === "badge" && <Badge badge={reward.id} compact className="!px-1" />}
       </span>
@@ -342,9 +342,9 @@ function ThemesCategory() {
       count={`${THEMES.length + BASIC_THEMES.length} abertos`}
     >
       <h5 className="text-xs font-semibold uppercase text-gray-400">Temas principais</h5>
-      <ul className="grid gap-3 sm:grid-cols-2">{THEMES.map((t) => card(t.id, t.name, t.description))}</ul>
+      <ul className="ui-still grid gap-3 sm:grid-cols-2">{THEMES.map((t) => card(t.id, t.name, t.description))}</ul>
       <h5 className="pt-1 text-xs font-semibold uppercase text-gray-400">Cores básicas</h5>
-      <ul className="grid gap-3 sm:grid-cols-2">{BASIC_THEMES.map((t) => card(t.id, t.name, t.description))}</ul>
+      <ul className="ui-still grid gap-3 sm:grid-cols-2">{BASIC_THEMES.map((t) => card(t.id, t.name, t.description))}</ul>
     </CategoryBlock>
   );
 }
@@ -434,7 +434,7 @@ function StickersCategory({ rare, error, reload }: { rare: RareStickerState[] | 
       ) : !rare ? (
         <p className="text-sm text-gray-400">Carregando as figurinhas...</p>
       ) : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="ui-still grid grid-cols-2 gap-3 sm:grid-cols-3">
           {RARE_STICKERS.map((info) => {
             const state = byId.get(info.id);
             const unlocked = state?.unlocked === true;
@@ -664,7 +664,7 @@ export default function CollectionTab() {
           {groups.season.length > 0 && (
             <>
               <h5 className="text-xs font-semibold text-amber-300">Temporada e eventos (têm prazo)</h5>
-              <ul className="space-y-2">
+              <ul className="ui-still space-y-2">
                 {groups.season.map((a) => (
                   <AchievementCard key={a.id} a={a} now={collection.now} avatar={user.avatar} name={user.displayName} onPreview={setPreview} />
                 ))}
@@ -672,7 +672,7 @@ export default function CollectionTab() {
             </>
           )}
           <h5 className="pt-1 text-xs font-semibold text-gray-300">Metas de uso (sem prazo)</h5>
-          <ul className="space-y-2">
+          <ul className="ui-still space-y-2">
             {groups.usage.map((a) => (
               <AchievementCard key={a.id} a={a} now={collection.now} avatar={user.avatar} name={user.displayName} onPreview={setPreview} />
             ))}
@@ -690,7 +690,7 @@ export default function CollectionTab() {
           count={`${bannersOpen} de ${bannersTotal}`}
         >
           <h5 className="text-xs font-semibold uppercase text-gray-400">Por tempo de conta</h5>
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="ui-still grid gap-3 sm:grid-cols-2">
             {timeBanners.map((item) => (
               <li key={item.id}>
                 <BannerThumb
@@ -708,7 +708,7 @@ export default function CollectionTab() {
           {achievementBanners.length > 0 && (
             <>
               <h5 className="pt-1 text-xs font-semibold uppercase text-gray-400">Por conquista</h5>
-              <ul className="grid gap-3 sm:grid-cols-2">
+              <ul className="ui-still grid gap-3 sm:grid-cols-2">
                 {achievementBanners.map((item) => (
                   <li key={item.id}>
                     <BannerThumb
@@ -739,7 +739,7 @@ export default function CollectionTab() {
           count={`${framesOpen} de ${collection.frames.items.length}`}
         >
           <h5 className="text-xs font-semibold uppercase text-gray-400">Por tempo de conta</h5>
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <ul className="ui-still grid grid-cols-2 gap-3 sm:grid-cols-3">
             {timeFrames.map((item) => (
               <li key={item.id} className="flex flex-col items-center rounded-xl bg-surface-800 p-2.5 text-center">
                 <FrameThumb
@@ -759,7 +759,7 @@ export default function CollectionTab() {
           {achievementFrames.length > 0 && (
             <>
               <h5 className="pt-1 text-xs font-semibold uppercase text-gray-400">Por conquista</h5>
-              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <ul className="ui-still grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {achievementFrames.map((item) => (
                   <li key={item.id} className="flex flex-col items-center rounded-xl bg-surface-800 p-2.5 text-center">
                     <FrameThumb

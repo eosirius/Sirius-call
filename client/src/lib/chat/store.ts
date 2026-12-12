@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatPage, ChatReaction } from "../api";
+import type { ChatMessage, ChatPage, ChatReaction, DirectCallEvent } from "../api";
 import { isDirectChannel } from "./direct";
 
 // O estado do chat no navegador: mensagens de cada canal, quantas ainda não foram lidas e se a conexão
@@ -40,12 +40,15 @@ export class ChatStore {
   private unread = new Map<string, number>();
   private listeners = new Set<() => void>();
   private friendsListeners = new Set<() => void>();
+  private callListeners = new Set<(event: DirectCallEvent) => void>();
   private selfId: string | null = null;
   private activeChannel: string | null = null;
   private connectionState: Connection = "connecting";
   private totalUnread = 0;
   /** Canais de constelações silenciadas: não contam não lidas. */
   private muted: ReadonlySet<string> = new Set();
+  /** Chamado quando chega uma mensagem de outra pessoa que não está à vista (o app toca o som de notificação, se estiver ligado). */
+  private notifier: (() => void) | null = null;
 
   constructor(private readonly isVisible: () => boolean = () => typeof document === "undefined" || !document.hidden) {}
 
@@ -61,6 +64,16 @@ export class ChatStore {
     this.friendsListeners.add(listener);
     return () => this.friendsListeners.delete(listener);
   };
+
+  /** Quem quer saber das ligações diretas (tocando, atendida, encerrada). */
+  onCallEvent = (listener: (event: DirectCallEvent) => void): (() => void) => {
+    this.callListeners.add(listener);
+    return () => this.callListeners.delete(listener);
+  };
+
+  signalCall(event: DirectCallEvent): void {
+    for (const listener of [...this.callListeners]) listener(event);
+  }
 
   /** Pede para a lista de amigos consultar o servidor de novo. */
   signalFriends(): void {
@@ -83,6 +96,10 @@ export class ChatStore {
   }
 
   // ---- Escrita ----
+
+  setNotifier(fn: (() => void) | null): void {
+    this.notifier = fn;
+  }
 
   setSelf(id: string | null): void {
     this.selfId = id;
@@ -177,9 +194,11 @@ export class ChatStore {
     if (isDirectChannel(channelId)) {
       // As não lidas das conversas diretas são contadas pelo servidor (valem também para o que chegou com o app fechado).
       this.signalFriends();
+      if (!mine && !seen) this.notifier?.();
     } else if (!mine && !seen && !this.muted.has(channelId)) {
       this.unread.set(channelId, (this.unread.get(channelId) ?? 0) + 1);
       this.totalUnread += 1;
+      this.notifier?.();
     }
     this.emit();
   }

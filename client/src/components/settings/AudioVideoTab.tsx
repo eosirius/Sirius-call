@@ -3,7 +3,7 @@ import { useMaybeRoomContext } from "@livekit/components-react";
 import { supportsOutputSelection, useMediaDevices } from "../../hooks/useMediaDevices";
 import { useSettings } from "../../hooks/useSettings";
 import { useNoiseFilterState, type NoiseFilterState } from "../../lib/audio/noiseFilterStatus";
-import { playSound } from "../../lib/sounds/engine";
+import SoundsSection from "./SoundsSection";
 import {
   toAudioProcessing,
   withDevice,
@@ -29,7 +29,7 @@ const NOISE_FILTER_STATUS: Record<NoiseFilterState, string | null> = {
 export default function AudioVideoTab() {
   // Fora de uma chamada (lobby) não há sala: as escolhas só são salvas e valem ao entrar.
   const room = useMaybeRoomContext();
-  const { devices: prefs, setDevices: setPrefs, sounds, setSounds } = useSettings();
+  const { devices: prefs, setDevices: setPrefs } = useSettings();
   const [error, setError] = useState<string | null>(null);
   const noiseFilterState = useNoiseFilterState();
   const noiseFilterStatus = prefs.advancedNoiseFilter ? NOISE_FILTER_STATUS[noiseFilterState] : null;
@@ -178,54 +178,7 @@ export default function AudioVideoTab() {
         </p>
       </section>
 
-      <section>
-        <h3 className="mb-2 text-xs font-semibold uppercase text-gray-300">Efeitos sonoros</h3>
-        <label className="flex cursor-pointer items-start gap-3 rounded px-1 py-1 hover:bg-surface-600">
-          <input
-            type="checkbox"
-            className="mt-1"
-            checked={sounds.enabled}
-            onChange={(e) => setSounds({ ...sounds, enabled: e.target.checked })}
-          />
-          <span>
-            Tocar sons do Sirius-call
-            <span className="block text-xs text-gray-400">
-              Entrar e sair da chamada, alguém chegar ou sair, mutar, ensurdecer e compartilhar a tela. Desmarque para silenciar tudo.
-            </span>
-          </span>
-        </label>
-
-        <div className={`mt-2 flex items-center gap-3 px-1 ${sounds.enabled ? "" : "opacity-50"}`}>
-          <label htmlFor="setting-sound-volume" className="shrink-0 text-sm text-gray-300">
-            Volume dos efeitos
-          </label>
-          <input
-            id="setting-sound-volume"
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            disabled={!sounds.enabled}
-            value={Math.round(sounds.volume * 100)}
-            onChange={(e) => setSounds({ ...sounds, volume: Number(e.target.value) / 100 })}
-            onPointerUp={() => playSound("peerJoin")}
-            onKeyUp={() => playSound("peerJoin")}
-            className="min-w-0 flex-1 accent-accent"
-          />
-          <span className="w-10 shrink-0 text-right text-sm tabular-nums text-gray-400">
-            {Math.round(sounds.volume * 100)}%
-          </span>
-        </div>
-
-        <button
-          type="button"
-          disabled={!sounds.enabled}
-          onClick={() => playSound("selfJoin")}
-          className="mt-2 rounded bg-surface-600 px-3 py-1 text-xs transition hover:bg-surface-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Ouvir exemplo
-        </button>
-      </section>
+      <SoundsSection />
     </div>
   );
 }

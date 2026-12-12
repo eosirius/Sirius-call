@@ -334,6 +334,14 @@ export async function setMemberRole(
   });
 }
 
+/** Registra, depois de dar certo, que alguém foi mutado para todos numa chamada. */
+export async function recordCallMute(db: DbStore, actorId: string, groupId: string, targetId: string, now: number = Date.now()): Promise<void> {
+  await db.update((data) => {
+    const group = data.groups.find((g) => g.id === groupId);
+    if (group) pushAudit(data, group, { at: now, action: "call.mute", actorId, targetId });
+  });
+}
+
 /** Registra, depois de dar certo, que alguém foi tirado de uma chamada (a ação em si não muda dado nenhum). */
 export async function recordCallDisconnect(db: DbStore, actorId: string, groupId: string, targetId: string, now: number = Date.now()): Promise<void> {
   await db.update((data) => {

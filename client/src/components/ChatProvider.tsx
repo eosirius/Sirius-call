@@ -3,6 +3,7 @@ import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
 import { deleteChatMessage, fetchChatMessages, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
 import { ChatStore } from "../lib/chat/store";
 import { runChatStream } from "../lib/chat/stream";
+import { playSound } from "../lib/sounds/engine";
 
 const PAGE_SIZE = 50;
 
@@ -49,6 +50,12 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     store.setSelf(user.id);
   }, [store, user.id]);
 
+  // Som de notificação (só toca se a pessoa ligou em Configurações → Sons).
+  useEffect(() => {
+    store.setNotifier(() => playSound("notify"));
+    return () => store.setNotifier(null);
+  }, [store]);
+
   // Conexão de tempo real: abre ao entrar no app, reconecta sozinha, fecha ao sair.
   useEffect(() => {
     const controller = new AbortController();
@@ -62,6 +69,7 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         onRemoved: (channelId, id) => store.removeMessage(channelId, id),
         onReaction: (channelId, id, reactions) => store.setReactions(channelId, id, reactions),
         onFriends: () => store.signalFriends(),
+        onCall: (event) => store.signalCall(event),
         onDisconnected: () => store.setConnection("offline"),
       },
       controller.signal

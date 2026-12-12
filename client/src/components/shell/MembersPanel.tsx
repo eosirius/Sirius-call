@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
-import { disconnectMember, type Group } from "../../lib/api";
+import { disconnectMember, muteMember, type Group } from "../../lib/api";
 import { can, roleRank } from "../../lib/roles";
 import Avatar from "../Avatar";
 import FriendAction, { accountIdOf } from "../friends/FriendAction";
@@ -131,7 +131,16 @@ export default function MembersPanel({ group, onClose, onChanged, besideMembers 
                           <ProfileCard name={p.name} avatar={p.avatar} banner={p.banner} frame={p.frame} badge={p.badge} role={p.role} subtitle={`em # ${channel.name}`} />
                           {accountIdOf(p.identity) && <FriendAction userId={accountIdOf(p.identity)!} />}
                           {group && can(group, "calls.disconnect") && roleRank(group.role) > roleRank(p.role ?? "member") && (
-                            <div className="mt-1.5 flex justify-end">
+                            <div className="mt-1.5 flex justify-end gap-1">
+                              <ConfirmButton
+                                label="Mutar para todos"
+                                confirmLabel="Mutar para todos?"
+                                onConfirm={() =>
+                                  void disconnect.run(async () => {
+                                    await muteMember(group.id, p.identity.split(".")[0]);
+                                  }, "Não foi possível mutar agora.")
+                                }
+                              />
                               <ConfirmButton
                                 label="Tirar da chamada"
                                 confirmLabel="Tirar da chamada?"

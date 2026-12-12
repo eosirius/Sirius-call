@@ -1,4 +1,4 @@
-import { ApiError, openChatStream, type ChatMessage, type ChatReaction } from "../api";
+import { ApiError, openChatStream, type ChatMessage, type ChatReaction, type DirectCallEnd, type DirectCallEvent, type DirectCallView } from "../api";
 import { createSseParser, type SseEvent } from "./sse";
 
 export type ChatEvent =
@@ -6,7 +6,8 @@ export type ChatEvent =
   | { type: "message"; message: ChatMessage }
   | { type: "removed"; channelId: string; id: number }
   | { type: "reaction"; channelId: string; id: number; reactions: ChatReaction[] }
-  | { type: "friends" };
+  | { type: "friends" }
+  | { type: "call"; event: DirectCallEvent };
 
 function isMessage(value: unknown): value is ChatMessage {
   if (typeof value !== "object" || value === null) return false;
@@ -31,6 +32,17 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
   }
   if (event.event === "ready") return { type: "ready" };
   if (event.event === "friends") return { type: "friends" };
+  if (event.event === "call") {
+    const d = data as { type?: unknown; call?: unknown; id?: unknown; reason?: unknown; peerName?: unknown } | null;
+    if (d?.type === "update" && typeof d.call === "object" && d.call !== null && typeof (d.call as DirectCallView).id === "string") {
+      return { type: "call", event: { type: "update", call: d.call as DirectCallView } };
+    }
+    const reasons: DirectCallEnd[] = ["declined", "canceled", "missed", "hangup", "expired"];
+    if (d?.type === "ended" && typeof d.id === "string" && reasons.includes(d.reason as DirectCallEnd)) {
+      return { type: "call", event: { type: "ended", id: d.id, reason: d.reason as DirectCallEnd, peerName: typeof d.peerName === "string" ? d.peerName : "Alguém" } };
+    }
+    return null;
+  }
   if (event.event === "message") {
     const message = (data as { message?: unknown } | null)?.message;
     return isMessage(message) ? { type: "message", message } : null;
@@ -65,6 +77,8 @@ export interface StreamHandlers {
   onReaction: (channelId: string, id: number, reactions: ChatReaction[]) => void;
   /** Algo mudou na lista de amigos (pedido, amizade, status): o app consulta de novo. */
   onFriends: () => void;
+  /** Uma ligação direta tocou, foi atendida ou acabou. */
+  onCall: (event: DirectCallEvent) => void;
   onDisconnected: () => void;
 }
 
@@ -109,6 +123,7 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
           handlers.onReady();
         } else if (event.type === "message") handlers.onMessage(event.message);
         else if (event.type === "friends") handlers.onFriends();
+        else if (event.type === "call") handlers.onCall(event.event);
         else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions);
         else handlers.onRemoved(event.channelId, event.id);
       });

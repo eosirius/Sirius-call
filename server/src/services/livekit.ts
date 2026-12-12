@@ -216,6 +216,55 @@ export async function removeSubjectFromRooms(roomNames: string[], subjectId: str
   return result;
 }
 
+/** O que aconteceu ao mutar alguém para todos: quantos microfones foram mutados e se alguma consulta falhou. */
+export interface MuteResult {
+  muted: number;
+  /** Alguma sala não pôde ser consultada ou algum microfone não pôde ser mutado. */
+  failed: boolean;
+  /** A pessoa estava numa chamada (mesmo que o microfone já estivesse mutado). */
+  found: boolean;
+}
+
+/** 2 = TrackSource.MICROPHONE no protocolo do LiveKit. */
+const MICROPHONE_SOURCE = 2;
+
+/**
+ * MUTAR PARA TODOS: silencia o microfone da pessoa nas salas dadas (todas as abas dela). É um "mutar" do servidor: vale para
+ * todo mundo na sala; a própria pessoa pode ligar o microfone de novo quando quiser (como no Discord sem "mute forçado").
+ * Consulta cada sala na hora (sem o cache). Sala inexistente (ninguém nela) não é falha.
+ */
+export async function muteSubjectInRooms(roomNames: string[], subjectId: string): Promise<MuteResult> {
+  const result: MuteResult = { muted: 0, failed: false, found: false };
+  await Promise.all(
+    roomNames.map(async (room) => {
+      let participants: Awaited<ReturnType<typeof roomService.listParticipants>>;
+      try {
+        participants = await roomService.listParticipants(room);
+      } catch (err) {
+        if ((err as { status?: number }).status !== 404) result.failed = true;
+        return;
+      }
+      await Promise.all(
+        participants
+          .filter((p) => belongsTo(p.identity, subjectId) && !isPhoneScreenIdentity(p.identity))
+          .map(async (p) => {
+            result.found = true;
+            for (const track of p.tracks ?? []) {
+              if (track.source !== MICROPHONE_SOURCE || track.muted) continue;
+              try {
+                await roomService.mutePublishedTrack(room, p.identity, track.sid, true);
+                result.muted += 1;
+              } catch {
+                result.failed = true;
+              }
+            }
+          })
+      );
+    })
+  );
+  return result;
+}
+
 /**
  * Confere as credenciais do LiveKit ao iniciar e escreve o resultado no log, sem revelar o segredo:
  * só o tamanho e uma "impressão digital" curta, que dá para comparar entre o seu PC e o Render

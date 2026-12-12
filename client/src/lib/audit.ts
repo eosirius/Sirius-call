@@ -17,6 +17,8 @@ export function describeAudit(entry: AuditEntry): string {
       return entry.detail === "moderator" ? `${actor} promoveu ${target} a Oficial` : `${actor} tirou o cargo de Oficial de ${target}`;
     case "call.disconnect":
       return `${actor} tirou ${target} da chamada`;
+    case "call.mute":
+      return `${actor} mutou ${target} para todos na chamada`;
     case "member.kick":
       return `${actor} expulsou ${target} da constelação`;
     case "member.ban":

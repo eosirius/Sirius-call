@@ -4,6 +4,7 @@ import type { Channel, Friend, FriendPerson, Group, MessageRequest, Presence } f
 import type { HomeView } from "../../lib/friends/home";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
+import CallButton from "../call/CallButton";
 import ConfirmButton from "../groups/ConfirmButton";
 import { ChatIcon, SearchIcon, UserPlusIcon, UsersIcon } from "../icons";
 import SkeletonRows from "../Skeleton";
@@ -254,6 +255,13 @@ export default function FriendsHome({ view, onView, groups, busy, onOpenDirect, 
               Entrar
             </button>
           )}
+          <CallButton
+            friendId={friend.id}
+            friendName={friend.name}
+            offline={friend.status === "offline"}
+            onError={(message) => setNotice({ kind: "error", text: message })}
+            className={roundButton}
+          />
           <button type="button" onClick={() => onOpenDirect(friend.dm.channelId)} aria-label={`Mensagem para ${friend.name}`} title="Mensagem" className={roundButton}>
             <ChatIcon className="h-4 w-4" />
           </button>

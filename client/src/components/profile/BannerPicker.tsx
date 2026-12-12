@@ -59,7 +59,7 @@ function BannerOption({
       >
         {/* Trancado também aparece nítido (e parado, para não pesar): a prévia em movimento fica no botão de ampliar. */}
         <span className={`relative block ${locked ? "bn-paused" : ""}`}>
-          <Banner banner={id} className="h-16 w-full" />
+          <Banner banner={id} className="h-16 w-full" lazy />
           {locked && (
             <span className="absolute bottom-1 left-1 inline-flex max-w-[80%] items-center gap-1 rounded-full bg-surface-900/80 px-1.5 py-0.5 text-[10px] font-medium text-gray-200">
               <LockIcon className="h-2.5 w-2.5 shrink-0" />
@@ -211,7 +211,7 @@ export default function BannerPicker({ overview, disabled, onChoose, onUpload, o
         <h4 id="banner-free-title" className="text-xs font-semibold uppercase text-gray-400">
           Cenas do céu (livres)
         </h4>
-        <ul className="grid grid-cols-2 gap-2">
+        <ul className="ui-still grid grid-cols-2 gap-2">
           {presets.map((item) => (
             <BannerOption key={item.id} item={item} selected={overview.banner === item.id} disabled={disabled} hint="" onChoose={onChoose} onPreview={onPreview} />
           ))}
@@ -225,7 +225,7 @@ export default function BannerPicker({ overview, disabled, onChoose, onUpload, o
         <p className="text-xs text-gray-400">
           Com 3 e 7 dias os banners são calmos. A cada mês, de 1 mês até 1 ano, vem um novo, com movimento cada vez mais intenso. A Coleção mostra tudo o que falta.
         </p>
-        <ul className="grid grid-cols-2 gap-2">
+        <ul className="ui-still grid grid-cols-2 gap-2">
           {rewards.map((item) => (
             <BannerOption key={item.id} item={item} selected={overview.banner === item.id} disabled={disabled} hint="" onChoose={onChoose} onPreview={onPreview} />
           ))}
@@ -240,7 +240,7 @@ export default function BannerPicker({ overview, disabled, onChoose, onUpload, o
           <p className="text-xs text-gray-400">
             Banners que vêm de metas de uso e de eventos de temporada. O botão de ampliar mostra a prévia, mesmo antes de conquistar; a aba Coleção tem os requisitos e o progresso.
           </p>
-          <ul className="grid grid-cols-2 gap-2">
+          <ul className="ui-still grid grid-cols-2 gap-2">
             {achievements.map((item) => (
               <BannerOption
                 key={item.id}

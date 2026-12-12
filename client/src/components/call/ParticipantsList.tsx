@@ -7,6 +7,7 @@ import { isPhoneScreenIdentity } from "../../lib/phoneScreen";
 import { frameFromMetadata } from "../../lib/frames/catalog";
 import Avatar from "../Avatar";
 import { MicOffIcon } from "../icons";
+import VoiceButton from "./VoiceButton";
 
 function Row({ participant }: { participant: Participant }) {
   const micRef = useMemo(() => ({ participant, source: Track.Source.Microphone }), [participant]);
@@ -25,6 +26,7 @@ function Row({ participant }: { participant: Participant }) {
         {participant.isLocal && <span className="text-gray-400"> (você)</span>}
       </span>
       {muted && <MicOffIcon className="h-4 w-4 shrink-0 text-red-400" />}
+      {!participant.isLocal && <VoiceButton identity={participant.identity} name={name} variant="row" />}
     </li>
   );
 }

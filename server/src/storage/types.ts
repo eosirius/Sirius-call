@@ -198,6 +198,7 @@ export interface BanRecord {
 export type AuditAction =
   | "role.set"
   | "call.disconnect"
+  | "call.mute"
   | "member.kick"
   | "member.ban"
   | "member.unban"
