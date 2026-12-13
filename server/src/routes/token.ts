@@ -5,7 +5,8 @@ import { nameInGroup } from "../groups/nicknames.js";
 import { sanitizeRoomName } from "../lib/validate.js";
 import { getCallRegistry } from "./calls.js";
 import { getPublicProfile } from "../profile/profile.js";
-import { createRoomToken } from "../services/livekit.js";
+import { createRoomToken, type PublishAccess } from "../services/livekit.js";
+import { callAccessOf } from "../services/groupAccess.js";
 import { getDb } from "../storage/database.js";
 
 export const tokenRouter = Router();
@@ -24,6 +25,8 @@ tokenRouter.post("/", async (req, res, next) => {
     let room: string;
     let title: string;
     let subtitle: string | null = null;
+    // O que a pessoa pode publicar na chamada (nos canais de constelação vem do cargo; no resto, tudo).
+    let access: PublishAccess = { speak: true, video: true };
 
     if (typeof req.body?.callId === "string") {
       // Ligação direta: só quem faz parte dela (e quem recebe só depois de atender). Mesma resposta para "não existe" e "não é sua".
@@ -46,6 +49,12 @@ tokenRouter.post("/", async (req, res, next) => {
         res.status(404).json({ error: "Canal não encontrado." });
         return;
       }
+      const callAccess = callAccessOf(found.group, auth.subjectId);
+      if (!callAccess?.connect) {
+        res.status(403).json({ error: "Seu cargo nesta constelação não permite entrar nas chamadas." });
+        return;
+      }
+      access = { speak: callAccess.speak, video: callAccess.video };
       room = channelRoomName(found.channel.id);
       title = `# ${found.channel.name}`;
       subtitle = found.group.name;
@@ -66,8 +75,9 @@ tokenRouter.post("/", async (req, res, next) => {
       username,
       room,
       profile: getPublicProfile(getDb(), auth),
+      access,
     });
-    res.json({ token, url: env.livekitUrl, room, username, title, subtitle });
+    res.json({ token, url: env.livekitUrl, room, username, title, subtitle, canSpeak: access.speak, canVideo: access.video });
   } catch (err) {
     next(err);
   }
@@ -91,6 +101,11 @@ tokenRouter.post("/screen", async (req, res, next) => {
       const found = findChannelForMember(getDb(), auth.subjectId, channelIdOfRoom(requested));
       if (!found) {
         res.status(404).json({ error: "Canal não encontrado." });
+        return;
+      }
+      const callAccess = callAccessOf(found.group, auth.subjectId);
+      if (!callAccess?.connect || !callAccess.video) {
+        res.status(403).json({ error: "Seu cargo nesta constelação não permite transmitir a tela." });
         return;
       }
       room = channelRoomName(found.channel.id);

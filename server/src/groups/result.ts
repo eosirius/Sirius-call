@@ -12,7 +12,9 @@ export type GroupError =
   | "guest"
   | "banned"
   | "bad-confirm"
-  | "target-limit";
+  | "target-limit"
+  | "duplicate"
+  | "bad-input";
 
 export type GroupResult<T> = { ok: true; value: T } | { ok: false; error: GroupError };
 

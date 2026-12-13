@@ -35,6 +35,16 @@ export function describeAudit(entry: AuditEntry): string {
       return `${actor} criou o canal ${channel}`;
     case "channel.delete":
       return `${actor} apagou o canal ${channel}`;
+    case "channel.rename":
+      return `${actor} renomeou o canal ${entry.detail ?? ""}`.trim();
+    case "role.create":
+      return `${actor} criou o cargo ${entry.detail ?? ""}`.trim();
+    case "role.edit":
+      return `${actor} editou o cargo ${entry.detail ?? ""}`.trim();
+    case "role.delete":
+      return `${actor} apagou o cargo ${entry.detail ?? ""}`.trim();
+    case "role.assign":
+      return `${actor} deu a ${target} os cargos: ${entry.detail ?? "nenhum"}`;
     case "invite.revoke":
       return `${actor} revogou um convite criado por ${target}`;
     case "message.remove":

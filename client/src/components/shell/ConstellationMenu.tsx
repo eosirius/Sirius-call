@@ -4,7 +4,8 @@ import { deleteChannel, deleteGroup, leaveGroup, type AuthUser, type Group } fro
 import { can } from "../../lib/roles";
 import ConfirmButton from "../groups/ConfirmButton";
 import NicknameDialog from "../groups/NicknameDialog";
-import { BoltIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, CheckIcon, ChevronDownIcon, CrownIcon, PencilIcon, PlusIcon, UsersIcon } from "../icons";
+import RolesDialog from "../roles/RolesDialog";
 import ConstellationGlyph from "./ConstellationGlyph";
 import GroupIcon from "../groups/GroupIcon";
 import { peopleInCall } from "./ConstellationRail";
@@ -48,6 +49,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nicknameFor, setNicknameFor] = useState<Group | null>(null);
+  const [rolesFor, setRolesFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -240,6 +242,21 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
                   </button>
                 )}
 
+                {can(viewed, "roles.manage") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      setRolesFor(viewed.id);
+                    }}
+                    className={item}
+                  >
+                    <CrownIcon className="h-5 w-5 shrink-0 text-gray-300" />
+                    <span>Cargos</span>
+                  </button>
+                )}
+
                 {can(viewed, "channels.delete") && viewed.channels.length > 1 && (
                   <>
                     <p className="px-2.5 pt-2 text-xs text-gray-400">Apagar canais</p>
@@ -290,6 +307,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
       </Presence>
 
       {nicknameFor && <NicknameDialog group={nicknameFor} accountName={user.displayName} onClose={() => setNicknameFor(null)} onSaved={onChanged} />}
+      {rolesFor && viewed && viewed.id === rolesFor && <RolesDialog group={viewed} onClose={() => setRolesFor(null)} onChanged={onChanged} />}
     </div>
   );
 }

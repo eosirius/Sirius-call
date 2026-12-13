@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
+import { CallGroupContext } from "../contexts/callGroupContext";
+import { can } from "../lib/roles";
 import { useLocalParticipant } from "@livekit/components-react";
 import { useCallSignals } from "../hooks/useCallSignals";
 import { useChat, useTotalUnread } from "../hooks/useChat";
@@ -58,6 +60,10 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useTotalUnread();
   const friends = useFriends();
+  // O cargo pode limitar a chamada (microfone, câmera e tela). O servidor também barra no LiveKit; aqui só se explica e se apaga o botão.
+  const callGroup = useContext(CallGroupContext);
+  const maySpeak = !callGroup || can(callGroup, "call.speak");
+  const mayVideo = !callGroup || can(callGroup, "call.video");
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const { screenShare: shareSettings, devices } = useSettings();
   // Aviso neutro (não é erro): explica, por exemplo, que o celular não consegue compartilhar a tela. Dura um pouco mais, é texto longo.
@@ -72,6 +78,10 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   const { myHand } = useCallSignals();
 
   async function toggleMic() {
+    if (!maySpeak) {
+      onError("Seu cargo não permite usar o microfone neste servidor.");
+      return;
+    }
     try {
       onError(null);
       if (deafened) {
@@ -108,6 +118,10 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   }
 
   async function toggleCamera() {
+    if (!mayVideo) {
+      onError("Seu cargo não permite ligar a câmera neste servidor.");
+      return;
+    }
     try {
       onError(null);
       await localParticipant.setCameraEnabled(!isCameraEnabled);
@@ -131,8 +145,9 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
       <DockDivider />
 
       <DockButton
-        label={isMicrophoneEnabled ? "Mutar microfone" : "Desmutar microfone"}
+        label={!maySpeak ? "Microfone (seu cargo não permite falar)" : isMicrophoneEnabled ? "Mutar microfone" : "Desmutar microfone"}
         tone={isMicrophoneEnabled ? "normal" : "danger"}
+        dimmed={!maySpeak}
         onClick={() => void toggleMic()}
       >
         {isMicrophoneEnabled ? <MicIcon /> : <MicOffIcon />}
@@ -147,8 +162,9 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
       </DockButton>
 
       <DockButton
-        label={isCameraEnabled ? "Desligar câmera" : "Ligar câmera"}
+        label={!mayVideo ? "Câmera (seu cargo não permite vídeo)" : isCameraEnabled ? "Desligar câmera" : "Ligar câmera"}
         tone={isCameraEnabled ? "active" : "normal"}
+        dimmed={!mayVideo}
         onClick={() => void toggleCamera()}
       >
         {isCameraEnabled ? <VideoIcon /> : <VideoOffIcon />}
@@ -159,13 +175,21 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
         label={
           screen.isSharing
             ? "Parar compartilhamento"
-            : screen.isSupported
+            : !mayVideo
+              ? "Compartilhar tela (seu cargo não permite)"
+              : screen.isSupported
               ? "Compartilhar tela"
               : "Compartilhar tela (não disponível neste aparelho)"
         }
         tone={screen.isSharing ? "active" : "normal"}
-        dimmed={!screen.isSupported && !screen.isSharing}
-        onClick={() => void screen.toggle()}
+        dimmed={(!screen.isSupported || !mayVideo) && !screen.isSharing}
+        onClick={() => {
+          if (!mayVideo && !screen.isSharing) {
+            onError("Seu cargo não permite compartilhar a tela neste servidor.");
+            return;
+          }
+          void screen.toggle();
+        }}
         disabled={screen.isPending}
       >
         {screen.isSharing ? <ScreenShareOffIcon /> : <ScreenShareIcon />}

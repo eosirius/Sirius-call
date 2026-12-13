@@ -34,6 +34,7 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   "request-text-only": { status: 403, message: "Até a pessoa aceitar a solicitação de mensagem, só dá para mandar texto." },
   "request-declined": { status: 403, message: "Essa pessoa não aceitou a sua solicitação de mensagem." },
   "not-editable": { status: 400, message: "Figurinhas não podem ser editadas." },
+  "no-permission": { status: 403, message: "Seu cargo nesta constelação não permite isso neste canal." },
   "pin-limit": { status: 409, message: `Este canal já tem ${MAX_PINS} mensagens fixadas. Desafixe alguma antes.` },
 };
 

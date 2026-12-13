@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, type VideoGrant } from "livekit-server-sdk";
 import { env } from "../config/env.js";
 import { createAsyncCache } from "../lib/asyncCache.js";
 import { profileFromMetadata, profileToMetadata, type PublicProfile } from "../profile/avatars.js";
@@ -36,6 +36,31 @@ function belongsTo(identity: string, subjectId: string): boolean {
   return identity.startsWith(`${subjectId}.`);
 }
 
+/** TrackSource do protocolo do LiveKit (números fixos): câmera, microfone, tela e áudio da tela. */
+const SOURCE_CAMERA = 1;
+const SOURCE_MICROPHONE = 2;
+const SOURCE_SCREEN_SHARE = 3;
+const SOURCE_SCREEN_SHARE_AUDIO = 4;
+
+/** O que a pessoa pode publicar na sala (vem do cargo dela nos canais de uma constelação; fora disso é tudo). */
+export interface PublishAccess {
+  speak: boolean;
+  video: boolean;
+}
+
+/**
+ * As permissões de publicação de um LiveKit para o que o cargo permite. Sem falar nem vídeo = não publica nada (só escuta e vê).
+ * `canPublishSources` vazio no LiveKit significa "todas": por isso, com as duas coisas liberadas, não mandamos a lista.
+ */
+export function publishPermissions(access: PublishAccess): { canPublish: boolean; canPublishSources?: number[] } {
+  if (access.speak && access.video) return { canPublish: true };
+  if (!access.speak && !access.video) return { canPublish: false };
+  return {
+    canPublish: true,
+    canPublishSources: access.speak ? [SOURCE_MICROPHONE] : [SOURCE_CAMERA, SOURCE_SCREEN_SHARE, SOURCE_SCREEN_SHARE_AUDIO],
+  };
+}
+
 /** Cria um token de acesso para o usuário entrar em uma sala. Avatar, banner e moldura vão junto, no metadata (que só o servidor define). */
 export async function createRoomToken(input: {
   subjectId: string;
@@ -44,8 +69,11 @@ export async function createRoomToken(input: {
   profile: PublicProfile;
   /** Token do app Android só para transmitir a tela: não escuta ninguém nem envia dados (o som e o resto são do site). */
   phoneScreen?: boolean;
+  /** O que a pessoa pode publicar (padrão: tudo). Veja `publishPermissions`. */
+  access?: PublishAccess;
 }): Promise<string> {
-  const { subjectId, username, room, profile, phoneScreen = false } = input;
+  const { subjectId, username, room, profile, phoneScreen = false, access = { speak: true, video: true } } = input;
+  const publish = phoneScreen ? publishPermissions({ speak: false, video: access.video }) : publishPermissions(access);
 
   const token = new AccessToken(env.livekitApiKey, env.livekitApiSecret, {
     identity: phoneScreen ? phoneScreenIdentity(subjectId) : participantIdentity(subjectId),
@@ -57,7 +85,8 @@ export async function createRoomToken(input: {
   token.addGrant({
     room,
     roomJoin: true,
-    canPublish: true,
+    canPublish: publish.canPublish,
+    ...(publish.canPublishSources ? { canPublishSources: publish.canPublishSources as unknown as VideoGrant["canPublishSources"] } : {}),
     canSubscribe: !phoneScreen,
     canPublishData: !phoneScreen,
   });
@@ -163,6 +192,49 @@ export async function updateLiveParticipantNames(subjectId: string, nameFor: (ro
     );
   } catch {
     // Sem LiveKit agora: tudo bem, o nome já está salvo.
+  }
+}
+
+/** Como `updateParticipant`, mas com as permissões (o SDK as aceita como objeto simples). */
+type UpdateWithPermission = (room: string, identity: string, metadata: string | undefined, permission: Record<string, unknown>) => Promise<unknown>;
+
+/**
+ * Aplica, em quem JÁ está conectado nas salas dadas, o que o cargo permite agora: sem "entrar na chamada" a pessoa é desconectada;
+ * senão as permissões de publicar (falar / câmera e tela) são trocadas na hora, sem derrubar a conexão. `accessFor` diz o acesso de
+ * cada pessoa (null = não é mais do grupo: desconecta). Melhor esforço: se o LiveKit falhar, vale na próxima vez que a pessoa entrar.
+ */
+export async function syncParticipantAccess(roomNames: string[], accessFor: (subjectId: string) => (PublishAccess & { connect: boolean }) | null): Promise<void> {
+  try {
+    const update = roomService.updateParticipant.bind(roomService) as unknown as UpdateWithPermission;
+    await Promise.all(
+      roomNames.map(async (room) => {
+        let people: Awaited<ReturnType<typeof roomService.listParticipants>>;
+        try {
+          people = await roomService.listParticipants(room);
+        } catch {
+          return; // sala sem ninguém
+        }
+        await Promise.all(
+          people.map(async (p) => {
+            const access = accessFor(subjectOf(p.identity));
+            if (!access || !access.connect) {
+              await roomService.removeParticipant(room, p.identity).catch(() => undefined);
+              return;
+            }
+            const phone = isPhoneScreenIdentity(p.identity);
+            const publish = publishPermissions(phone ? { speak: false, video: access.video } : access);
+            await update(room, p.identity, p.metadata, {
+              canSubscribe: !phone,
+              canPublish: publish.canPublish,
+              canPublishData: !phone,
+              canPublishSources: publish.canPublishSources ?? [],
+            }).catch(() => undefined);
+          })
+        );
+      })
+    );
+  } catch {
+    // Sem LiveKit agora: tudo bem, o cargo vale quando a pessoa entrar de novo.
   }
 }
 

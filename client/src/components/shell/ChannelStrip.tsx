@@ -1,8 +1,9 @@
 import Presence from "../Presence";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { createChannel, type Channel, type Group, type Participant } from "../../lib/api";
 import { can } from "../../lib/roles";
+import { useChannelMenu } from "./ChannelContextMenu";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
 import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon } from "../icons";
@@ -41,7 +42,7 @@ export function Faces({ participants }: { participants: Participant[] }) {
 }
 
 /** Botão pequeno ao lado do canal: abre o chat de texto dele (com o número de mensagens novas). */
-function ChatButton({ channelId, name }: { channelId: string; name: string }) {
+function ChatButton({ channelId, name, onMenu }: { channelId: string; name: string; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useUnread(channelId);
   const open = openChannelId === channelId;
@@ -49,6 +50,8 @@ function ChatButton({ channelId, name }: { channelId: string; name: string }) {
     <button
       type="button"
       onClick={() => (open ? closeChat() : openChat(channelId))}
+      onContextMenu={onMenu}
+      aria-haspopup="menu"
       aria-pressed={open}
       aria-label={unread > 0 ? `Chat de ${name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${name}`}
       title={`Chat de ${name}`}
@@ -71,7 +74,7 @@ function ChatButton({ channelId, name }: { channelId: string; name: string }) {
 
 const pillBase =
   "flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ink";
-const pillIdle = "bg-surface-700/80 text-gray-200 hover:bg-surface-600 disabled:cursor-wait disabled:opacity-60";
+const pillIdle = "bg-surface-700/80 text-gray-200 hover:bg-surface-600 aria-disabled:cursor-wait aria-disabled:opacity-60";
 const pillCurrent = "bg-star-gradient pill-glow font-semibold text-white";
 
 /**
@@ -81,6 +84,7 @@ const pillCurrent = "bg-star-gradient pill-glow font-semibold text-white";
 export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, onJoinChannel, onChanged, className = "" }: ChannelStripProps) {
   const [creating, setCreating] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
+  const channelMenu = useChannelMenu(group, onChanged);
 
   // Na barra estreita do celular nem todos os canais cabem: o canal em que estou (ou o que acabou de entrar) rola para a vista.
   useEffect(() => {
@@ -114,18 +118,22 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
             <li key={channel.id} className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                disabled={disabled || current}
-                onClick={() => onJoinChannel(channel)}
+                aria-disabled={disabled || current ? true : undefined}
+                onClick={() => {
+                  if (!disabled && !current) onJoinChannel(channel);
+                }}
+                onContextMenu={(e) => channelMenu.open(e, channel)}
+                aria-haspopup="menu"
                 aria-current={current ? "true" : undefined}
                 aria-label={current ? `Você está em ${channel.name}` : `Entrar no canal ${channel.name}`}
                 title={channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : undefined}
-                className={`${pillBase} ${current ? pillCurrent : pillIdle} disabled:cursor-default`}
+                className={`${pillBase} ${current ? pillCurrent : pillIdle} aria-disabled:cursor-default`}
               >
                 <SpeakerIcon className="h-4 w-4 shrink-0 opacity-80" />
                 <span className="max-w-[10rem] truncate font-medium">{channel.name}</span>
                 <Faces participants={channel.participants} />
               </button>
-              <ChatButton channelId={channel.id} name={channel.name} />
+              <ChatButton channelId={channel.id} name={channel.name} onMenu={(e) => channelMenu.open(e, channel)} />
             </li>
           );
         })}
@@ -164,6 +172,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
           </Presence>
         </div>
       )}
+      {channelMenu.element}
     </nav>
   );
 }

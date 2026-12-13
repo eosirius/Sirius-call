@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { copyText } from "../../lib/clipboard";
+import type { Group } from "../../lib/api";
 import { richParts } from "../../lib/chat/richText";
+import { roleTextClass } from "../../lib/roles";
 import { CheckIcon, CopyIcon } from "../icons";
 
 // Uma mensagem só de 1 a 3 emojis aparece grande, como nos outros chats.
@@ -44,11 +46,25 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
  * O texto de uma mensagem: sempre texto puro (nunca HTML), com links http/https clicáveis, quebras de linha mantidas,
  * blocos de código (```), código no meio da frase (`x`) e @menções destacadas (`mentions` vem do servidor).
  */
-export default function MessageText({ text, mentions, selfId }: { text: string; mentions?: { id: string; name: string }[]; selfId?: string }) {
+export default function MessageText({
+  text,
+  mentions,
+  tags,
+  group,
+  selfId,
+}: {
+  text: string;
+  mentions?: { id: string; name: string }[];
+  /** @todos e @cargo que valeram (o servidor manda); precisam de `group` para pegar a cor do cargo. */
+  tags?: { name: string; roleId: string | null }[];
+  group?: Group | null;
+  selfId?: string;
+}) {
   if (text.length <= 24 && ONLY_EMOJI.test(text.trim())) {
     return <p className="whitespace-pre-wrap break-words text-4xl leading-tight">{text.trim()}</p>;
   }
-  const parts = richParts(text, mentions ?? []);
+  const tagMentions = (tags ?? []).map((t) => ({ id: t.roleId ? `role:${t.roleId}` : "tag:todos", name: t.name }));
+  const parts = richParts(text, [...(mentions ?? []), ...tagMentions]);
   const inlineParts = (items: typeof parts, keyBase: number) =>
     items.map((part, i) => {
       const key = `${keyBase}-${i}`;
@@ -70,6 +86,15 @@ export default function MessageText({ text, mentions, selfId }: { text: string; 
           <code key={key} className="rounded bg-surface-900 px-1 py-0.5 font-mono text-[0.85em] text-gray-100">
             {part.text}
           </code>
+        );
+      }
+      if (part.kind === "mention" && part.id.startsWith("role:")) {
+        const role = group?.roles.find((r) => `role:${r.id}` === part.id);
+        const mineRole = !!selfId && !!group && !!role && (group.roleHolders[selfId] ?? []).includes(role.id);
+        return (
+          <span key={key} className={`rounded px-1 font-medium ${mineRole ? "bg-accent/30" : "bg-surface-600/70"} ${roleTextClass(role?.color) || "text-accent"}`}>
+            {part.text}
+          </span>
         );
       }
       if (part.kind === "mention") {

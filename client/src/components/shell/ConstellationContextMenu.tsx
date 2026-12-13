@@ -6,7 +6,7 @@ import { useMutedGroups } from "../../hooks/useMutedGroups";
 import { deleteGroup, leaveGroup, type AuthUser, type Group } from "../../lib/api";
 import { MUTE_OPTIONS, muteLabel, setMuted } from "../../lib/groups/mute";
 import { can } from "../../lib/roles";
-import { CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, UsersIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, CrownIcon, PencilIcon, PlusIcon, UsersIcon } from "../icons";
 
 export interface ConstellationMenuActions {
   user: AuthUser;
@@ -17,6 +17,8 @@ export interface ConstellationMenuActions {
   onNickname: (group: Group) => void;
   /** Abre o diálogo de criar canal de voz nesta constelação. */
   onCreateChannel: (group: Group) => void;
+  /** Abre o editor de cargos desta constelação (só o Comandante). */
+  onRoles: (group: Group) => void;
   onChanged: () => Promise<void>;
 }
 
@@ -68,7 +70,7 @@ function Item({
  * ali: quem manda vê convidar, editar, membros e criar canal; quem só participa vê apelido e sair. As ações perigosas pedem
  * um segundo clique. Fecha com Esc, clicando fora ou ao escolher; as setas percorrem os itens.
  */
-export default function ConstellationContextMenu({ group, x, y, user, onInvite, onEdit, onManageMembers, onNickname, onCreateChannel, onChanged, onClose }: Props) {
+export default function ConstellationContextMenu({ group, x, y, user, onInvite, onEdit, onManageMembers, onNickname, onCreateChannel, onRoles, onChanged, onClose }: Props) {
   const { store } = useChat();
   const muted = useMutedGroups();
   const mutedUntil = group.id in muted ? muted[group.id] : null;
@@ -147,7 +149,7 @@ export default function ConstellationContextMenu({ group, x, y, user, onInvite, 
     }
   }
 
-  const manage = can(group, "group.edit") || can(group, "members.manage") || can(group, "channels.create");
+  const manage = can(group, "group.edit") || can(group, "members.manage") || can(group, "channels.create") || can(group, "roles.manage");
 
   return createPortal(
     <div
@@ -211,6 +213,11 @@ export default function ConstellationContextMenu({ group, x, y, user, onInvite, 
       {can(group, "members.manage") && (
         <Item icon={<UsersIcon className="h-4 w-4" />} onClick={() => choose(() => onManageMembers(group))}>
           Membros (gestão)
+        </Item>
+      )}
+      {can(group, "roles.manage") && (
+        <Item icon={<CrownIcon className="h-4 w-4" />} onClick={() => choose(() => onRoles(group))}>
+          Cargos
         </Item>
       )}
       {can(group, "channels.create") && (

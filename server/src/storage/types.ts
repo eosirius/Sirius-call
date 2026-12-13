@@ -223,6 +223,32 @@ export interface GroupRecord {
    * outras constelações. Sem o campo, ou sem a pessoa na lista = usa o nome da conta. Só contas têm apelido.
    */
   nicknames?: Record<string, string>;
+  /**
+   * Cargos personalizados (groups/customRoles.ts). A ORDEM da lista é a hierarquia: o primeiro é o mais alto (abaixo do Oficial).
+   * Sem o campo = nenhum cargo personalizado (grupos antigos continuam valendo, sem migração).
+   */
+  roles?: RoleRecord[];
+  /** Quem tem quais cargos personalizados (id da conta -> ids de cargos). Só contas; sem a pessoa na lista = só o que todos têm. */
+  roleAssignments?: Record<string, string[]>;
+  /** O que TODOS os membros podem (o "@todos" do editor de cargos). Sem o campo = o padrão (groups/roles.ts, MEMBER_DEFAULT). */
+  everyonePermissions?: string[];
+}
+
+/** Um cargo personalizado de uma constelação: criado e dado pelo Comandante. */
+export interface RoleRecord {
+  id: string;
+  name: string;
+  /** Id da paleta de cores (groups/customRoles.ts, ROLE_COLORS) ou null = sem cor (cor padrão do texto). */
+  color: string | null;
+  /** Um emoji ao lado do nome, ou null. */
+  icon: string | null;
+  /** Mostra os membros do cargo num grupo à parte na lista de membros. */
+  hoist: boolean;
+  /** Qualquer membro pode @mencionar o cargo (senão, só quem tem a permissão de mencionar todos). */
+  mentionable: boolean;
+  /** Permissões que o cargo soma às de todos (só as que o Comandante pode delegar: groups/roles.ts, ASSIGNABLE_PERMISSIONS). */
+  permissions: string[];
+  createdAt: number;
 }
 
 /** Como uma pessoa entrou na constelação. */
@@ -253,6 +279,11 @@ export type AuditAction =
   | "group.edit"
   | "channel.create"
   | "channel.delete"
+  | "channel.rename"
+  | "role.create"
+  | "role.edit"
+  | "role.delete"
+  | "role.assign"
   | "invite.revoke"
   | "message.remove";
 

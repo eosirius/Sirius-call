@@ -258,6 +258,7 @@ export default function AppFrame(props: AppFrameProps) {
         canModerate={(authorId) => canModerateMessage(chatChannel.group, user.id, authorId)}
         canPin={can(chatChannel.group, "messages.moderate")}
         groupId={chatChannel.group.id}
+        group={chatChannel.group}
         selfId={user.id}
         onClose={props.chatPinned ? undefined : closeChat}
         closeLabel={props.chatCloseLabel ?? "Fechar chat"}

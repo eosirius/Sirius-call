@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { useFriends } from "../../hooks/useFriends";
 import { createChannel, type AuthUser, type Channel, type Group, type Participant } from "../../lib/api";
@@ -10,6 +10,7 @@ import InlineCreateForm from "../groups/InlineCreateForm";
 import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
+import { useChannelMenu } from "./ChannelContextMenu";
 import { Faces } from "./ChannelStrip";
 import ConstellationMenu from "./ConstellationMenu";
 import ConstellationRail from "./ConstellationRail";
@@ -82,7 +83,7 @@ const rowBase =
   "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
 
 /** Um canal de texto da lista: abre ou fecha o chat dele, com o número de mensagens novas. */
-function TextChannelRow({ channel }: { channel: Channel }) {
+function TextChannelRow({ channel, onMenu }: { channel: Channel; onMenu: (e: MouseEvent<HTMLElement>, channel: Channel) => void }) {
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useUnread(channel.id);
   const open = openChannelId === channel.id;
@@ -91,6 +92,8 @@ function TextChannelRow({ channel }: { channel: Channel }) {
       <button
         type="button"
         onClick={() => (open ? closeChat() : openChat(channel.id))}
+        onContextMenu={(e) => onMenu(e, channel)}
+        aria-haspopup="menu"
         aria-pressed={open}
         aria-label={unread > 0 ? `Chat de ${channel.name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${channel.name}`}
         className={`${rowBase} ${open ? "bg-surface-700 font-semibold text-ink" : unread > 0 ? "font-semibold text-ink hover:bg-surface-700/70" : "text-gray-300 hover:bg-surface-700/70 hover:text-ink"}`}
@@ -116,6 +119,7 @@ export default function Sidebar(props: SidebarProps) {
   const { openChannelId, closeChat } = useChat();
   const friends = useFriends();
   const [creating, setCreating] = useState(false);
+  const channelMenu = useChannelMenu(viewed, props.onChanged);
   const canCreate = viewed !== null && can(viewed, "channels.create");
   const inCall = currentRoom !== undefined;
 
@@ -276,15 +280,19 @@ export default function Sidebar(props: SidebarProps) {
                     <li key={channel.id}>
                       <button
                         type="button"
-                        disabled={busy || current}
-                        onClick={() => props.onJoinChannel(channel)}
+                        aria-disabled={busy || current ? true : undefined}
+                        onClick={() => {
+                          if (!busy && !current) props.onJoinChannel(channel);
+                        }}
+                        onContextMenu={(e) => channelMenu.open(e, channel)}
+                        aria-haspopup="menu"
                         aria-current={current ? "true" : undefined}
                         aria-label={current ? `Você está em ${channel.name}` : `Entrar no canal ${channel.name}`}
                         title={channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : undefined}
-                        className={`${rowBase} disabled:cursor-default ${
+                        className={`${rowBase} aria-disabled:cursor-default ${
                           current
                             ? "bg-surface-700 font-semibold text-ink"
-                            : "text-gray-300 hover:bg-surface-700/70 hover:text-ink disabled:cursor-wait disabled:opacity-60"
+                            : "text-gray-300 hover:bg-surface-700/70 hover:text-ink aria-disabled:cursor-wait aria-disabled:opacity-60"
                         }`}
                       >
                         <SpeakerIcon className={`h-4 w-4 shrink-0 ${current ? "text-accent-hover" : "opacity-80"}`} />
@@ -304,7 +312,7 @@ export default function Sidebar(props: SidebarProps) {
                   <SectionTitle>Canais de Texto</SectionTitle>
                   <ul className="space-y-0.5">
                     {viewed.channels.map((channel) => (
-                      <TextChannelRow key={channel.id} channel={channel} />
+                      <TextChannelRow key={channel.id} channel={channel} onMenu={channelMenu.open} />
                     ))}
                   </ul>
                 </>
@@ -345,6 +353,7 @@ export default function Sidebar(props: SidebarProps) {
           )}
         </div>
       </div>
+      {channelMenu.element}
     </aside>
   );
 }

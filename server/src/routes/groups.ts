@@ -21,6 +21,7 @@ import {
   leaveGroup,
   authorizedGroup,
   listGroupsFor,
+  renameChannel,
   setMemberRole,
   updateGroup,
   type GroupError,
@@ -35,10 +36,12 @@ import {
   normalizeInviteCode,
 } from "../groups/invites.js";
 import { AUDIT_PAGE, readAudit } from "../groups/audit.js";
+import { createRole, deleteRole, parsePermissionList, parseRoleInput, reorderRoles, setEveryonePermissions, setMemberCustomRoles, updateRole } from "../groups/customRoles.js";
 import { listMembers } from "../groups/members.js";
 import { accountNameOf, parseNickname, setNickname } from "../groups/nicknames.js";
 import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
+import { applyGroupCallAccess } from "../services/groupAccess.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { requireAccount } from "../middleware/requireSession.js";
 import { closeRoom, getRoomSnapshot, muteSubjectInRooms, removeSubjectFromRooms } from "../services/livekit.js";
@@ -79,6 +82,8 @@ const ERRORS: Record<GroupError, { status: number; message: string }> = {
   guest: { status: 409, message: "Convidados não podem ter cargo, ser banidos nem assumir o comando (para tirar um convidado, use Expulsar da constelação)." },
   banned: { status: 403, message: "Você foi banido desta constelação e não pode entrar por convite." },
   "bad-confirm": { status: 400, message: "Confirmação inválida: digite o nome da constelação exatamente como está." },
+  duplicate: { status: 409, message: "Já existe um cargo com esse nome." },
+  "bad-input": { status: 400, message: "Pedido inválido." },
   "target-limit": { status: 409, message: `Essa pessoa já comanda o máximo de constelações (${GROUP_LIMITS.groupsPerOwner}) e não pode assumir outra.` },
 };
 
@@ -248,6 +253,23 @@ groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) =
   }
 });
 
+// PATCH /api/groups/:groupId/channels/:channelId  { name }   (quem tem "channels.edit": o Comandante e cargos com a permissão)
+// Troca o nome do canal (chat e chamada de voz são o mesmo canal).
+groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, res, next) => {
+  try {
+    const name = sanitizeLabel(req.body?.name);
+    if (!name) {
+      res.status(400).json({ error: "Nome do canal inválido (use de 1 a 32 caracteres)." });
+      return;
+    }
+    const result = await renameChannel(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, name);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ channel: { id: result.value.id, name: result.value.name } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // DELETE /api/groups/:groupId/channels/:channelId   (só o Comandante)
 groupsRouter.delete("/:groupId/channels/:channelId", requireAccount, async (req, res, next) => {
   try {
@@ -333,6 +355,86 @@ groupsRouter.get("/:groupId/members", async (req, res, next) => {
     next(err);
   }
 });
+
+// ---- Cargos personalizados (só o Comandante) ---------------------------------------------------------------------
+// Depois de mudar o que alguém pode na chamada, `applyGroupCallAccess` aplica na hora em quem já está conectado (melhor esforço).
+
+const rolesLimiter = createRateLimiter({ max: 60, windowMs: 60 * 1000 });
+
+function roleRoute(handler: (req: Request, res: Response) => Promise<void>) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!rolesLimiter.consume(req.auth!.subjectId)) {
+        res.status(429).json({ error: "Muitas mudanças de cargos seguidas. Aguarde um instante." });
+        return;
+      }
+      await handler(req, res);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+// POST /api/groups/:groupId/roles  { name, color?, icon?, hoist?, mentionable?, permissions? }  -> { role }
+groupsRouter.post("/:groupId/roles", requireAccount, roleRoute(async (req, res) => {
+  const input = parseRoleInput(req.body, { create: true });
+  if (typeof input === "string") {
+    res.status(400).json({ error: input });
+    return;
+  }
+  const result = await createRole(getDb(), req.auth!.subjectId, req.params.groupId, input);
+  if (!result.ok) return sendGroupError(res, result.error);
+  res.status(201).json({ role: result.value });
+}));
+
+// PATCH /api/groups/:groupId/roles/:roleId  (só os campos que mudam)  -> { role }
+groupsRouter.patch("/:groupId/roles/:roleId", requireAccount, roleRoute(async (req, res) => {
+  const input = parseRoleInput(req.body, { create: false });
+  if (typeof input === "string") {
+    res.status(400).json({ error: input });
+    return;
+  }
+  const result = await updateRole(getDb(), req.auth!.subjectId, req.params.groupId, req.params.roleId, input);
+  if (!result.ok) return sendGroupError(res, result.error);
+  if (input.permissions !== undefined) void applyGroupCallAccess(getDb(), req.params.groupId);
+  res.json({ role: result.value });
+}));
+
+// DELETE /api/groups/:groupId/roles/:roleId
+groupsRouter.delete("/:groupId/roles/:roleId", requireAccount, roleRoute(async (req, res) => {
+  const result = await deleteRole(getDb(), req.auth!.subjectId, req.params.groupId, req.params.roleId);
+  if (!result.ok) return sendGroupError(res, result.error);
+  void applyGroupCallAccess(getDb(), req.params.groupId);
+  res.json({ ok: true });
+}));
+
+// PUT /api/groups/:groupId/roles-order  { ids: [...] }  (do mais alto ao mais baixo)  -> { roles }
+groupsRouter.put("/:groupId/roles-order", requireAccount, roleRoute(async (req, res) => {
+  const result = await reorderRoles(getDb(), req.auth!.subjectId, req.params.groupId, req.body?.ids);
+  if (!result.ok) return sendGroupError(res, result.error);
+  res.json({ roles: result.value });
+}));
+
+// PUT /api/groups/:groupId/everyone  { permissions: [...] }  -> { permissions }   (o que TODOS podem)
+groupsRouter.put("/:groupId/everyone", requireAccount, roleRoute(async (req, res) => {
+  const parsed = parsePermissionList(req.body?.permissions);
+  if (typeof parsed === "string") {
+    res.status(400).json({ error: parsed });
+    return;
+  }
+  const result = await setEveryonePermissions(getDb(), req.auth!.subjectId, req.params.groupId, parsed);
+  if (!result.ok) return sendGroupError(res, result.error);
+  void applyGroupCallAccess(getDb(), req.params.groupId);
+  res.json({ permissions: result.value });
+}));
+
+// PUT /api/groups/:groupId/members/:userId/roles  { roleIds: [...] }  -> { roleIds }   (cargos personalizados da pessoa)
+groupsRouter.put("/:groupId/members/:userId/roles", requireAccount, roleRoute(async (req, res) => {
+  const result = await setMemberCustomRoles(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId, req.body?.roleIds);
+  if (!result.ok) return sendGroupError(res, result.error);
+  void applyGroupCallAccess(getDb(), req.params.groupId);
+  res.json({ roleIds: result.value });
+}));
 
 // PUT /api/groups/:groupId/members/:userId/role  { role: "moderator" | "member" }   (só o Comandante)
 groupsRouter.put("/:groupId/members/:userId/role", requireAccount, async (req, res, next) => {

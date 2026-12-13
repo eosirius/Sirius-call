@@ -3,6 +3,11 @@ import { fetchMembers } from "../lib/api";
 
 export interface MentionCandidate {
   id: string;
+  /** "all" = @todos, "role" = um cargo; ausente = uma pessoa. */
+  kind?: "all" | "role";
+  /** Só em cargos: a cor (id da paleta) e o emoji. */
+  color?: string | null;
+  icon?: string | null;
   /** O nome que vale na constelação (o apelido, se a pessoa tem um). É este que o servidor reconhece depois do @. */
   name: string;
 }

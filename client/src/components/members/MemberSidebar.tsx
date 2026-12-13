@@ -5,9 +5,9 @@ import { useFriends } from "../../hooks/useFriends";
 import Presence from "../Presence";
 import MemberHoverCard, { type HoverTarget } from "./MemberHoverCard";
 import { useGroupMembers } from "../../hooks/useGroupMembers";
-import type { Group, GroupMember, MemberStatus } from "../../lib/api";
+import type { CustomRole, Group, GroupMember, MemberStatus } from "../../lib/api";
 import { fullDate, relativeTime } from "../../lib/groups/memberFormat";
-import { can } from "../../lib/roles";
+import { can, roleTextClass } from "../../lib/roles";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import StatusDot, { STATUS_LABEL } from "../friends/StatusDot";
@@ -28,19 +28,57 @@ interface MemberSidebarProps {
 
 /** Cada seção da lista: o título, os membros e o número. */
 interface Section {
-  id: "owner" | "online" | "offline";
+  id: string;
   title: string;
+  /** Cor do cargo que dá nome à seção (cargos "exibidos separadamente"). */
+  color?: string | null;
   members: GroupMember[];
 }
 
-function sectionsOf(members: GroupMember[]): Section[] {
+/**
+ * Comandante primeiro; depois um grupo para cada cargo marcado "exibir separadamente" (do mais alto ao mais baixo; cada pessoa
+ * entra só no grupo do cargo mais alto dela, e só aparece ali quem está online); por fim Online e Offline.
+ */
+function sectionsOf(members: GroupMember[], roles: CustomRole[]): Section[] {
   const owners = members.filter((m) => m.role === "owner");
-  const others = members.filter((m) => m.role !== "owner");
-  return [
-    { id: "owner", title: "Comandante", members: owners },
-    { id: "online", title: "Online", members: others.filter((m) => m.status !== "offline") },
-    { id: "offline", title: "Offline", members: others.filter((m) => m.status === "offline") },
-  ];
+  const placed = new Set(owners.map((m) => m.id));
+  const sections: Section[] = [{ id: "owner", title: "Comandante", members: owners }];
+  for (const role of roles.filter((r) => r.hoist)) {
+    const here = members.filter((m) => !placed.has(m.id) && m.status !== "offline" && highest(m, roles, true) === role.id);
+    here.forEach((m) => placed.add(m.id));
+    sections.push({ id: `role:${role.id}`, title: `${role.icon ? `${role.icon} ` : ""}${role.name}`, color: role.color, members: here });
+  }
+  const others = members.filter((m) => !placed.has(m.id));
+  sections.push({ id: "online", title: "Online", members: others.filter((m) => m.status !== "offline") });
+  sections.push({ id: "offline", title: "Offline", members: others.filter((m) => m.status === "offline") });
+  return sections;
+}
+
+/** O cargo personalizado mais alto de uma pessoa (só entre os "exibidos separadamente" quando `hoistOnly`). */
+function highest(member: GroupMember, roles: CustomRole[], hoistOnly = false): string | null {
+  return roles.find((r) => member.roleIds.includes(r.id) && (!hoistOnly || r.hoist))?.id ?? null;
+}
+
+/** A cor do nome de alguém: a do cargo mais alto que tem cor. */
+function nameTone(member: GroupMember, roles: CustomRole[]): string {
+  return roleTextClass(roles.find((r) => member.roleIds.includes(r.id) && r.color)?.color);
+}
+
+/** Os cargos de uma pessoa em texto pequeno e colorido (com o ícone, se o cargo tem). */
+function MemberRoles({ ids, roles }: { ids: string[]; roles: CustomRole[] }) {
+  const mine = roles.filter((r) => ids.includes(r.id));
+  if (mine.length === 0) return null;
+  return (
+    <span className="block truncate text-xs">
+      {mine.map((r, i) => (
+        <span key={r.id} className={roleTextClass(r.color) || "text-gray-400"}>
+          {i > 0 ? " · " : ""}
+          {r.icon ? `${r.icon} ` : ""}
+          {r.name}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /** A linha de "Entrou em ..." do cartão de perfil. */
@@ -63,7 +101,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
   const selfId = state.status === "authenticated" ? state.user.id : null;
   const { members, error } = useGroupMembers(group.id);
   const [openId, setOpenId] = useState<string | null>(null);
-  const sections = useMemo(() => (members ? sectionsOf(members) : []), [members]);
+  const sections = useMemo(() => (members ? sectionsOf(members, group.roles) : []), [members, group.roles]);
   const friends = useFriends();
 
   // Cartão ao passar o mouse: abre depois de um instante (não pisca ao cruzar a lista) e fica enquanto o mouse está na linha ou nele.
@@ -152,7 +190,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
             .filter((section) => section.members.length > 0)
             .map((section) => (
               <section key={section.id} aria-label={section.title} className="ui-fade">
-                <h3 className="mb-1 mt-3 px-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                <h3 className={`mb-1 mt-3 px-2 text-xs font-semibold uppercase tracking-wide ${section.color ? roleTextClass(section.color) : "text-gray-400"}`}>
                   {section.title} — {section.members.length}
                 </h3>
                 <ul className="space-y-0.5">
@@ -186,7 +224,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                           </span>
                           <span className={`min-w-0 flex-1 ${dim ? "opacity-60" : ""}`}>
                             <span className="flex min-w-0 items-center gap-1.5">
-                              <span className="truncate font-medium">
+                              <span className={`truncate font-medium ${nameTone(m, group.roles)}`}>
                                 {m.name}
                                 {m.realName && (
                                   <span className="font-normal text-gray-400" title="Nome da conta"> ({m.realName})</span>
@@ -203,6 +241,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                                 {m.status === "in-call" ? "Em chamada" : ""}
                               </span>
                             )}
+                            {m.roleIds.length > 0 && <MemberRoles ids={m.roleIds} roles={group.roles} />}
                           </span>
                         </button>
                         {canMessage && (

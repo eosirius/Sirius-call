@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Group } from "../../lib/api";
 import CreateChannelDialog from "../groups/CreateChannelDialog";
 import NicknameDialog from "../groups/NicknameDialog";
+import RolesDialog from "../roles/RolesDialog";
 import ConstellationContextMenu, { type ConstellationMenuActions } from "./ConstellationContextMenu";
 import { PlusIcon } from "../icons";
 import GroupIcon, { hasGroupImage } from "../groups/GroupIcon";
@@ -34,6 +35,8 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
   const [context, setContext] = useState<{ group: Group; x: number; y: number } | null>(null);
   const [nicknameFor, setNicknameFor] = useState<Group | null>(null);
   const [channelFor, setChannelFor] = useState<Group | null>(null);
+  const [rolesFor, setRolesFor] = useState<string | null>(null);
+  const rolesGroup = rolesFor ? groups?.find((g) => g.id === rolesFor) : undefined;
   const vertical = orientation === "vertical";
   const size = vertical ? "h-10 w-10" : "h-9 w-9";
   const button = `relative flex ${size} shrink-0 items-center justify-center rounded-xl outline-none transition focus-visible:ring-2 focus-visible:ring-accent`;
@@ -116,11 +119,13 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
         onManageMembers={menu.onManageMembers}
         onNickname={setNicknameFor}
         onCreateChannel={setChannelFor}
+        onRoles={(group) => setRolesFor(group.id)}
         onChanged={menu.onChanged}
         onClose={() => setContext(null)}
       />
     )}
     {menu && nicknameFor && <NicknameDialog group={nicknameFor} accountName={menu.user.displayName} onClose={() => setNicknameFor(null)} onSaved={menu.onChanged} />}
+    {menu && rolesGroup && <RolesDialog group={rolesGroup} onClose={() => setRolesFor(null)} onChanged={menu.onChanged} />}
     {menu && channelFor && <CreateChannelDialog group={channelFor} onClose={() => setChannelFor(null)} onCreated={menu.onChanged} />}
     </>
   );

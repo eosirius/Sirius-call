@@ -4,7 +4,7 @@ import { isGuestId, newId } from "../auth/sessions.js";
 import { displayNameOf, pushAudit } from "./audit.js";
 import { iconPhotoKey } from "./icons.js";
 import { fail, ok, type GroupResult } from "./result.js";
-import { can, isAssignableRole, MAX_MODERATORS, outranks, roleOf, type AssignableRole, type Permission, type Role } from "./roles.js";
+import { can, isAssignableRole, MAX_MODERATORS, outranks, roleOf, standingOf, type AssignableRole, type Permission, type Standing } from "./roles.js";
 
 export type { GroupError, GroupResult } from "./result.js";
 
@@ -99,9 +99,9 @@ export function authorizedGroup(
   actorId: string,
   groupId: string,
   permission: Permission
-): GroupResult<{ group: GroupRecord; role: Role }> {
+): GroupResult<{ group: GroupRecord; role: Standing }> {
   const group = groups.find((g) => g.id === groupId);
-  const role = group ? roleOf(group, actorId) : null;
+  const role = group ? standingOf(group, actorId) : null;
   if (!group || !role) return fail("not-found");
   if (!can(role, permission)) return fail("forbidden");
   return ok({ group, role });
@@ -115,6 +115,8 @@ function removeMember(group: GroupRecord, subjectId: string): void {
   if (group.memberInfo) delete group.memberInfo[subjectId];
   // O apelido também vai embora: quem volta começa sem ele.
   if (group.nicknames) delete group.nicknames[subjectId];
+  // E os cargos personalizados também: quem volta começa sem eles.
+  if (group.roleAssignments) delete group.roleAssignments[subjectId];
 }
 
 /** Anota quando e como a pessoa entrou (chame dentro de `db.update`, logo depois de pô-la em `memberIds`). */
@@ -177,6 +179,28 @@ export async function createChannel(
     const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now };
     found.value.group.channels.push(channel);
     pushAudit(data, found.value.group, { at: now, action: "channel.create", actorId, detail: name });
+    return ok(channel);
+  });
+}
+
+/** Troca o nome de um canal (o chat e a chamada de voz dele são o mesmo canal). Exige "channels.edit". */
+export async function renameChannel(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  channelId: string,
+  name: string,
+  now: number = Date.now()
+): Promise<GroupResult<ChannelRecord>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.edit");
+    if (!found.ok) return found;
+    const channel = found.value.group.channels.find((c) => c.id === channelId);
+    if (!channel) return fail("not-found");
+    if (channel.name === name) return ok(channel);
+
+    pushAudit(data, found.value.group, { at: now, action: "channel.rename", actorId, detail: `${channel.name} → ${name}`.slice(0, 120) });
+    channel.name = name;
     return ok(channel);
   });
 }
@@ -249,7 +273,7 @@ function moderationTarget(
   if (!found.ok) return found;
   const { group, role } = found.value;
 
-  const targetRole = roleOf(group, targetId);
+  const targetRole = standingOf(group, targetId);
   if (!targetRole) return fail("not-found");
   if (targetId === actorId) return fail("self");
   if (!outranks(role, targetRole)) return fail("hierarchy");
@@ -312,13 +336,13 @@ export async function setMemberRole(
     if (!found.ok) return found;
     const { group, role } = found.value;
 
-    const targetRole = roleOf(group, targetId);
+    const targetRole = standingOf(group, targetId);
     if (!targetRole) return fail("not-found");
     if (targetId === actorId) return fail("self");
     if (!outranks(role, targetRole)) return fail("hierarchy");
     if (newRole === "moderator" && isGuestId(targetId)) return fail("guest");
 
-    const wasModerator = targetRole === "moderator";
+    const wasModerator = targetRole.role === "moderator";
     const moderators = [...new Set(group.moderatorIds ?? [])].filter((id) => roleOf(group, id) === "moderator"); // sem repetidos nem ids que já não valem
     if (newRole === "moderator") {
       if (!moderators.includes(targetId)) {
@@ -390,10 +414,10 @@ export async function banMember(
  * (se esse já saiu do grupo ou foi rebaixado, conta como nível menor). Um Oficial não desbane o que outro Oficial baniu.
  */
 export function canUnban(group: GroupRecord, actorId: string, ban: BanRecord): boolean {
-  const actorRole = roleOf(group, actorId);
-  if (actorRole === "owner") return true;
+  const actorRole = standingOf(group, actorId);
+  if (actorRole?.role === "owner") return true;
   if (ban.bannedBy === actorId) return actorRole !== null;
-  return outranks(actorRole, roleOf(group, ban.bannedBy));
+  return outranks(actorRole, standingOf(group, ban.bannedBy));
 }
 
 export interface BanView {

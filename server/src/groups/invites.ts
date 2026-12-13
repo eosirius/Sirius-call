@@ -4,7 +4,7 @@ import type { GroupRecord, InviteRecord } from "../storage/types.js";
 import { authorizedGroup, GROUP_LIMITS, recordJoin } from "./groups.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { pushAudit } from "./audit.js";
-import { outranks, roleOf } from "./roles.js";
+import { outranks, standingOf } from "./roles.js";
 
 export const INVITE_LIMITS = {
   /** Convites ativos ao mesmo tempo, por grupo. */
@@ -112,10 +112,10 @@ export async function createInvite(
  * (se o criador já saiu do grupo ou foi rebaixado, ele conta como nível menor). Um Oficial não revoga convite de outro Oficial.
  */
 export function canRevokeInvite(group: GroupRecord, actorId: string, invite: InviteRecord): boolean {
-  const actorRole = roleOf(group, actorId);
-  if (actorRole === "owner") return true;
+  const actorRole = standingOf(group, actorId);
+  if (actorRole?.role === "owner") return true;
   if (invite.createdBy === actorId) return actorRole !== null;
-  return outranks(actorRole, roleOf(group, invite.createdBy));
+  return outranks(actorRole, standingOf(group, invite.createdBy));
 }
 
 /** Convites ativos de um grupo, do mais novo para o mais antigo, cada um dizendo se `actorId` pode revogá-lo. */

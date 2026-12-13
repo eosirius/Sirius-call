@@ -1,9 +1,9 @@
 import { isGuestId } from "../auth/sessions.js";
 import { DM_REQUEST_LIMIT, dmAccess, recordDmMessage, recordDmRemoval, type DmMode } from "../friends/dm.js";
 import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js";
-import { mentionsIn } from "./mentions.js";
+import { mentionsIn, mentionTagsIn, type MentionTag } from "./mentions.js";
 import { groupOfChannel, nameInGroup } from "../groups/nicknames.js";
-import { can, outranks, roleOf } from "../groups/roles.js";
+import { can, outranks, standingOf } from "../groups/roles.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { MessageAttachment } from "./media.js";
 import { parseReactionEmoji, replyOf, type MessageReply, type ReplyKind } from "./social.js";
@@ -47,6 +47,8 @@ export interface ChatMessageView {
   pinnedBy: string | null;
   /** As pessoas mencionadas com @nome (só em canais de constelação): o app destaca o nome e avisa quem foi citado. */
   mentions: { id: string; name: string }[];
+  /** Menções coletivas que valeram (@todos ou @cargo): o app as destaca no texto (cargo com a cor dele). */
+  mentionTags: MentionTag[];
   /** A constelação do canal (null nas conversas diretas): o app usa para aplicar o nível de aviso da constelação. */
   groupId: string | null;
   createdAt: number;
@@ -71,6 +73,7 @@ export type ChatError =
   /** A mensagem que se queria responder não existe neste canal. */
   | "bad-reply"
   | "bad-reaction"
+  | "no-permission"
   | "reaction-limit"
   /** Solicitação de mensagem: já mandou o máximo de mensagens e a pessoa ainda não aceitou. */
   | "request-limit"
@@ -124,7 +127,8 @@ export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageV
     editedAt: message.editedAt ?? null,
     pinnedAt: message.pinnedAt ?? null,
     pinnedBy: message.pinnedBy ?? null,
-    mentions: mentionsIn(db, message.channelId, message.body),
+    mentions: mentionsIn(db, message.channelId, message.body, message.authorId),
+    mentionTags: mentionTagsIn(db, message.channelId, message.body, message.authorId),
     groupId: groupOfChannel(db, message.channelId)?.id ?? null,
     replyTo: message.replyTo ? replyView(db, message.channelId, message.replyTo) : null,
     authorName: authorNameOf(db, message),
@@ -152,6 +156,10 @@ export interface ChannelAccess {
   canModerate: (authorId: string) => boolean;
   /** Esta pessoa pode fixar e desafixar mensagens aqui? (conversa direta: os dois; constelação: quem modera.) */
   canPin: boolean;
+  /** Pode escrever, mandar foto/vídeo/figurinha e reagir aqui? (cargo; nas conversas diretas sempre sim.) */
+  canSend: boolean;
+  canAttach: boolean;
+  canReact: boolean;
   /** Só nas conversas diretas: o outro lado. */
   peerId: string | null;
   /** Só nas conversas diretas: a relação (amigos, solicitação...). Veja friends/dm.ts. */
@@ -163,15 +171,18 @@ export interface ChannelAccess {
 /** O acesso de `subjectId` ao canal, ou null se o canal "não existe" para ele. */
 export function accessFor(db: DbStore, subjectId: string, channelId: string): ChannelAccess | null {
   const dm = dmAccess(db, subjectId, channelId);
-  if (dm) return { recipients: [subjectId, dm.peerId], canModerate: () => false, canPin: dm.mode === "friends" || dm.mode === "accepted", peerId: dm.peerId, dmMode: dm.mode, requestSent: dm.sent };
+  if (dm) return { recipients: [subjectId, dm.peerId], canModerate: () => false, canSend: true, canAttach: true, canReact: true, canPin: dm.mode === "friends" || dm.mode === "accepted", peerId: dm.peerId, dmMode: dm.mode, requestSent: dm.sent };
   const found = findChannelForMember(db, subjectId, channelId);
   if (!found) return null;
   const { group } = found;
-  const role = roleOf(group, subjectId);
+  const role = standingOf(group, subjectId);
   return {
     recipients: group.memberIds,
+    canSend: can(role, "chat.send"),
+    canAttach: can(role, "chat.attach"),
+    canReact: can(role, "chat.react"),
     // Lê o grupo no momento da pergunta; quem já saiu do grupo tem nível 0 (qualquer moderador apaga as mensagens dele).
-    canModerate: (authorId) => can(role, "messages.moderate") && outranks(role, roleOf(group, authorId)),
+    canModerate: (authorId) => can(role, "messages.moderate") && outranks(role, standingOf(group, authorId)),
     // Fixar usa a mesma permissão de moderar mensagens (Comandante e Oficiais): não criamos permissão nova.
     canPin: can(role, "messages.moderate"),
     peerId: null,
@@ -254,6 +265,7 @@ export async function postMessage(
   if (!access) return fail("not-found");
   const body = normalizeBody(rawBody);
   if (!body.ok) return body;
+  if (!access.canSend) return fail("no-permission");
   const blocked = gateDm(access, { sticker: null, attachment: null });
   if (blocked) return fail(blocked);
   const reply = await resolveReply(store, channelId, replyToId);
@@ -276,6 +288,7 @@ export async function postSticker(
 ): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
   const access = accessFor(db, actor.subjectId, channelId);
   if (!access) return fail("not-found");
+  if (!access.canSend) return fail("no-permission");
   const sticker = parseSticker(rawSticker);
   if (!sticker) return fail("bad-sticker");
   const user = db.get().users.find((u) => u.id === actor.subjectId);
@@ -306,6 +319,7 @@ export async function postMedia(
 ): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
   const access = accessFor(db, actor.subjectId, channelId);
   if (!access) return fail("not-found");
+  if (!access.canSend || !access.canAttach) return fail("no-permission");
   const blocked = gateDm(access, { sticker: null, attachment });
   if (blocked) return fail(blocked);
   let caption = "";
@@ -382,6 +396,7 @@ export async function reactToMessage(
   const access = accessFor(db, subjectId, channelId);
   if (!access) return fail("not-found");
   if (access.dmMode === "declined") return fail("request-declined");
+  if (!access.canReact) return fail("no-permission");
   const emoji = parseReactionEmoji(rawEmoji);
   if (!emoji) return fail("bad-reaction");
   const result = await store.react(channelId, messageId, emoji, subjectId, on);
@@ -408,6 +423,7 @@ export async function editMessage(
   const access = accessFor(db, subjectId, channelId);
   if (!access) return fail("not-found");
   if (access.dmMode === "declined") return fail("request-declined");
+  if (!access.canSend) return fail("no-permission");
   const message = await store.get(channelId, messageId);
   if (!message) return fail("not-found");
   if (message.authorId !== subjectId) return fail("forbidden");

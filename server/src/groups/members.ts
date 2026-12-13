@@ -7,7 +7,7 @@ import type { DbStore } from "../storage/database.js";
 import { channelRoomName } from "./groups.js";
 import { nicknameOf } from "./nicknames.js";
 import { fail, ok, type GroupResult } from "./result.js";
-import { can, outranks, rankOf, roleOf, type Role } from "./roles.js";
+import { can, outranks, rankOf, standingOf, type Role } from "./roles.js";
 
 /** O que a lista mostra de cada pessoa: em chamada (num canal desta constelação), online (com o app aberto) ou offline (ou invisível). */
 export type MemberStatus = "in-call" | "online" | "offline";
@@ -31,6 +31,10 @@ export interface MemberView {
   /** Convidado: nome temporário, sem conta, sem cargo acima de Tripulante. */
   guest: boolean;
   role: Role;
+  /** Ids dos cargos personalizados da pessoa, do mais alto ao mais baixo. */
+  roleIds: string[];
+  /** Quem pediu (o Comandante) pode mudar os cargos personalizados desta pessoa (só contas). */
+  canSetRoles: boolean;
   avatar: string | null;
   banner: string | null;
   frame: string | null;
@@ -58,7 +62,7 @@ export interface MemberView {
 export function listMembers(db: DbStore, actorId: string, groupId: string, presence: PresenceContext): GroupResult<MemberView[]> {
   const data = db.get();
   const group = data.groups.find((g) => g.id === groupId);
-  const actorRole = group ? roleOf(group, actorId) : null;
+  const actorRole = group ? standingOf(group, actorId) : null;
   if (!group || !actorRole) return fail("not-found");
 
   const manage = can(actorRole, "members.manage");
@@ -75,8 +79,9 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
 
   const views: MemberView[] = [];
   for (const id of group.memberIds) {
-    const role = roleOf(group, id);
-    if (!role) continue;
+    const standing = standingOf(group, id);
+    if (!standing) continue;
+    const role = standing.role;
     const guest = isGuestId(id);
     const name = guest
       ? (data.sessions.find((s) => s.subjectId === id)?.displayName ?? "Convidado")
@@ -84,7 +89,7 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
     if (name === null) continue; // conta que não existe mais
     const nickname = guest ? null : nicknameOf(group, id);
     const profile = getPublicProfile(db, { kind: guest ? "guest" : "user", subjectId: id });
-    const below = id !== actorId && outranks(actorRole, role);
+    const below = id !== actorId && outranks(actorRole, standing);
     const account = guest ? undefined : data.users.find((u) => u.id === id);
     const join = group.memberInfo?.[id];
     // Quem está invisível aparece offline (como na lista de amigos); para a própria pessoa, que está pedindo a lista, vale online.
@@ -106,6 +111,8 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
       realName: nickname && nickname.toLowerCase() !== name.toLowerCase() ? name : null,
       guest,
       role,
+      roleIds: standing.roleIds,
+      canSetRoles: actorRole?.role === "owner" && !guest,
       ...profile,
       status,
       joinedAt,
@@ -116,8 +123,9 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
       canDisconnect: below && can(actorRole, "calls.disconnect"),
       canBan: below && !guest && can(actorRole, "members.ban"),
       canTransfer: id !== actorId && !guest && can(actorRole, "owner.transfer"),
-      canSetRole: below && actorRole === "owner" && !guest,
+      canSetRole: below && actorRole?.role === "owner" && !guest,
     });
   }
-  return ok(views.sort((a, b) => rankOf(b.role) - rankOf(a.role) || a.name.localeCompare(b.name, "pt-BR")));
+  const rankById = new Map(group.memberIds.map((id) => [id, rankOf(standingOf(group, id))]));
+  return ok(views.sort((a, b) => (rankById.get(b.id) ?? 0) - (rankById.get(a.id) ?? 0) || a.name.localeCompare(b.name, "pt-BR")));
 }

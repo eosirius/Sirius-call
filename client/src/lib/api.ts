@@ -41,6 +41,9 @@ export interface Session {
   title: string;
   /** Nome do grupo, quando a sala é um canal de grupo. */
   subtitle: string | null;
+  /** O que o seu cargo permite na chamada (ausente = tudo). O servidor aplica de verdade; o app só desliga os botões. */
+  canSpeak?: boolean;
+  canVideo?: boolean;
 }
 
 /** Onde entrar: uma sala rápida (pelo nome) ou um canal de grupo (pelo id). */
@@ -59,6 +62,8 @@ export interface Participant {
   badge?: string | null;
   /** O cargo desta pessoa NESTE grupo (o servidor calcula na hora). Ausente em salas rápidas. */
   role?: Role;
+  /** Cargos personalizados desta pessoa NESTE grupo (ids, do mais alto ao mais baixo). Ausente em salas rápidas. */
+  roleIds?: string[];
 }
 
 /** Cargo numa constelação: Comandante (dono), Oficial (moderador) ou Tripulante. */
@@ -67,6 +72,7 @@ export type Role = "owner" | "moderator" | "member";
 /** O que um cargo pode fazer. O servidor manda a lista pronta; o app só decide o que mostrar. */
 export type Permission =
   | "channels.create"
+  | "channels.edit"
   | "channels.delete"
   | "group.delete"
   | "roles.manage"
@@ -78,7 +84,29 @@ export type Permission =
   | "audit.view"
   | "owner.transfer"
   | "group.edit"
-  | "members.manage";
+  | "members.manage"
+  | "chat.send"
+  | "chat.attach"
+  | "chat.react"
+  | "chat.mention-all"
+  | "call.connect"
+  | "call.speak"
+  | "call.video";
+
+/** Um cargo personalizado da constelação (criado pelo Comandante). A ordem da lista é a hierarquia: o primeiro é o mais alto. */
+export interface CustomRole {
+  id: string;
+  name: string;
+  /** Id da paleta (lib/roles.ts, ROLE_COLORS) ou null = cor padrão do texto. */
+  color: string | null;
+  /** Um emoji ao lado do nome, ou null. */
+  icon: string | null;
+  /** Mostra quem tem o cargo num grupo à parte na lista de membros. */
+  hoist: boolean;
+  /** Qualquer membro pode @mencionar o cargo. */
+  mentionable: boolean;
+  permissions: Permission[];
+}
 
 export interface Channel {
   id: string;
@@ -104,6 +132,12 @@ export interface Group {
   nickname: string | null;
   /** Comandante e Oficiais (quem não está aqui é Tripulante). */
   staff: { id: string; role: Role }[];
+  /** Cargos personalizados, do mais alto ao mais baixo. */
+  roles: CustomRole[];
+  /** Quem tem cargo personalizado (id da pessoa -> ids dos cargos, do mais alto ao mais baixo). */
+  roleHolders: Record<string, string[]>;
+  /** O que TODOS os membros podem nesta constelação. */
+  everyone: Permission[];
   memberCount: number;
   channels: Channel[];
 }
@@ -157,6 +191,10 @@ export interface GroupMember {
   canTransfer: boolean;
   /** Você pode dar ou tirar o cargo de Oficial desta pessoa. */
   canSetRole: boolean;
+  /** Cargos personalizados da pessoa (ids, do mais alto ao mais baixo). */
+  roleIds: string[];
+  /** Você (o Comandante) pode dar cargos personalizados a esta pessoa (só contas). */
+  canSetRoles: boolean;
 }
 
 /** Resposta de login, cadastro e convidado. */
@@ -510,6 +548,15 @@ export function createChannel(groupId: string, name: string): Promise<void> {
   return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/channels`, { name });
 }
 
+/** Troca o nome do canal (o chat e a chamada de voz dele são o mesmo canal). Exige "channels.edit". */
+export async function renameChannel(groupId: string, channelId: string, name: string): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function deleteChannel(groupId: string, channelId: string): Promise<void> {
   return request<void>(
     `/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`,
@@ -585,6 +632,11 @@ export type AuditAction =
   | "group.edit"
   | "channel.create"
   | "channel.delete"
+  | "channel.rename"
+  | "role.create"
+  | "role.edit"
+  | "role.delete"
+  | "role.assign"
   | "invite.revoke"
   | "message.remove";
 
@@ -990,6 +1042,8 @@ export interface ChatMessage {
   pinnedBy?: string | null;
   /** Pessoas mencionadas com @nome (só em canais de constelação). */
   mentions?: { id: string; name: string }[];
+  /** Menções coletivas que valeram (@todos: roleId null; @cargo): o texto delas é destacado. */
+  mentionTags?: { name: string; roleId: string | null }[];
   /** A constelação do canal (null/ausente nas conversas diretas): serve para aplicar o nível de aviso da constelação. */
   groupId?: string | null;
   createdAt: number;
@@ -1224,4 +1278,51 @@ export function removePushSubscription(endpoint: string): Promise<{ ok: true }> 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint }),
   });
+}
+
+// ---- Cargos personalizados (só o Comandante) ---------------------------------------------------------
+
+/** Os campos de um cargo (na criação só o nome é obrigatório; na edição, só vão os que mudam). */
+export interface RoleChange {
+  name?: string;
+  color?: string | null;
+  icon?: string | null;
+  hoist?: boolean;
+  mentionable?: boolean;
+  permissions?: Permission[];
+}
+
+const rolePath = (groupId: string, rest = "") => `/api/groups/${encodeURIComponent(groupId)}${rest}`;
+const jsonInit = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export async function createRole(groupId: string, change: RoleChange & { name: string }): Promise<CustomRole> {
+  const data = await request<{ role: CustomRole }>(rolePath(groupId, "/roles"), jsonInit("POST", change));
+  return data.role;
+}
+
+export async function updateRole(groupId: string, roleId: string, change: RoleChange): Promise<CustomRole> {
+  const data = await request<{ role: CustomRole }>(rolePath(groupId, `/roles/${encodeURIComponent(roleId)}`), jsonInit("PATCH", change));
+  return data.role;
+}
+
+export async function deleteRole(groupId: string, roleId: string): Promise<void> {
+  await request<unknown>(rolePath(groupId, `/roles/${encodeURIComponent(roleId)}`), { method: "DELETE" });
+}
+
+/** A nova ordem dos cargos (ids, do mais alto ao mais baixo). */
+export async function reorderRoles(groupId: string, ids: string[]): Promise<CustomRole[]> {
+  const data = await request<{ roles: CustomRole[] }>(rolePath(groupId, "/roles-order"), jsonInit("PUT", { ids }));
+  return data.roles;
+}
+
+/** O que TODOS os membros podem. */
+export async function setEveryonePermissions(groupId: string, permissions: Permission[]): Promise<Permission[]> {
+  const data = await request<{ permissions: Permission[] }>(rolePath(groupId, "/everyone"), jsonInit("PUT", { permissions }));
+  return data.permissions;
+}
+
+/** Os cargos personalizados de uma pessoa (a lista toda). */
+export async function setMemberCustomRoles(groupId: string, userId: string, roleIds: string[]): Promise<string[]> {
+  const data = await request<{ roleIds: string[] }>(rolePath(groupId, `/members/${encodeURIComponent(userId)}/roles`), jsonInit("PUT", { roleIds }));
+  return data.roleIds;
 }

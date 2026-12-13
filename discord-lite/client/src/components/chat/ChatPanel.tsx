@@ -4,7 +4,8 @@ import SkeletonRows from "../Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useChannelChat, useChat, useChatConnection, useTyping } from "../../hooks/useChat";
 import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
-import { sendTyping, type ChatMessage, type ChatReply } from "../../lib/api";
+import { sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
+import { can, nameColorClass } from "../../lib/roles";
 import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
@@ -40,6 +41,8 @@ interface ChatPanelProps {
   canPin?: boolean;
   /** A constelação do canal: de lá vêm os nomes para o @ (nas conversas diretas não há menções). */
   groupId?: string;
+  /** A constelação do canal (cargos e permissões: quem não pode escrever, anexar ou reagir tem esses botões desligados; menções de cargo). Ausente nas conversas diretas. */
+  group?: Group | null;
   selfId: string;
   /** Sem isto, o chat não tem botão de fechar (é o chat fixo da área principal do lobby). */
   onClose?: () => void;
@@ -74,6 +77,7 @@ function Row({
   grouped,
   mine,
   selfId,
+  group,
   canDelete,
   canReact,
   canPin,
@@ -89,6 +93,7 @@ function Row({
   grouped: boolean;
   mine: boolean;
   selfId: string;
+  group: Group | null;
   canDelete: boolean;
   canReact: boolean;
   canPin: boolean;
@@ -201,7 +206,7 @@ function Row({
       <div className={`flex min-w-0 max-w-[85%] flex-col ${side}`}>
         {!grouped && (
           <p className={`mb-0.5 flex items-baseline gap-2 ${mine ? "flex-row-reverse" : ""}`}>
-            {!mine && <span className="truncate text-sm font-semibold">{message.authorName}</span>}
+            {!mine && <span className={`truncate text-sm font-semibold ${nameColorClass(group, message.authorId)}`}>{message.authorName}</span>}
             {!mine && <Badge badge={message.badge} compact />}
             <time dateTime={new Date(message.createdAt).toISOString()} className="shrink-0 text-xs text-gray-400">
               {formatMessageTime(message.createdAt)}
@@ -263,7 +268,7 @@ function Row({
           hasBubble && (
             <div className={`min-w-0 max-w-full px-3 py-1.5 ${bubble} ${mentionsMe ? "ring-1 ring-accent/60" : ""}`}>
               {quote}
-              <MessageText text={message.body} mentions={message.mentions} selfId={selfId} />
+              <MessageText text={message.body} mentions={message.mentions} tags={message.mentionTags} group={group} selfId={selfId} />
               {message.editedAt && (
                 <span title={`Editada ${formatMessageTime(message.editedAt)}`} className="select-none text-[10px] text-gray-500">
                   (editado)
@@ -366,7 +371,7 @@ function Row({
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
-export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, canPin = false, groupId, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra }: ChatPanelProps) {
+export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, canPin = false, groupId, group = null, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra }: ChatPanelProps) {
   const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react, edit, pin } = useChat();
   const limits = useMediaLimits();
   const { devices } = useSettings();
@@ -396,8 +401,13 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const [caret, setCaret] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
+  // O que o cargo permite neste canal (conversas diretas não têm cargos: tudo liberado). O servidor confere de novo.
+  const maySend = !group || can(group, "chat.send");
+  const mayAttach = !group || can(group, "chat.attach");
+  const mayReact = !group || can(group, "chat.react");
   const textOnly = restriction === "text-only";
-  const blocked = restriction === "blocked";
+  const noFiles = textOnly || !mayAttach;
+  const blocked = restriction === "blocked" || !maySend;
   const fileInput = useRef<HTMLInputElement>(null);
   const pickerBox = useRef<HTMLDivElement>(null);
   const stagedUrl = useRef<string | null>(null);
@@ -458,7 +468,16 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   // @menção: "@" (começo do texto ou depois de espaço) com o início de um nome logo antes do cursor.
   const mentionMatch = groupId && !textOnly ? /(^|\s)@([^\s@]{0,30})$/u.exec(draft.slice(0, caret)) : null;
   const mentionQuery = mentionMatch ? mentionMatch[2] : null;
-  const people = useMentionCandidates(groupId, selfId, mentionQuery !== null);
+  const members = useMentionCandidates(groupId, selfId, mentionQuery !== null);
+  const people: MentionCandidate[] = group
+    ? [
+        ...(can(group, "chat.mention-all") ? [{ id: "tag:todos", name: "todos", kind: "all" as const }] : []),
+        ...group.roles
+          .filter((r) => r.mentionable || can(group, "chat.mention-all"))
+          .map((r) => ({ id: `role:${r.id}`, name: r.name, kind: "role" as const, color: r.color, icon: r.icon })),
+        ...members,
+      ]
+    : members;
   const mentionList: MentionCandidate[] =
     mentionQuery === null || mentionDismissed === `${caret}:${draft}`
       ? []
@@ -602,7 +621,12 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
 
   function pickFiles(files: FileList | File[] | null | undefined) {
     const file = files?.[0];
-    if (file) void stageFile(file);
+    if (!file) return;
+    if (noFiles) {
+      setError(textOnly ? "Fotos e vídeos só depois de a pessoa aceitar a solicitação de mensagem." : "Você não tem permissão para anexar arquivos neste canal.");
+      return;
+    }
+    void stageFile(file);
   }
 
   async function submit(media: (PreparedMedia & { name: string; previewUrl: string }) | null = staged) {
@@ -805,7 +829,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   grouped={continuesGroup(messages[i - 1], message)}
                   mine={message.authorId === selfId}
                   selfId={selfId}
-                  canReact={restriction !== "blocked"}
+                  group={group}
+                  canReact={restriction !== "blocked" && mayReact}
                   canPin={canPin && restriction !== "blocked"}
                   onEdit={(body) => edit(channelId, message.id, body)}
                   onPin={(on) => void pin(channelId, message.id, on).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível fixar."))}
@@ -841,7 +866,11 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         )}
       </div>
 
-      {blocked && notice && <div className="border-t border-surface-600/60 p-2">{notice}</div>}
+      {blocked && (notice || !maySend) && (
+        <div className="border-t border-surface-600/60 p-2">
+          {notice ?? <p className="rounded-lg bg-surface-800 px-3 py-2 text-center text-sm text-gray-300">Você não tem permissão para enviar mensagens neste canal.</p>}
+        </div>
+      )}
       {!blocked && (
       <form
         className="relative border-t border-surface-600/60 p-2"
@@ -938,7 +967,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           </Presence>
         </div>
         <div className="flex items-end gap-2">
-          {!textOnly && (
+          {!noFiles && (
           <button
             type="button"
             onClick={() => fileInput.current?.click()}
@@ -950,7 +979,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             <PaperclipIcon className="h-5 w-5" />
           </button>
           )}
-          {!textOnly && canUseCamera && (
+          {!noFiles && canUseCamera && (
             <button
               type="button"
               onClick={() => setCameraOpen(true)}
@@ -974,7 +1003,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               const file = Array.from(e.clipboardData.files as ArrayLike<File>).find((f) => classifyFile(f) !== null);
               if (file) {
                 e.preventDefault();
-                void stageFile(file);
+                pickFiles([file]);
               }
             }}
             role={groupId ? "combobox" : undefined}

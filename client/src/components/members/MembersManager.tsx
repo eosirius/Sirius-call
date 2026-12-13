@@ -12,6 +12,8 @@ import ConfirmButton from "../groups/ConfirmButton";
 import GroupIcon from "../groups/GroupIcon";
 import { CrownIcon, LinkIcon, SearchIcon, UsersIcon } from "../icons";
 import RoleTag from "../RoleTag";
+import MemberRolesDialog from "../roles/MemberRolesDialog";
+import { roleTextClass } from "../../lib/roles";
 
 interface MembersManagerProps {
   group: Group;
@@ -72,6 +74,8 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
   const act = useAsyncAction();
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<SortOrder>("recent");
+  const [rolesOf, setRolesOf] = useState<string | null>(null);
+  const rolesMember = rolesOf ? members?.find((m) => m.id === rolesOf) : undefined;
 
   const rows = useMemo(() => {
     if (!members) return [];
@@ -169,7 +173,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
             <tbody>
               {rows.map((m) => {
                 const isMe = m.id === selfId;
-                const hasActions = m.canSetRole || m.canKick || m.canBan;
+                const hasActions = m.canSetRole || m.canSetRoles || m.canKick || m.canBan;
                 return (
                   <tr key={m.id} className="hover:bg-surface-700/50">
                     <td className="border-t border-surface-600/40 px-2 py-2">
@@ -199,6 +203,19 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
                     </td>
                     <td className="border-t border-surface-600/40 px-2 py-2">
                       <RoleTag role={m.role} showMember className="text-xs" />
+                      {m.roleIds.length > 0 && (
+                        <span className="block text-xs">
+                          {group.roles
+                            .filter((r) => m.roleIds.includes(r.id))
+                            .map((r, i) => (
+                              <span key={r.id} className={roleTextClass(r.color) || "text-gray-400"}>
+                                {i > 0 ? " · " : ""}
+                                {r.icon ? `${r.icon} ` : ""}
+                                {r.name}
+                              </span>
+                            ))}
+                        </span>
+                      )}
                     </td>
                     <td className="border-t border-surface-600/40 px-2 py-2">
                       {hasActions ? (
@@ -211,6 +228,11 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
                               onClick={() => change(() => setMemberRole(group.id, m.id, m.role === "moderator" ? "member" : "moderator"), "Não foi possível mudar o cargo.")}
                             >
                               {m.role === "moderator" ? "Tirar Oficial" : "Tornar Oficial"}
+                            </button>
+                          )}
+                          {m.canSetRoles && (
+                            <button type="button" disabled={act.loading} className={actionButton} onClick={() => setRolesOf(m.id)}>
+                              Cargos
                             </button>
                           )}
                           {m.canKick && (
@@ -231,6 +253,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
           </table>
         )}
       </div>
+      {rolesMember && <MemberRolesDialog group={group} member={rolesMember} onClose={() => setRolesOf(null)} onChanged={async () => { await Promise.all([reload(), onChanged()]); }} />}
     </section>
   );
 }
