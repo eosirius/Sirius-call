@@ -1,11 +1,25 @@
 import { useClosing } from "../../hooks/useClosing";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { filterCommands, type Command } from "../../lib/commands";
-import { SearchIcon } from "../icons";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useGlobalSearch } from "../../hooks/useGlobalSearch";
+import type { SearchChannelHit, SearchMessageHit, SearchPersonHit, SearchRoleHit } from "../../lib/api";
+import { formatMessageTime } from "../../lib/chat/format";
+import { filterCommands, normalizeText, type Command } from "../../lib/commands";
+import { roleDotClass, roleTextClass } from "../../lib/roles";
+import Avatar from "../Avatar";
+import { HashIcon, SearchIcon } from "../icons";
 import GroupIcon from "../groups/GroupIcon";
+
+/** O que fazer quando a pessoa escolhe um resultado da busca no servidor. Sem isto, só os comandos locais aparecem. */
+export interface SearchHandlers {
+  openMessage: (hit: SearchMessageHit) => void;
+  openChannel: (hit: SearchChannelHit) => void;
+  openPerson: (hit: SearchPersonHit) => void;
+  openRole: (hit: SearchRoleHit) => void;
+}
 
 interface CommandPaletteProps {
   commands: Command[];
+  search?: SearchHandlers;
   onClose: () => void;
 }
 
@@ -15,27 +29,142 @@ const SECTION_TITLES: Record<Command["kind"], string> = {
   action: "Ações",
 };
 
-/** Paleta de comandos (Ctrl+K): digite para achar um canal, uma constelação ou uma ação e aperte Enter. */
-export default function CommandPalette({ commands, onClose }: CommandPaletteProps) {
+/** Uma linha da lista: um comando local ou um resultado da busca no servidor. */
+interface Row {
+  id: string;
+  /** Título da seção que começa nesta linha (null = continua a anterior ou não tem título). */
+  section: string | null;
+  title: ReactNode;
+  subtitle?: string;
+  disabled?: boolean;
+  leading: ReactNode;
+  run: () => void;
+}
+
+/** O texto com o trecho achado em destaque (a conta ignora acento e maiúscula; se o tamanho muda ao dobrar, não destaca). */
+function highlight(text: string, query: string): ReactNode {
+  const needle = normalizeText(query.replace(/\s+/g, " ").trim());
+  const folded = normalizeText(text);
+  const at = needle && folded.length === text.length ? folded.indexOf(needle) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="font-semibold text-accent-hover">{text.slice(at, at + needle.length)}</span>
+      {text.slice(at + needle.length)}
+    </>
+  );
+}
+
+const iconBox = "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-800 text-gray-300";
+
+/** Paleta de comandos e busca (Ctrl+K): comandos e canais na hora; com 2 letras ou mais, também mensagens, pessoas, canais de texto e cargos. */
+export default function CommandPalette({ commands, search, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const { close, state } = useClosing(onClose);
+  const remote = useGlobalSearch(query, search !== undefined);
 
-  const results = useMemo(() => filterCommands(commands, query), [commands, query]);
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    const localHits = filterCommands(commands, query);
+    const searching = query.trim() !== "";
+    localHits.forEach((command, i) => {
+      const prev = localHits[i - 1];
+      out.push({
+        id: command.id,
+        section: !searching && (i === 0 || prev.kind !== command.kind) ? SECTION_TITLES[command.kind] : null,
+        title: command.title,
+        subtitle: command.subtitle,
+        disabled: command.disabled,
+        leading: command.glyphSeed ? (
+          <GroupIcon groupId={command.glyphSeed} icon={command.glyphIcon} glyphClassName="h-6 w-6 shrink-0 text-accent-hover" boxClassName="h-7 w-7" />
+        ) : (
+          <span className="h-6 w-6 shrink-0 text-center text-lg leading-6 text-gray-400" aria-hidden="true">
+            ✦
+          </span>
+        ),
+        run: command.run,
+      });
+    });
+
+    const result = remote.result;
+    if (search && result) {
+      const have = new Set(localHits.map((c) => c.id));
+      const q = result.query;
+      result.messages.forEach((hit, i) =>
+        out.push({
+          id: `msg:${hit.channelId}:${hit.id}`,
+          section: i === 0 ? "Mensagens" : null,
+          title: highlight(hit.snippet, q),
+          subtitle: `${hit.authorName} · ${hit.direct ? `conversa com ${hit.channelName}` : `# ${hit.channelName} · ${hit.groupName ?? ""}`} · ${formatMessageTime(hit.createdAt)}`,
+          leading: <Avatar avatar={hit.avatar} name={hit.authorName} className="h-7 w-7 text-xs" />,
+          run: () => search.openMessage(hit),
+        })
+      );
+      const people = result.people.filter((p) => !have.has(`dm:${p.id}`));
+      people.forEach((hit, i) =>
+        out.push({
+          id: `person:${hit.id}`,
+          section: i === 0 ? "Pessoas" : null,
+          title: highlight(hit.name, q),
+          subtitle: hit.groupName ? `${hit.friend ? "Amigo · " : ""}${hit.groupName}` : "Amigo",
+          leading: <Avatar avatar={hit.avatar} name={hit.name} className="h-7 w-7 text-xs" />,
+          run: () => search.openPerson(hit),
+        })
+      );
+      const channels = result.channels.filter((c) => !have.has(`chat:${c.channelId}`));
+      channels.forEach((hit, i) =>
+        out.push({
+          id: `chan:${hit.channelId}`,
+          section: i === 0 ? "Chats de texto" : null,
+          title: highlight(hit.name, q),
+          subtitle: `${hit.groupName} · mensagens de texto`,
+          leading: (
+            <span className={iconBox}>
+              <HashIcon className="h-4 w-4" />
+            </span>
+          ),
+          run: () => search.openChannel(hit),
+        })
+      );
+      result.roles.forEach((hit, i) =>
+        out.push({
+          id: `role:${hit.groupId}:${hit.roleId}`,
+          section: i === 0 ? "Cargos" : null,
+          title: (
+            <span className={roleTextClass(hit.color)}>
+              {hit.icon ? `${hit.icon} ` : ""}
+              {highlight(hit.name, q)}
+            </span>
+          ),
+          subtitle: `Cargo · ${hit.groupName}`,
+          leading: (
+            <span className={iconBox}>
+              <span aria-hidden="true" className={`h-3 w-3 rounded-full ${roleDotClass(hit.color)}`} />
+            </span>
+          ),
+          run: () => search.openRole(hit),
+        })
+      );
+    }
+    return out;
+  }, [commands, query, remote.result, search]);
+
   // Com a lista menor depois de digitar, o item ativo nunca fica fora dela.
-  const activeIndex = Math.min(active, Math.max(results.length - 1, 0));
+  const activeIndex = Math.min(active, Math.max(rows.length - 1, 0));
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, results]);
+  }, [activeIndex, rows]);
 
-  function run(command: Command | undefined) {
-    if (!command || command.disabled) return;
+  function run(row: Row | undefined) {
+    if (!row || row.disabled) return;
     // Fecha antes: a ação pode abrir outra janela por cima. A ação roda na hora; a janela só termina de sumir (fade).
     close();
-    command.run();
+    row.run();
   }
 
   function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
@@ -44,18 +173,18 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
       close();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive(results.length === 0 ? 0 : (activeIndex + 1) % results.length);
+      setActive(rows.length === 0 ? 0 : (activeIndex + 1) % rows.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActive(results.length === 0 ? 0 : (activeIndex - 1 + results.length) % results.length);
+      setActive(rows.length === 0 ? 0 : (activeIndex - 1 + rows.length) % rows.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      run(results[activeIndex]);
+      run(rows[activeIndex]);
     }
   }
 
-  // Sem busca, mostramos os títulos de seção; com busca, a ordem é por relevância e os títulos atrapalhariam.
-  const showSections = query.trim() === "";
+  const waiting = !remote.idle && remote.loading;
+  const placeholder = search ? "Buscar mensagens, pessoas, canais ou ações..." : "Buscar canal, constelação ou ação...";
 
   return (
     <div data-state={state} className="ui-backdrop fixed inset-0 z-50 flex items-start justify-center bg-surface-900/75 p-4 pt-[10vh]" onClick={close}>
@@ -75,59 +204,59 @@ export default function CommandPalette({ commands, onClose }: CommandPaletteProp
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
-            aria-activedescendant={results[activeIndex] ? `${listId}-${activeIndex}` : undefined}
-            aria-label="Buscar canal, constelação ou ação"
+            aria-activedescendant={rows[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+            aria-label={placeholder.replace("...", "")}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
               setActive(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Buscar canal, constelação ou ação..."
+            placeholder={placeholder}
             className="min-w-0 flex-1 bg-transparent text-base text-ink placeholder-gray-500 outline-none"
           />
           <kbd className="shrink-0 rounded bg-surface-900 px-1.5 py-0.5 font-sans text-[11px] text-gray-400">Esc</kbd>
         </div>
 
-        <ul id={listId} ref={listRef} role="listbox" aria-label="Resultados" className="max-h-[50vh] overflow-y-auto p-2">
-          {results.length === 0 && <li className="px-3 py-6 text-center text-sm text-gray-400">Nada encontrado para "{query.trim()}".</li>}
+        <ul id={listId} ref={listRef} role="listbox" aria-label="Resultados" aria-busy={waiting} className="max-h-[50vh] overflow-y-auto p-2">
+          {rows.length === 0 && !waiting && <li className="px-3 py-6 text-center text-sm text-gray-400">Nada encontrado para "{query.trim()}".</li>}
+          {rows.length === 0 && waiting && <li className="px-3 py-6 text-center text-sm text-gray-400">Buscando...</li>}
 
-          {results.map((command, index) => {
+          {rows.map((row, index) => {
             const selected = index === activeIndex;
-            const startsSection = showSections && (index === 0 || results[index - 1].kind !== command.kind);
             return (
-              <li key={command.id} role="presentation">
-                {startsSection && (
-                  <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{SECTION_TITLES[command.kind]}</h3>
-                )}
+              <li key={row.id} role="presentation">
+                {row.section && <h3 className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{row.section}</h3>}
                 <div
                   id={`${listId}-${index}`}
                   role="option"
                   aria-selected={selected}
-                  aria-disabled={command.disabled || undefined}
+                  aria-disabled={row.disabled || undefined}
                   onMouseMove={() => setActive(index)}
-                  onClick={() => run(command)}
-                  className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 ${selected ? "bg-surface-600" : ""} ${command.disabled ? "cursor-default opacity-60" : ""}`}
+                  onClick={() => run(row)}
+                  className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 ${selected ? "bg-surface-600" : ""} ${row.disabled ? "cursor-default opacity-60" : ""}`}
                 >
-                  {command.glyphSeed ? (
-                    <GroupIcon groupId={command.glyphSeed} icon={command.glyphIcon} glyphClassName="h-6 w-6 shrink-0 text-accent-hover" boxClassName="h-7 w-7" />
-                  ) : (
-                    <span className="h-6 w-6 shrink-0 text-center text-lg leading-6 text-gray-400" aria-hidden="true">
-                      ✦
-                    </span>
-                  )}
+                  {row.leading}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{command.title}</span>
-                    {command.subtitle && <span className="block truncate text-xs text-gray-400">{command.subtitle}</span>}
+                    <span className="block truncate text-sm font-medium">{row.title}</span>
+                    {row.subtitle && <span className="block truncate text-xs text-gray-400">{row.subtitle}</span>}
                   </span>
-                  {selected && !command.disabled && <kbd className="shrink-0 rounded bg-surface-900 px-1.5 py-0.5 font-sans text-[11px] text-gray-400">Enter</kbd>}
+                  {selected && !row.disabled && <kbd className="shrink-0 rounded bg-surface-900 px-1.5 py-0.5 font-sans text-[11px] text-gray-400">Enter</kbd>}
                 </div>
               </li>
             );
           })}
         </ul>
 
-        <p className="border-t border-surface-600 px-4 py-2 text-xs text-gray-400">↑ ↓ para escolher · Enter para abrir · Esc para fechar</p>
+        <p role="status" className="border-t border-surface-600 px-4 py-2 text-xs text-gray-400">
+          {remote.error ? (
+            <span className="text-red-400">{remote.error}</span>
+          ) : waiting && rows.length > 0 ? (
+            "Buscando mensagens e pessoas..."
+          ) : (
+            `↑ ↓ escolher · Enter abrir · Esc fechar${search ? " · mensagens a partir de 2 letras" : ""}`
+          )}
+        </p>
       </div>
     </div>
   );

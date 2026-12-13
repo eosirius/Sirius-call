@@ -1,5 +1,6 @@
 import path from "node:path";
 import { openJsonStore } from "../storage/jsonStore.js";
+import { foldText } from "../search/fold.js";
 import { applyReaction } from "./social.js";
 import type { ListOptions, ListResult, MessagePatch, MessageStore, NewMessage, StoredMessage } from "./store.js";
 
@@ -52,6 +53,14 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
         if (changes.pinnedBy !== undefined) message.pinnedBy = changes.pinnedBy;
         return message;
       });
+    },
+
+    async search(channelIds, needle, limit) {
+      const hits: StoredMessage[] = [];
+      for (const channelId of channelIds) {
+        for (const message of listOf(channelId)) if (message.body && foldText(message.body).includes(needle)) hits.push(message);
+      }
+      return hits.sort((a, b) => b.createdAt - a.createdAt || b.id - a.id).slice(0, limit);
     },
 
     async pinned(channelId) {

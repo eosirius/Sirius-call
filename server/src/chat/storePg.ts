@@ -1,4 +1,5 @@
 import type { SqlPool } from "../storage/sql.js";
+import { escapeLike, PG_FROM, PG_TO } from "../search/fold.js";
 import { isAttachment } from "./media.js";
 import { applyReaction, isReactionList, isReply } from "./social.js";
 import type { ListOptions, ListResult, MessagePatch, MessageStore, NewMessage, StoredMessage } from "./store.js";
@@ -83,6 +84,19 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
         [channelId, id, ...columns.map(([, value]) => value)]
       );
       return result.rows[0] ? toStored(result.rows[0]) : null;
+    },
+
+    async search(channelIds, needle, limit) {
+      if (channelIds.length === 0) return [];
+      // Mesma conta do arquivo: minúsculas e sem acento dos dois lados. `$2` é só dado (nunca vira SQL) e o LIKE está escapado.
+      const result = await pool.query(
+        `SELECT ${COLUMNS} FROM messages
+          WHERE channel_id = ANY($1::text[]) AND body <> ''
+            AND translate(lower(body), '${PG_FROM}', '${PG_TO}') LIKE $2 ESCAPE '\\'
+          ORDER BY id DESC LIMIT $3`,
+        [channelIds, `%${escapeLike(needle)}%`, limit]
+      );
+      return result.rows.map(toStored);
     },
 
     async pinned(channelId) {

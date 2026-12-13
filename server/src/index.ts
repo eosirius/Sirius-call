@@ -16,6 +16,7 @@ import { createSmsSender } from "./mail/sms.js";
 import { friendsRouter } from "./routes/friends.js";
 import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
+import { searchRouter } from "./routes/search.js";
 import { chatMediaRouter } from "./routes/chatMedia.js";
 import { stickersRouter } from "./routes/stickers.js";
 import { avatarsRouter } from "./routes/avatars.js";
@@ -161,6 +162,7 @@ app.use("/api/groups", requireSession, groupsRouter);
 app.use("/api/chat-media", chatMediaRouter);
 app.use("/api/stickers", requireSession, stickersRouter);
 app.use("/api/chat", requireSession, chatRouter);
+app.use("/api/search", requireSession, searchRouter);
 app.use("/api/token", requireSession, tokenRouter);
 app.use("/api/rooms", requireSession, roomsRouter);
 

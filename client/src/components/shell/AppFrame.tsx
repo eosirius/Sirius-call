@@ -20,7 +20,7 @@ import AddGroupDialog from "../lobby/AddGroupDialog";
 import QuickRoomDialog from "../lobby/QuickRoomDialog";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import Presence from "../Presence";
-import CommandPalette from "./CommandPalette";
+import CommandPalette, { type SearchHandlers } from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
@@ -301,6 +301,28 @@ export default function AppFrame(props: AppFrameProps) {
     [groups, viewed, currentRoom, onJoinChannel, openChat, viewGroup, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers]
   );
 
+  // O que fazer com cada resultado da busca (Ctrl+K). A busca é do servidor, que só procura onde a pessoa já pode ler.
+  const searchHandlers = useMemo<SearchHandlers>(
+    () => ({
+      openMessage: (hit) => {
+        if (hit.groupId) viewGroup(hit.groupId);
+        else setHomeOpen(false);
+        openChat(hit.channelId);
+        chatStore.requestJump(hit.channelId, hit.id);
+      },
+      openChannel: (hit) => {
+        viewGroup(hit.groupId);
+        openChat(hit.channelId);
+      },
+      openPerson: (hit) => {
+        if (friends.enabled && !hit.id.startsWith("gst_")) void messageMember({ id: hit.id, name: hit.name });
+        else if (hit.groupId) viewGroup(hit.groupId);
+      },
+      openRole: (hit) => viewGroup(hit.groupId),
+    }),
+    [viewGroup, openChat, chatStore, friends.enabled, messageMember]
+  );
+
   return (
     <div className="ui-page relative flex h-full overflow-hidden">
       <Sidebar
@@ -377,7 +399,7 @@ export default function AppFrame(props: AppFrameProps) {
         <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null && !showHome} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />
       </Presence>
 
-      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <CommandPalette commands={commands} search={searchHandlers} onClose={() => setPaletteOpen(false)} />}
 
       {addingGroup && (
         <AddGroupDialog

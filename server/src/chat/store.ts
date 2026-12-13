@@ -73,6 +73,11 @@ export interface MessageStore {
   remove(channelId: string, id: number): Promise<boolean>;
   /** Soma (`on`) ou tira a reação de `userId`. A mensagem devolvida já tem a lista nova. */
   react(channelId: string, id: number, emoji: string, userId: string, on: boolean): Promise<ReactResult>;
+  /**
+   * Busca de texto: as mensagens (mais novas primeiro) dos canais dados cujo texto contém `needle`, já "dobrado"
+   * (minúsculas e sem acento, veja search/fold.ts). Só o texto (`body`) conta.
+   */
+  search(channelIds: string[], needle: string, limit: number): Promise<StoredMessage[]>;
   /** As chaves de todas as mídias que alguma mensagem ainda usa (para a faxina do armazenamento de mídia). */
   attachmentKeys(): Promise<Set<string>>;
   /** Apaga tudo dos canais (quando o canal ou o grupo é apagado). */

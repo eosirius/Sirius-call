@@ -14,6 +14,12 @@ export function useChannelChat(channelId: string): ChannelChat {
   return useSyncExternalStore(store.subscribe, () => store.getChannel(channelId));
 }
 
+/** A mensagem que a busca quer abrir neste canal (null = nenhuma). */
+export function useJumpRequest(channelId: string): number | null {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, () => store.getJump(channelId));
+}
+
 /** Mensagens não lidas de um canal. */
 export function useUnread(channelId: string): number {
   const { store } = useChat();

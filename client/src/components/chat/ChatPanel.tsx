@@ -2,7 +2,7 @@ import { useClosing } from "../../hooks/useClosing";
 import { uiMotionEnabled } from "../../lib/motion/ui";
 import SkeletonRows from "../Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useChannelChat, useChat, useChatConnection, useTyping } from "../../hooks/useChat";
+import { useChannelChat, useChat, useChatConnection, useJumpRequest, useTyping } from "../../hooks/useChat";
 import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
 import { sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
 import { can, nameColorClass } from "../../lib/roles";
@@ -457,6 +457,32 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setHighlightId(id);
     highlightTimer.current = setTimeout(() => setHighlightId(null), 1600);
   }
+
+  // Pedido da busca (Ctrl+K): rola até a mensagem, carregando páginas mais antigas até achá-la (no máximo 12).
+  const jumpId = useJumpRequest(channelId);
+  const jumpTries = useRef(0);
+  useEffect(() => {
+    if (jumpId === null) {
+      jumpTries.current = 0;
+      return;
+    }
+    if (chat.status !== "ready" || chat.loadingMore) return;
+    if (messages.some((m) => m.id === jumpId)) {
+      store.clearJump();
+      // Espera o desenho da lista antes de procurar a mensagem na tela.
+      requestAnimationFrame(() => requestAnimationFrame(() => jumpTo(jumpId)));
+    } else if (chat.hasMore && jumpTries.current < 12) {
+      jumpTries.current += 1;
+      stickToBottom.current = false;
+      void loadMore(channelId);
+    } else {
+      store.clearJump();
+      setJumpNote("Essa mensagem é antiga demais ou foi apagada.");
+      clearTimeout(highlightTimer.current);
+      highlightTimer.current = setTimeout(() => setJumpNote(null), 3500);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `jumpTo` só lê refs e a lista atual; refazer a cada render repetiria o pedido
+  }, [jumpId, messages, chat.status, chat.hasMore, chat.loadingMore, channelId]);
 
   function startReply(message: ChatMessage) {
     setReplyTo(replyOfMessage(message));

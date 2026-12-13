@@ -50,6 +50,8 @@ export class ChatStore {
   private pending = new Map<string, ChatMessage[]>();
   private unread = new Map<string, number>();
   private listeners = new Set<() => void>();
+  /** A mensagem que a busca pediu para abrir (o chat do canal rola até ela, carregando o histórico se preciso). */
+  private jump: { channelId: string; messageId: number } | null = null;
   private friendsListeners = new Set<() => void>();
   private callListeners = new Set<(event: DirectCallEvent) => void>();
   private selfId: string | null = null;
@@ -97,6 +99,8 @@ export class ChatStore {
   }
 
   getChannel = (channelId: string): ChannelChat => this.channels.get(channelId) ?? EMPTY;
+  /** O id da mensagem que a busca quer abrir neste canal (null = nenhuma). Estável entre chamadas: serve ao useSyncExternalStore. */
+  getJump = (channelId: string): number | null => (this.jump?.channelId === channelId ? this.jump.messageId : null);
   getUnread = (channelId: string): number => this.unread.get(channelId) ?? 0;
   getTotalUnread = (): number => this.totalUnread;
   getConnection = (): Connection => this.connectionState;
@@ -112,6 +116,18 @@ export class ChatStore {
   }
 
   // ---- Escrita ----
+
+  /** Pede para o chat de `channelId` rolar até a mensagem (vindo da busca). Vale uma vez: o chat chama `clearJump`. */
+  requestJump(channelId: string, messageId: number): void {
+    this.jump = { channelId, messageId };
+    this.emit();
+  }
+
+  clearJump(): void {
+    if (!this.jump) return;
+    this.jump = null;
+    this.emit();
+  }
 
   /** Quem toca o som (e mostra o aviso do navegador) quando chega uma mensagem que deve avisar. */
   setNotifier(fn: ((message: ChatMessage, mentioned: boolean) => void) | null): void {

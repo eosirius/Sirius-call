@@ -1326,3 +1326,59 @@ export async function setMemberCustomRoles(groupId: string, userId: string, role
   const data = await request<{ roleIds: string[] }>(rolePath(groupId, `/members/${encodeURIComponent(userId)}/roles`), jsonInit("PUT", { roleIds }));
   return data.roleIds;
 }
+
+// ---- Busca global (Ctrl+K) -----------------------------------------------------------------------------
+
+export interface SearchMessageHit {
+  id: number;
+  channelId: string;
+  /** Nome do canal; numa conversa direta, o nome da outra pessoa. */
+  channelName: string;
+  groupId: string | null;
+  groupName: string | null;
+  direct: boolean;
+  authorId: string;
+  authorName: string;
+  avatar: string | null;
+  /** O trecho do texto em volta do que foi achado. */
+  snippet: string;
+  createdAt: number;
+}
+
+export interface SearchPersonHit {
+  id: string;
+  name: string;
+  avatar: string | null;
+  groupId: string | null;
+  groupName: string | null;
+  friend: boolean;
+}
+
+export interface SearchChannelHit {
+  channelId: string;
+  name: string;
+  groupId: string;
+  groupName: string;
+}
+
+export interface SearchRoleHit {
+  roleId: string;
+  name: string;
+  color: string | null;
+  icon: string | null;
+  groupId: string;
+  groupName: string;
+}
+
+export interface SearchResult {
+  query: string;
+  messages: SearchMessageHit[];
+  people: SearchPersonHit[];
+  channels: SearchChannelHit[];
+  roles: SearchRoleHit[];
+}
+
+/** Procura mensagens, pessoas, canais e cargos onde a pessoa pode ler. `signal` cancela a busca anterior quando ela digita mais. */
+export function searchEverything(query: string, signal?: AbortSignal): Promise<SearchResult> {
+  return request<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`, { signal });
+}
