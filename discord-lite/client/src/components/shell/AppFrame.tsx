@@ -1,0 +1,406 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useChat } from "../../hooks/useChat";
+import { useCommandShortcut } from "../../hooks/useCommandShortcut";
+import { useFriends } from "../../hooks/useFriends";
+import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
+import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
+import { useMutedGroups } from "../../hooks/useMutedGroups";
+import { can, canModerateMessage } from "../../lib/roles";
+import { buildCommands } from "../../lib/commands";
+import type { HomeView } from "../../lib/friends/home";
+import { STATUS_LABEL } from "../friends/StatusDot";
+import ChatPanel from "../chat/ChatPanel";
+import DirectChat, { type DirectPeer } from "../chat/DirectChat";
+import FriendsHome from "../friends/FriendsHome";
+import EditGroupDialog from "../groups/EditGroupDialog";
+import InviteDialog from "../invites/InviteDialog";
+import MemberSidebar from "../members/MemberSidebar";
+import MembersManager from "../members/MembersManager";
+import AddGroupDialog from "../lobby/AddGroupDialog";
+import QuickRoomDialog from "../lobby/QuickRoomDialog";
+import type { SettingsTabId } from "../settings/settingsTabs";
+import Presence from "../Presence";
+import CommandPalette from "./CommandPalette";
+import MembersPanel from "./MembersPanel";
+import Sidebar from "./Sidebar";
+import TopBar from "./TopBar";
+
+const MEMBERS_OPEN_KEY = "discord-lite:members-open";
+
+/** A lista lateral de membros lembra se estava aberta. Na primeira vez, abre só em telas largas (para não apertar a chamada). */
+function loadMembersOpen(): boolean {
+  try {
+    const saved = window.localStorage.getItem(MEMBERS_OPEN_KEY);
+    if (saved === "1") return true;
+    if (saved === "0") return false;
+  } catch {
+    // Sem armazenamento (modo privado): vale o padrão.
+  }
+  return window.innerWidth >= 1280;
+}
+
+function saveMembersOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(MEMBERS_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Só uma comodidade: se não der para guardar, tudo continua funcionando.
+  }
+}
+
+/** O chat aberto, para a área principal decidir onde colocá-lo. */
+export interface ChatSlot {
+  /** O painel pronto (null = nenhum chat aberto). */
+  panel: ReactNode | null;
+  layout: "side" | "full";
+}
+
+/** O que o dock e a área principal podem pedir ao quadro (abrir a busca, a tripulação, etc.). */
+export interface FrameActions {
+  openPalette: () => void;
+  toggleMembers: () => void;
+  /** Abre ou fecha a tela de Amigos (a página inicial de amigos e mensagens diretas). */
+  toggleFriends: () => void;
+  openQuickRoom: () => void;
+  openAddGroup: () => void;
+}
+
+interface AppFrameProps {
+  user: AuthUser;
+  /** null enquanto carrega. */
+  groups: Group[] | null;
+  /** Constelação vista agora. */
+  viewed: Group | null;
+  currentRoom?: string;
+  quickRoom?: { name: string; participants: Participant[] };
+  /** Uma entrada em sala está em andamento: desativa os botões de entrar. */
+  busy: boolean;
+  onView: (groupId: string) => void;
+  refresh: () => Promise<void>;
+  /** Entra num grupo com um convite. Lança erro se o convite não valer. */
+  acceptInvite: (code: string) => Promise<void>;
+  onJoinChannel: (channel: Channel) => void;
+  onJoinQuickRoom: (room: string) => void;
+  onOpenSettings: (tab?: SettingsTabId) => void;
+  /** Só no lobby: habilita "Sair da conta" na paleta. */
+  onLogout?: () => void;
+  /** O dock flutuante de baixo (do lobby ou da chamada). */
+  dock: (actions: FrameActions) => ReactNode;
+  /** Como o chat aberto aparece: ao lado da chamada ou ocupando a área principal. Padrão: ocupando. */
+  chatLayout?: "side" | "full";
+  /** O chat de canal fica fixo na área principal (sem botão de fechar). Conversas diretas continuam fecháveis. */
+  chatPinned?: boolean;
+  /** Texto do botão que fecha o chat. */
+  chatCloseLabel?: string;
+  /** A área principal (a tela de boas-vindas ou a chamada). */
+  children: ReactNode | ((actions: FrameActions, chat: ChatSlot) => ReactNode);
+}
+
+/**
+ * O quadro do app, igual no lobby e na chamada. No computador: a barra lateral à esquerda (constelações, salas de voz,
+ * canais de texto), a área principal ao lado e o dock embaixo dela. No celular: o horizonte no alto (TopBar), a área
+ * principal e o dock embaixo. Também guarda as janelas que a navegação abre.
+ */
+export default function AppFrame(props: AppFrameProps) {
+  const { user, groups, viewed, onOpenSettings, onView, onJoinChannel } = props;
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // A lista lateral de membros (fixa no computador). O painel de tripulação com abas (em chamada, banidos, registro) abre por cima dela.
+  const [membersOpen, setMembersOpen] = useState(loadMembersOpen);
+  const [crewOpen, setCrewOpen] = useState(false);
+  // A tela detalhada de membros e a edição de nome/foto (só o Comandante).
+  const [managing, setManaging] = useState(false);
+  const [editing, setEditing] = useState<Group | null>(null);
+  // A tela de Amigos (como a página inicial do Discord): ocupa a área principal; a barra lateral troca os canais pelas mensagens diretas.
+  const [homeOpen, setHomeOpen] = useState(false);
+  const [homeView, setHomeView] = useState<HomeView>("friends");
+  const friends = useFriends();
+  const [addingGroup, setAddingGroup] = useState(false);
+  const [invitingTo, setInvitingTo] = useState<Group | null>(null);
+  const [quickRoomOpen, setQuickRoomOpen] = useState(false);
+
+  const togglePalette = useCallback(() => setPaletteOpen((open) => !open), []);
+  useCommandShortcut(togglePalette);
+
+  const toggleMembers = useCallback(() => {
+    setHomeOpen(false);
+    setMembersOpen((open) => {
+      saveMembersOpen(!open);
+      return !open;
+    });
+  }, []);
+
+  // Trocar de constelação fecha a gestão de membros (ela é da constelação em que foi aberta).
+  const viewedId = viewed?.id ?? null;
+  useEffect(() => {
+    setManaging(false);
+    setCrewOpen(false);
+  }, [viewedId]);
+  // Se o cargo muda (ou a constelação some), a tela de gestão não fica aberta sem a permissão.
+  const managingAllowed = viewed !== null && can(viewed, "members.manage");
+  useEffect(() => {
+    if (!managingAllowed) setManaging(false);
+  }, [managingAllowed]);
+
+  const actions: FrameActions = {
+    openPalette: () => setPaletteOpen(true),
+    toggleMembers,
+    toggleFriends: () => {
+      if (!friends.enabled) return;
+      setHomeView("friends");
+      setHomeOpen((open) => !open);
+    },
+    openQuickRoom: () => setQuickRoomOpen(true),
+    openAddGroup: () => setAddingGroup(true),
+  };
+
+  const { openChannelId, openChat, closeChat, send: sendChat, store: chatStore } = useChat();
+  // Constelações silenciadas neste aparelho: os canais delas não contam mensagens não lidas.
+  const mutedGroups = useMutedGroups();
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const group of groups ?? []) if (group.id in mutedGroups) for (const channel of group.channels) ids.add(channel.id);
+    chatStore.setMuted(ids);
+  }, [groups, mutedGroups, chatStore]);
+  const chatLayout = props.chatLayout ?? "full";
+
+  // O canal do chat aberto, com o grupo dele. Se o canal sumiu (apagado, ou saí do grupo), o chat fecha.
+  const chatChannel = useMemo(() => {
+    if (!openChannelId || !groups || isDirectChannel(openChannelId)) return null;
+    for (const group of groups) {
+      const channel = group.channels.find((c) => c.id === openChannelId);
+      if (channel) return { group, channel };
+    }
+    return null;
+  }, [openChannelId, groups]);
+  // Conversa direta: o amigo vem da lista de amigos. Se deixou de ser amigo (removido ou bloqueado), o chat fecha.
+  const directId = openChannelId !== null && isDirectChannel(openChannelId) ? openChannelId : null;
+  const directFriend = directId ? friends.friendOfChannel(directId) : null;
+  // Quem não é amigo: a solicitação que recebi, a conversa aceita ou a que eu mandei (vêm da lista de amigos), ou alguém
+  // que acabei de procurar pelo cartão de um membro e ainda não escrevi (`strangers`).
+  const [strangers, setStrangers] = useState<Record<string, { id: string; name: string }>>({});
+  const directPeer = useMemo<DirectPeer | null>(() => {
+    if (!directId) return null;
+    if (directFriend) return { id: directFriend.id, name: directFriend.name, channelId: directId, relation: "friend" };
+    const received = friends.overview?.messageRequests.find((r) => r.channelId === directId);
+    if (received) return { id: received.id, name: received.name, channelId: directId, relation: "received" };
+    const talk = friends.overview?.conversations.find((c) => c.channelId === directId);
+    if (talk) return { id: talk.id, name: talk.name, channelId: directId, relation: talk.state === "sent" ? "sent" : "accepted" };
+    const stub = strangers[directId];
+    return stub ? { id: stub.id, name: stub.name, channelId: directId, relation: "new" } : null;
+  }, [directId, directFriend, friends.overview, strangers]);
+  const chatGone =
+    openChannelId !== null &&
+    (directId ? friends.overview !== null && directPeer === null : groups !== null && chatChannel === null);
+  useEffect(() => {
+    if (chatGone) closeChat();
+  }, [chatGone, closeChat]);
+
+  /**
+   * Mensagem rápida a um membro (botão ou cartão ao passar o mouse). Com `text`, manda a mensagem primeiro: entre amigos
+   * é uma mensagem direta; entre quem não é amigo vira uma solicitação de mensagem (o servidor confere o grupo em comum).
+   * Se o envio falhar, o erro volta para quem chamou e a conversa não abre.
+   */
+  const messageMember = useCallback(
+    async (person: { id: string; name: string }, text?: string) => {
+      if (!friends.enabled || person.id === user.id) return;
+      const channelId = directChannelId(user.id, person.id);
+      setStrangers((current) => (current[channelId] ? current : { ...current, [channelId]: person }));
+      if (text) await sendChat(channelId, text);
+      openChat(channelId);
+    },
+    [friends.enabled, user.id, sendChat, openChat]
+  );
+
+  const showHome = homeOpen && friends.enabled;
+  /** Sair da tela de Amigos (voltar para a constelação e o chat de antes). */
+  const leaveHome = useCallback(() => setHomeOpen(false), []);
+  const viewGroup = useCallback(
+    (groupId: string) => {
+      setHomeOpen(false);
+      onView(groupId);
+    },
+    [onView]
+  );
+  const openHomeView = useCallback(
+    (view: HomeView) => {
+      setHomeView(view);
+      // Voltar para a lista (ou as solicitações) fecha a conversa direta aberta.
+      if (directId !== null) closeChat();
+    },
+    [directId, closeChat]
+  );
+
+  const chat: ChatSlot = {
+    layout: showHome ? "full" : chatLayout,
+    panel: directPeer && (showHome || !homeOpen) ? (
+      <DirectChat
+        key={directPeer.channelId}
+        peer={directPeer}
+        selfId={user.id}
+        onClose={closeChat}
+        closeLabel={showHome ? "Voltar aos amigos" : (props.chatCloseLabel ?? "Fechar chat")}
+        layout={showHome ? "full" : chatLayout}
+      />
+    ) : showHome ? (
+      <FriendsHome
+        view={homeView}
+        onView={openHomeView}
+        groups={groups}
+        busy={props.busy}
+        onOpenDirect={openChat}
+        onJoinChannel={onJoinChannel}
+      />
+    ) : chatChannel ? (
+      <ChatPanel
+        key={chatChannel.channel.id}
+        channelId={chatChannel.channel.id}
+        channelName={chatChannel.channel.name}
+        groupName={chatChannel.group.name}
+        canModerate={(authorId) => canModerateMessage(chatChannel.group, user.id, authorId)}
+        canPin={can(chatChannel.group, "messages.moderate")}
+        groupId={chatChannel.group.id}
+        selfId={user.id}
+        onClose={props.chatPinned ? undefined : closeChat}
+        closeLabel={props.chatCloseLabel ?? "Fechar chat"}
+        layout={chatLayout}
+      />
+    ) : null,
+  };
+
+  const { onLogout, currentRoom } = props;
+  const commands = useMemo(
+    () =>
+      buildCommands({
+        groups: groups ?? [],
+        viewed,
+        currentRoom,
+        joinChannel: onJoinChannel,
+        openChat: (channel) => openChat(channel.id),
+        viewGroup,
+        openSettings: onOpenSettings,
+        openAddGroup: () => setAddingGroup(true),
+        openQuickRoom: () => setQuickRoomOpen(true),
+        inviteTo: setInvitingTo,
+        toggleMembers,
+        editGroup: setEditing,
+        manageMembers: () => setManaging(true),
+        openFriends: friends.enabled
+          ? () => {
+              setHomeView("friends");
+              setHomeOpen(true);
+            }
+          : undefined,
+        friends: (friends.overview?.friends ?? []).map((f) => ({
+          id: f.id,
+          name: f.name,
+          subtitle: `Mensagem direta · ${STATUS_LABEL[f.status]}${f.dm.unread > 0 ? ` · ${f.dm.unread} não lidas` : ""}`,
+          open: () => openChat(f.dm.channelId),
+        })),
+        logout: onLogout,
+      }),
+    [groups, viewed, currentRoom, onJoinChannel, openChat, viewGroup, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers]
+  );
+
+  return (
+    <div className="ui-page relative flex h-full overflow-hidden">
+      <Sidebar
+        user={user}
+        groups={groups}
+        viewed={viewed}
+        currentRoom={currentRoom}
+        quickRoom={props.quickRoom}
+        busy={props.busy}
+        onView={viewGroup}
+        onAddGroup={actions.openAddGroup}
+        onQuickRoom={actions.openQuickRoom}
+        onInvite={setInvitingTo}
+        onEdit={setEditing}
+        onManageMembers={() => setManaging(true)}
+        onChanged={props.refresh}
+        onJoinChannel={onJoinChannel}
+        onOpenPalette={actions.openPalette}
+        onToggleMembers={actions.toggleMembers}
+        membersOpen={membersOpen}
+        onToggleFriends={actions.toggleFriends}
+        home={showHome ? { view: homeView, openChannelId: directId, onView: openHomeView, onOpenDirect: openChat, onLeave: leaveHome } : null}
+        onOpenSettings={onOpenSettings}
+        onLogout={onLogout}
+      />
+
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        <TopBar
+          user={user}
+          groups={groups}
+          viewed={viewed}
+          currentRoom={currentRoom}
+          quickRoom={props.quickRoom}
+          busy={props.busy}
+          onView={viewGroup}
+          onAddGroup={actions.openAddGroup}
+          onQuickRoom={actions.openQuickRoom}
+          onInvite={setInvitingTo}
+          onEdit={setEditing}
+          onManageMembers={() => setManaging(true)}
+          onChanged={props.refresh}
+          onJoinChannel={onJoinChannel}
+          onOpenPalette={actions.openPalette}
+          onToggleMembers={actions.toggleMembers}
+          membersOpen={membersOpen}
+        />
+
+        <div className="flex min-h-0 flex-1 flex-col px-2 pt-2 md:px-3 md:pt-3">
+          {typeof props.children === "function" ? props.children(actions, chat) : props.children}
+        </div>
+
+        {props.dock(actions)}
+
+        <Presence show={managing && viewed !== null && managingAllowed}>
+          {viewed && <MembersManager key={viewed.id} group={viewed} onClose={() => setManaging(false)} onChanged={props.refresh} />}
+        </Presence>
+      </div>
+
+      {/* appear={false}: o app abrindo com a lista já aberta não anima; só abrir e fechar depois */}
+      <Presence show={membersOpen && viewed !== null && !showHome} appear={false}>
+        {viewed && (
+          <MemberSidebar
+            key={viewed.id}
+            group={viewed}
+            onClose={toggleMembers}
+            onOpenCrew={() => setCrewOpen(true)}
+            onManage={() => setManaging(true)}
+            onMessage={messageMember}
+          />
+        )}
+      </Presence>
+
+      <Presence show={crewOpen}>
+        <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null && !showHome} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />
+      </Presence>
+
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+
+      {addingGroup && (
+        <AddGroupDialog
+          canCreate={user.kind === "user"}
+          onClose={() => setAddingGroup(false)}
+          onCreated={async (groupId) => {
+            viewGroup(groupId);
+            await props.refresh();
+          }}
+          onJoinCode={props.acceptInvite}
+        />
+      )}
+
+      {invitingTo && <InviteDialog group={invitingTo} onClose={() => setInvitingTo(null)} />}
+
+      {editing && <EditGroupDialog group={editing} onClose={() => setEditing(null)} onSaved={props.refresh} />}
+
+      {quickRoomOpen && (
+        <QuickRoomDialog
+          disabled={props.busy}
+          onClose={() => setQuickRoomOpen(false)}
+          onJoin={props.onJoinQuickRoom}
+        />
+      )}
+    </div>
+  );
+}

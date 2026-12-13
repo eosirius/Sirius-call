@@ -1,0 +1,300 @@
+// Formato dos dados guardados no servidor.
+
+export interface UserRecord {
+  id: string;
+  /** Nome como a pessoa digitou (ex.: "Sirius"). */
+  username: string;
+  /** Nome em minúsculas, usado para garantir que não existam dois iguais ("Sirius" e "sirius"). */
+  usernameKey: string;
+  /** Hash da senha no formato "scrypt$N$r$p$salt$hash". Nunca guardamos a senha em si. */
+  passwordHash: string;
+  createdAt: number;
+  /** Avatar da conta ("p:rigel" ou "u:<chave>"). Contas antigas não têm o campo: vale como sem avatar. */
+  avatar?: string | null;
+  /** Banner do perfil (id de profile/banners.ts). Só contas têm; sem o campo = sem banner. */
+  banner?: string | null;
+  /** Chave da foto própria usada como banner (guardada junto das fotos de avatar). Dá para trocar de banner sem perder a foto. */
+  bannerPhoto?: string | null;
+  /** Moldura do avatar (id de profile/frames.ts). Só contas têm; sem o campo = sem moldura. */
+  frame?: string | null;
+  /** Selo (título pequeno) em uso: id de profile/badges.ts. Só abre por conquista. */
+  badge?: string | null;
+  /** Uso medido pelo servidor (profile/activity.ts). Conta só do que aconteceu depois que o recurso entrou no ar. */
+  stats?: UserStats;
+  /** Conquistas já ganhas: id (profile/achievements.ts) -> quando foi ganha. Uma vez ganha, vale para sempre. */
+  achievements?: Record<string, number>;
+  /** Como a pessoa aparece para os amigos. Sem o campo = "online". "invisible" = aparece offline (friends/friends.ts). */
+  presence?: Presence;
+  /** E-mail de recuperação, sempre em minúsculas e único entre as contas. Só entra aqui depois de confirmado por código. Opcional: sem ele a conta entra só com usuário e senha. */
+  email?: string | null;
+  /** Quando o e-mail foi confirmado. Presente sempre que `email` está. */
+  emailVerifiedAt?: number | null;
+  /** E-mail que a pessoa pediu para vincular e ainda não confirmou (com o código enviado a ele). */
+  pendingEmail?: PendingContact | null;
+  /** Celular de recuperação (por SMS), no formato internacional "+5511999999999" e único entre as contas. Só entra aqui depois de confirmado por código. Opcional. */
+  phone?: string | null;
+  phoneVerifiedAt?: number | null;
+  pendingPhone?: PendingContact | null;
+  /** Código de redefinição de senha em andamento (enviado ao e-mail ou celular confirmado). */
+  passwordReset?: CodeRecord | null;
+  /** Quando a senha foi trocada pela última vez (conta antiga = sem o campo). */
+  passwordChangedAt?: number | null;
+  /** Quando o nome de usuário foi trocado pela última vez (sem o campo = nunca trocou). Só uma troca a cada 72 horas. */
+  nameChangedAt?: number | null;
+  /** Verificação em duas etapas (app autenticador). Sem o campo ou null = desligada. */
+  totp?: TotpRecord | null;
+  /** Quanto a pessoa quer ser avisada (por conversa direta, constelação e canal). Sem o campo = tudo. */
+  notify?: NotifyPrefs;
+  /** Aparelhos que receberão aviso mesmo com o app fechado (Web Push). */
+  pushSubs?: PushSubscriptionRecord[];
+}
+
+export type NotifyLevel = "all" | "mentions" | "none";
+
+export interface NotifyPrefs {
+  /** Conversas diretas ("mentions" não existe nelas e vale como "all"). */
+  dm: NotifyLevel;
+  /** Por constelação (id do grupo). */
+  groups: Record<string, NotifyLevel>;
+  /** Por canal (id do canal); vale mais que o da constelação. */
+  channels: Record<string, NotifyLevel>;
+}
+
+/** Uma inscrição de Web Push: o endereço que o navegador do aparelho nos deu e as chaves para cifrar o aviso. */
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  /** Chave pública do aparelho (base64url, 65 bytes). */
+  p256dh: string;
+  /** Segredo de autenticação (base64url, 16 bytes). */
+  auth: string;
+  createdAt: number;
+  /** Para a pessoa reconhecer o aparelho. */
+  userAgent?: string;
+}
+
+/** Verificação em duas etapas por código de app autenticador (TOTP, RFC 6238). */
+export interface TotpRecord {
+  /** Segredo em base32, cifrado em repouso ("v1.iv.tag.texto", AES-256-GCM). Nunca sai do servidor depois de ativada. */
+  secret: string;
+  /** Quando a pessoa provou com um código que o app está certo. null = configuração ainda não concluída. */
+  enabledAt: number | null;
+  /** Último intervalo de 30 s aceito: o mesmo código não vale duas vezes. */
+  lastStep: number;
+  /** Hashes (sha256) dos códigos de backup ainda não usados. */
+  backup: string[];
+}
+
+/** Um código temporário enviado por e-mail ou SMS. Nunca guardamos o código: só um HMAC com sal (auth/codes.ts). */
+export interface CodeRecord {
+  salt: string;
+  hash: string;
+  expiresAt: number;
+  sentAt: number;
+  /** Tentativas erradas. Ao passar do limite o código deixa de valer. */
+  attempts: number;
+}
+
+/** Um e-mail ou celular que ainda aguarda a confirmação por código. */
+export interface PendingContact extends CodeRecord {
+  value: string;
+}
+
+export type Presence = "online" | "invisible";
+
+/** Um pedido de amizade ou uma amizade. `a` e `b` são os dois ids em ordem alfabética (um registro por par). */
+export interface FriendshipRecord {
+  a: string;
+  b: string;
+  /** Quem enviou o pedido. */
+  requesterId: string;
+  status: "pending" | "accepted";
+  createdAt: number;
+  /** Quando o pedido foi aceito. */
+  acceptedAt?: number;
+}
+
+/** `blockerId` bloqueou `blockedId`: não recebe pedidos dele, e os dois não trocam mensagens diretas. */
+export interface BlockRecord {
+  blockerId: string;
+  blockedId: string;
+  createdAt: number;
+}
+
+/**
+ * Solicitação de mensagem: quando duas pessoas que NÃO são amigas (mas dividem uma constelação) trocam mensagens, a primeira
+ * conversa vira uma solicitação. Quem escreveu (`from`) manda só texto e até DM_REQUEST_LIMIT mensagens; `to` aceita (ou
+ * responde, o que também aceita) ou recusa. Veja friends/dm.ts.
+ */
+export interface DmRequest {
+  from: string;
+  to: string;
+  status: "pending" | "accepted" | "declined";
+  /** Mensagens que `from` já mandou enquanto estava pendente. */
+  sent: number;
+  at: number;
+}
+
+/** O que o servidor sabe de uma conversa direta (as mensagens em si ficam no armazenamento de mensagens, como as dos canais). */
+export interface DmState {
+  lastId: number;
+  lastAt: number;
+  lastAuthorId: string;
+  /** Começo da última mensagem (para a lista de amigos mostrar uma prévia). */
+  lastBody: string;
+  /** Por pessoa: mensagens do outro que ela ainda não leu. */
+  unread: Record<string, number>;
+  /** Por pessoa: a última mensagem que ela já tinha visto quando abriu a conversa. */
+  reads: Record<string, number>;
+  /** Só nas conversas entre quem não é amigo (ou deixou de ser). */
+  request?: DmRequest;
+}
+
+export interface UserStats {
+  /** Segundos em chamada com pelo menos mais uma pessoa. */
+  callSeconds: number;
+  /** Segundos transmitindo a tela (numa chamada com mais gente). */
+  streamSeconds: number;
+  /** Segundos assistindo a transmissão de outra pessoa. */
+  watchSeconds: number;
+  /** Mensagens de chat enviadas. */
+  messages: number;
+  /** Quantos dias diferentes a pessoa usou o app (chamada ou chat). */
+  activeDays: number;
+  /** Último dia contado, "AAAA-MM-DD" no horário de Brasília. */
+  lastDay: string;
+}
+
+export interface SessionRecord {
+  /** Guardamos só o hash do token: quem ler o arquivo não consegue se passar por ninguém. */
+  tokenHash: string;
+  kind: "user" | "guest";
+  /** Id da conta, ou um id temporário no caso de convidado. */
+  subjectId: string;
+  displayName: string;
+  createdAt: number;
+  expiresAt: number;
+  /** Avatar de quem entrou como convidado (contas guardam o avatar na própria conta). */
+  avatar?: string | null;
+  /** Último pedido autenticado (atualizado no máximo a cada poucos minutos). Alimenta "Sessões ativas". */
+  lastSeenAt?: number;
+  /** O navegador/aparelho que entrou (cabeçalho User-Agent, cortado). Só para a pessoa reconhecer a sessão. */
+  userAgent?: string;
+  /** O endereço de rede de onde entrou, com o final apagado (ex.: "187.12.34.x"). */
+  ipHint?: string;
+}
+
+/** Um canal de voz dentro de um grupo. Cada canal é uma sala de chamada. */
+export interface ChannelRecord {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface GroupRecord {
+  id: string;
+  name: string;
+  /** Id da conta que criou e administra o grupo. */
+  ownerId: string;
+  /** Quem pode ver e entrar nos canais (inclui o dono). Os convites da Etapa 4 acrescentam gente aqui. */
+  memberIds: string[];
+  /**
+   * Os Oficiais (moderadores) do grupo. Sem o campo = nenhum (grupos antigos continuam valendo, sem migração).
+   * Quem manda é groups/roles.ts: dono, convidado e quem saiu do grupo nunca contam como Oficial, mesmo que o id esteja aqui.
+   */
+  moderatorIds?: string[];
+  /** Contas banidas desta constelação: não entram por convite enquanto estiverem aqui. Sem o campo = ninguém banido. */
+  bans?: BanRecord[];
+  /** Registro de moderação (groups/audit.ts), só as últimas entradas. Sem o campo = vazio. */
+  audit?: AuditEntry[];
+  channels: ChannelRecord[];
+  createdAt: number;
+  /**
+   * A foto da constelação: "g:<id>" (galeria do universo, groups/icons.ts) ou "u:<chave>" (foto enviada pelo Comandante).
+   * Sem o campo (grupos antigos) ou null = sem foto: o app mostra a figura de constelação de sempre.
+   */
+  icon?: string | null;
+  /**
+   * Quando e como cada pessoa entrou (id da pessoa -> registro). Só existe para quem entrou depois que este recurso foi ao ar
+   * (e para o criador de grupos novos); quem não tem registro é membro antigo: a data de entrada é desconhecida.
+   */
+  memberInfo?: Record<string, MemberJoin>;
+  /**
+   * Apelido de cada pessoa NESTA constelação (id da conta -> apelido). Vale só aqui: não muda o nome da conta nem o de
+   * outras constelações. Sem o campo, ou sem a pessoa na lista = usa o nome da conta. Só contas têm apelido.
+   */
+  nicknames?: Record<string, string>;
+}
+
+/** Como uma pessoa entrou na constelação. */
+export interface MemberJoin {
+  joinedAt: number;
+  /** "creator" = criou a constelação; "invite" = entrou com um convite (o código fica gravado mesmo que o convite seja revogado depois). */
+  via: "creator" | "invite";
+  code?: string;
+}
+
+/** Alguém banido de uma constelação (só contas: o id de convidado é temporário). */
+export interface BanRecord {
+  userId: string;
+  /** Quem baniu (para a regra de nível ao desbanir). */
+  bannedBy: string;
+  bannedAt: number;
+}
+
+/** O que foi feito, no registro de moderação. */
+export type AuditAction =
+  | "role.set"
+  | "call.disconnect"
+  | "call.mute"
+  | "member.kick"
+  | "member.ban"
+  | "member.unban"
+  | "owner.transfer"
+  | "group.edit"
+  | "channel.create"
+  | "channel.delete"
+  | "invite.revoke"
+  | "message.remove";
+
+/** Uma linha do registro de moderação. Os nomes são os de quando aconteceu (ficam mesmo que a pessoa saia ou troque de nome). */
+export interface AuditEntry {
+  /** Cresce de 1 em 1 dentro do grupo (serve para paginar). */
+  id: number;
+  at: number;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  targetId: string | null;
+  targetName: string | null;
+  /** Complemento curto: o cargo novo, o nome do canal... (conforme a ação). */
+  detail: string | null;
+}
+
+/** Um convite para entrar num grupo. O código é o segredo: quem o tem, entra (enquanto valer). */
+export interface InviteRecord {
+  /** 8 letras e números sem confusão (ex.: "K7QM3XPD"). */
+  code: string;
+  groupId: string;
+  createdBy: string;
+  createdAt: number;
+  /** Quando deixa de valer. null = nunca expira. */
+  expiresAt: number | null;
+  /** Quantas pessoas podem usar. null = sem limite. */
+  maxUses: number | null;
+  uses: number;
+}
+
+export interface Database {
+  users: UserRecord[];
+  sessions: SessionRecord[];
+  groups: GroupRecord[];
+  invites: InviteRecord[];
+  friendships: FriendshipRecord[];
+  blocks: BlockRecord[];
+  /** Conversas diretas, pela id `dm:<idA>:<idB>` (friends/dm.ts). */
+  dms: Record<string, DmState>;
+}
+
+export function emptyDatabase(): Database {
+  return { users: [], sessions: [], groups: [], invites: [], friendships: [], blocks: [], dms: {} };
+}

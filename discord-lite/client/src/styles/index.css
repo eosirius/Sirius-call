@@ -1,0 +1,880 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* No celular, 100% de altura inclui a barra do navegador; dvh acompanha a área realmente visível. */
+@supports (height: 100dvh) {
+  #root {
+    height: 100dvh;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: rgb(var(--surface-900));
+  color-scheme: dark;
+}
+
+/*
+ * Céu do Sirius-call. Duas camadas fixas, pintadas uma vez e sem animação (não pesam durante a chamada):
+ *   ::before = brilho suave de nebulosa (índigo e ciano);  ::after = estrelas discretas.
+ * O app inteiro fica por cima (#root), com painéis translúcidos.
+ */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* As cores do céu vêm do tema (styles/themes.css); `.sky-bg` tem o mesmo desenho, usado nas prévias da Aparência. */
+body::before {
+  background:
+    radial-gradient(60rem 38rem at 12% -8%, var(--sky-a), transparent 62%),
+    radial-gradient(52rem 34rem at 96% 108%, var(--sky-b), transparent 62%),
+    radial-gradient(34rem 26rem at 72% 28%, var(--sky-c), transparent 66%),
+    linear-gradient(180deg, var(--sky-base-1) 0%, var(--sky-base-2) 100%);
+}
+
+/* Dois ladrilhos de estrelas com tamanhos diferentes: o encaixe nunca repete de forma óbvia. */
+body::after {
+  background-image:
+    radial-gradient(1px 1px at 38px 52px, rgba(226, 240, 255, 0.9), transparent),
+    radial-gradient(1px 1px at 190px 118px, rgba(186, 230, 253, 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 301px 36px, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1px 1px at 96px 244px, rgba(186, 230, 253, 0.65), transparent),
+    radial-gradient(1px 1px at 262px 288px, rgba(226, 240, 255, 0.8), transparent),
+    radial-gradient(1.5px 1.5px at 352px 190px, rgba(125, 211, 252, 0.8), transparent),
+    radial-gradient(1px 1px at 14px 336px, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1px 1px at 160px 372px, rgba(186, 230, 253, 0.7), transparent),
+    radial-gradient(1px 1px at 120px 14px, rgba(255, 255, 255, 0.55), transparent),
+    radial-gradient(1.5px 1.5px at 74px 150px, rgba(199, 210, 254, 0.7), transparent),
+    radial-gradient(1px 1px at 410px 330px, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1px 1px at 480px 90px, rgba(186, 230, 253, 0.65), transparent),
+    radial-gradient(1.5px 1.5px at 560px 260px, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(1px 1px at 620px 40px, rgba(199, 210, 254, 0.6), transparent),
+    radial-gradient(1px 1px at 520px 440px, rgba(226, 240, 255, 0.7), transparent),
+    radial-gradient(2px 2px at 640px 380px, rgba(186, 230, 253, 0.9), transparent);
+  background-size:
+    400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px, 400px 400px,
+    400px 400px, 400px 400px, 700px 520px, 700px 520px, 700px 520px, 700px 520px, 700px 520px, 700px 520px;
+  opacity: var(--stars-opacity);
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* Fundo desenhado de cada tema (components/ThemeBackdrop.tsx): parado, atrás de tudo, não recebe clique. */
+.theme-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1; /* dentro do #root: atrás de todo o conteúdo dele, mas na frente do céu do <body> */
+  overflow: hidden;
+  pointer-events: none;
+}
+.theme-backdrop-hole {
+  position: absolute;
+  left: 58%;
+  top: 42%;
+  width: min(1100px, 92vw);
+  height: auto;
+  transform: translate(-50%, -50%);
+  opacity: 0.95;
+}
+.theme-backdrop-galaxy,
+.theme-backdrop-full {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- Eventos galácticos dos temas (components/theme/Meteors.tsx e NebulaBackdrop.tsx) ------------------------
+   Só transform e opacity (sem filtro nem backdrop-filter). Tudo usa `.sky-anim`, que o modo desempenho, "menos
+   movimento" nas configurações e prefers-reduced-motion desligam (veja mais abaixo): sem ela o desenho fica parado. */
+.sky-meteors {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sky-meteor {
+  position: absolute;
+  display: block;
+  width: var(--len, 140px);
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(186, 230, 253, 0), rgba(186, 230, 253, 0.55) 65%, #fff);
+  transform-origin: 0 50%;
+  opacity: 0;
+  animation: sky-meteor 11s linear infinite;
+  will-change: transform, opacity;
+}
+/* a cabeça brilhante do meteoro */
+.sky-meteor::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 7px 2px rgba(125, 211, 252, 0.75);
+}
+/* O risco anda ~1,5 s (14% do ciclo) em diagonal e fica invisível o resto do tempo. */
+@keyframes sky-meteor {
+  0% {
+    transform: rotate(var(--angle, 33deg)) translateX(0);
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  14%,
+  100% {
+    transform: rotate(var(--angle, 33deg)) translateX(var(--dist, 1000px));
+    opacity: 0;
+  }
+}
+.sky-meteors-mini .sky-meteor {
+  --dist: 150px;
+  height: 1.5px;
+  animation-name: sky-meteor-mini;
+}
+.sky-meteors-mini .sky-meteor::after {
+  width: 3px;
+  height: 3px;
+  margin-top: -1.5px;
+  box-shadow: 0 0 4px 1px rgba(125, 211, 252, 0.75);
+}
+/* Na prévia o ciclo é curto: o risco ocupa 28% (~1,3 s) para dar para ver. */
+@keyframes sky-meteor-mini {
+  0% {
+    transform: rotate(var(--angle, 33deg)) translateX(0);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  22% {
+    opacity: 0.9;
+  }
+  28%,
+  100% {
+    transform: rotate(var(--angle, 33deg)) translateX(var(--dist, 150px));
+    opacity: 0;
+  }
+}
+
+/* `.sky-preview` (só nas prévias de tema, que são pequenas e servem justamente para mostrar o movimento): continua animando mesmo
+   com "menos movimento" ou com a preferência do sistema (no Windows, "animações" desligadas, comum em máquina virtual e área
+   remota). O fundo de verdade continua obedecendo; só o modo desempenho para as duas coisas. */
+
+/* Nuvens de gás da Nebulosa: vão e voltam devagar (anda, cresce um pouco e respira). Dentro de um SVG, então as medidas
+   são as do desenho; cada nuvem traz seu --dx, --dy e --sc. */
+.sky-cloud {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sky-drift 28s ease-in-out infinite alternate;
+}
+@keyframes sky-drift {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate(var(--dx, 40px), var(--dy, 20px)) scale(var(--sc, 1.1));
+    opacity: 1;
+  }
+}
+
+/* ---- Animações de entrada e de saída da interface (lib/motion/ui.ts, components/Presence.tsx, hooks/useClosing.ts) ----
+   No estilo do Riot Client: fade curto + deslocamento ou zoom suave. Só transform e opacity. A entrada toca quando o elemento
+   é montado; a saída, quando ele (ou o `.ui-presence` em volta) ganha data-state="closed". `--ui-exit` = EXIT_MS em ui.ts. */
+:root {
+  --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-exit: 160ms;
+}
+.ui-presence {
+  display: contents;
+}
+.ui-presence[data-state="closed"],
+.ui-backdrop[data-state="closed"] {
+  pointer-events: none;
+}
+
+.ui-backdrop {
+  animation: ui-fade-in 180ms ease-out backwards;
+}
+.ui-dialog {
+  animation: ui-dialog-in 220ms var(--ui-ease) backwards;
+}
+.ui-pop {
+  animation: ui-pop-in 170ms var(--ui-ease) backwards;
+}
+.ui-pop-up {
+  animation: ui-pop-up-in 170ms var(--ui-ease) backwards;
+}
+.ui-slide-right {
+  animation: ui-slide-right-in 240ms var(--ui-ease) backwards;
+}
+.ui-rise {
+  animation: ui-rise-in 240ms var(--ui-ease) backwards;
+}
+.ui-drop {
+  animation: ui-drop-in 200ms var(--ui-ease) backwards;
+}
+.ui-fade {
+  animation: ui-fade-in 260ms ease-out backwards;
+}
+.ui-page {
+  animation: ui-fade-in 320ms ease-out backwards;
+}
+.ui-float {
+  animation: ui-float-up 2600ms ease-out forwards;
+}
+.ui-tile {
+  animation: ui-tile-in 260ms var(--ui-ease) backwards;
+}
+/* esqueleto de carregamento: pulsa de leve até o conteúdo chegar */
+.ui-skeleton {
+  opacity: 0.6;
+  animation: ui-skeleton 1.4s ease-in-out infinite;
+}
+/* itens de uma lista entrando um depois do outro (--i = posição, até 8) */
+.ui-stagger > * {
+  animation: ui-rise-in 220ms var(--ui-ease) backwards;
+  animation-delay: calc(min(var(--i, 0), 8) * 28ms);
+}
+
+/* saída */
+:is(.ui-backdrop)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-backdrop {
+  animation: ui-fade-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-dialog)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-dialog {
+  animation: ui-dialog-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-pop, .ui-pop-up)[data-state="closed"],
+.ui-presence[data-state="closed"] :is(.ui-pop, .ui-pop-up) {
+  animation: ui-pop-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-slide-right)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-slide-right {
+  animation: ui-slide-right-out var(--ui-exit) ease-in forwards;
+}
+:is(.ui-rise)[data-state="closed"],
+.ui-presence[data-state="closed"] .ui-rise {
+  animation: ui-rise-out var(--ui-exit) ease-in forwards;
+}
+/* o app abriu com o painel já aberto: nada de entrada até ele ser fechado uma vez */
+.ui-presence[data-quiet="true"] :is(.ui-slide-right, .ui-rise, .ui-dialog, .ui-pop, .ui-pop-up, .ui-backdrop) {
+  animation: none;
+}
+
+/* sair da conta ou da chamada: o app esmaece antes de trocar de tela (fadeOutApp) */
+html.ui-leaving #root {
+  animation: ui-fade-out 200ms ease-in forwards;
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+@keyframes ui-dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@keyframes ui-pop-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+}
+@keyframes ui-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes ui-slide-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes ui-slide-right-out {
+  to {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+@keyframes ui-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes ui-rise-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes ui-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+/* Reação subindo na tile de quem mandou: só transform e opacity. Sem animação (modo desempenho, menos movimento) o emoji
+   fica parado e a tela o tira sozinha quando o tempo acaba (CallSignals.REACTION_MS). */
+@keyframes ui-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-120px) scale(1);
+  }
+}
+@keyframes ui-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes ui-skeleton {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+/* As mesmas regras de movimento do resto do app: paradas no modo desempenho e quando o sistema pede menos movimento (a
+   menos que a pessoa tenha ligado "Animar mesmo com..."). Sem animação, nada fica invisível: o estado final é o normal. */
+html[data-perf="sharing"] :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *, .ui-float),
+html[data-perf="sharing"].ui-leaving #root {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-force="on"]) :is(.ui-backdrop, .ui-dialog, .ui-pop, .ui-pop-up, .ui-slide-right, .ui-rise, .ui-drop, .ui-fade, .ui-page, .ui-tile, .ui-skeleton, .ui-stagger > *, .ui-float),
+  html:not([data-motion-force="on"]).ui-leaving #root {
+    animation: none !important;
+  }
+}
+
+/* ---- Figurinhas animadas -------------------------------------------------------------------------
+   components/stickers/StickerArt.tsx. As livres são imagens que se mexem em loop (`.stk-img[data-a=...]`: balançar, quicar,
+   tremer de raiva...). As raras (`.stk-rare`, nível em data-tier) ganham: aura que pulsa (`.stk-glow`), flutuar suave
+   (`.stk-body`), brilho que passa só por cima do desenho (`.stk-shine` usa o próprio recorte da imagem como máscara e a
+   faixa `.stk-band` corre por dentro dele) e estrelinhas (`.stk-spark`); a lendária (nível 3) tem também o anel de
+   arco-íris girando. Só transform e opacity (nada de filtro animado). `--d` atrasa o início e `--t` muda a duração.
+   Pausam quando a figurinha sai da tela (data-live="false"), não animam enquanto bloqueadas e param no modo desempenho,
+   em "reduzir animações" e no pedido de menos movimento do sistema (a menos que "Animar mesmo assim" esteja ligado).
+   As cores das raras são da arte (ouro, arco-íris), iguais em qualquer tema; o nível 1 usa a cor de destaque do tema. */
+.stk-m {
+  animation-duration: var(--t, 2s);
+  animation-delay: var(--d, 0s);
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+.stk[data-live="false"] .stk-m { animation-play-state: paused; }
+.stk[data-locked="true"] .stk-m { animation: none; }
+
+.stk-img { transform-origin: 50% 88%; }
+.stk-img[data-a="bob"] { animation-name: stk-bob; --t: 2.6s; }
+.stk-img[data-a="wiggle"] { animation-name: stk-wiggle; --t: 1.4s; }
+.stk-img[data-a="pop"] { animation-name: stk-pop; --t: 1.8s; }
+.stk-img[data-a="shake"] { animation-name: stk-shake; --t: 1.8s; animation-timing-function: linear; }
+.stk-img[data-a="sway"] { animation-name: stk-sway; --t: 3.6s; animation-direction: alternate; }
+.stk-img[data-a="bounce"] { animation-name: stk-bounce; --t: 1.4s; }
+.stk-img[data-a="spin"] { animation-name: stk-spin; --t: 14s; animation-timing-function: linear; transform-origin: center; }
+.stk-img[data-a="twinkle"] { animation-name: stk-twinkle; --t: 2.4s; transform-origin: center; }
+.stk-img[data-a="sob"] { animation-name: stk-sob; --t: 2s; }
+.stk-img[data-a="laugh"] { animation-name: stk-laugh; --t: 0.6s; }
+.stk-img[data-a="float"] { animation-name: stk-float; --t: 4s; transform-origin: center; }
+@keyframes stk-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4%); } }
+@keyframes stk-wiggle { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes stk-pop { 0%, 100% { transform: scale(1); } 35% { transform: scale(1.09); } 55% { transform: scale(0.98); } 70% { transform: scale(1.02); } }
+@keyframes stk-shake {
+  0%, 52%, 100% { transform: translate(0, 0) rotate(0deg); }
+  56% { transform: translate(-2.5%, 0) rotate(-1.5deg); }
+  60% { transform: translate(2.5%, 0) rotate(1.5deg); }
+  64% { transform: translate(-2.5%, 0) rotate(-1.5deg); }
+  68% { transform: translate(2.5%, 0) rotate(1.5deg); }
+  72% { transform: translate(-1.5%, 0) rotate(-1deg); }
+  76% { transform: translate(0, 0) rotate(0deg); }
+}
+@keyframes stk-sway { from { transform: rotate(-2.5deg) translateY(0); } to { transform: rotate(2.5deg) translateY(-1.5%); } }
+@keyframes stk-bounce {
+  0%, 60%, 100% { transform: translateY(0) scale(1, 1); }
+  25% { transform: translateY(-9%) scale(0.97, 1.03); }
+  45% { transform: translateY(0) scale(1.04, 0.96); }
+}
+@keyframes stk-spin { to { transform: rotate(360deg); } }
+@keyframes stk-twinkle { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.08) rotate(3deg); } }
+@keyframes stk-sob {
+  0%, 45%, 100% { transform: translateY(0); }
+  8% { transform: translateY(-3%); }
+  16% { transform: translateY(0); }
+  24% { transform: translateY(-3%); }
+  32% { transform: translateY(0); }
+}
+@keyframes stk-laugh { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-3%) rotate(3deg); } }
+@keyframes stk-float { 0%, 100% { transform: translateY(2%) rotate(-3deg); } 50% { transform: translateY(-3%) rotate(3deg); } }
+
+/* Raras */
+.stk-rare { --glow: rgb(var(--accent) / 0.6); --spark: rgb(var(--accent-hover)); }
+.stk-rare[data-tier="2"] { --glow: rgb(251 191 36 / 0.62); --spark: rgb(254 240 138); }
+.stk-rare[data-tier="3"] { --glow: rgb(192 132 252 / 0.6); --spark: rgb(255 255 255); }
+.stk-body { animation-name: stk-bodyfloat; --t: 3.8s; }
+.stk-rare[data-tier="3"] .stk-body { --t: 3s; }
+@keyframes stk-bodyfloat { 0%, 100% { transform: translateY(1.5%); } 50% { transform: translateY(-2.5%); } }
+.stk-glow {
+  position: absolute;
+  inset: -7%;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(closest-side, var(--glow) 0%, transparent 100%);
+  opacity: 0.75;
+  animation-name: stk-aura;
+  --t: 2.8s;
+}
+@keyframes stk-aura { 0%, 100% { transform: scale(0.94); opacity: 0.55; } 50% { transform: scale(1.06); opacity: 1; } }
+.stk-ring {
+  position: absolute;
+  inset: -3%;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(rgb(34 211 238), rgb(167 139 250), rgb(244 114 182), rgb(251 191 36), rgb(34 211 238));
+  -webkit-mask-image: radial-gradient(closest-side, transparent 78%, #000 83%, #000 90%, transparent 100%);
+  mask-image: radial-gradient(closest-side, transparent 78%, #000 83%, #000 90%, transparent 100%);
+  opacity: 0.8;
+  animation-name: stk-spin;
+  animation-timing-function: linear;
+  --t: 7s;
+}
+.stk-shine {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.stk-band {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 36%;
+  background: linear-gradient(100deg, transparent 0%, rgb(255 255 255 / 0.15) 25%, rgb(255 255 255 / 0.9) 50%, rgb(255 255 255 / 0.15) 75%, transparent 100%);
+  transform: translateX(-170%) skewX(-18deg);
+  animation-name: stk-sweep;
+  --t: 3.4s;
+}
+.stk-band2 {
+  width: 14%;
+  background: linear-gradient(100deg, transparent, rgb(254 240 138 / 0.5), transparent);
+  animation-delay: calc(var(--d, 0s) + 0.35s);
+}
+.stk-rare[data-tier="3"] .stk-band { background: linear-gradient(100deg, transparent 0%, rgb(34 211 238 / 0.55) 22%, rgb(255 255 255 / 0.95) 50%, rgb(244 114 182 / 0.55) 78%, transparent 100%); --t: 2.8s; }
+.stk-rare[data-tier="3"] .stk-band2 { background: linear-gradient(100deg, transparent, rgb(251 191 36 / 0.55), transparent); }
+@keyframes stk-sweep {
+  0%, 45% { transform: translateX(-170%) skewX(-18deg); }
+  100% { transform: translateX(430%) skewX(-18deg); }
+}
+.stk-spark {
+  position: absolute;
+  width: 15%;
+  height: 15%;
+  pointer-events: none;
+  color: var(--spark);
+  opacity: 0.9;
+  animation-name: stk-glint;
+  --t: 2s;
+}
+.stk-sp1 { animation-delay: 0s; }
+.stk-sp2 { animation-delay: 0.55s; width: 11%; height: 11%; }
+.stk-sp3 { animation-delay: 1.1s; width: 10%; height: 10%; }
+.stk-sp4 { animation-delay: 1.5s; width: 13%; height: 13%; }
+.stk-sp5 { animation-delay: 0.8s; width: 9%; height: 9%; }
+.stk-sp6 { animation-delay: 0.25s; width: 10%; height: 10%; }
+@keyframes stk-glint {
+  0%, 100% { transform: scale(0.2) rotate(0deg); opacity: 0; }
+  50% { transform: scale(1) rotate(45deg); opacity: 1; }
+}
+.stk-locked { filter: grayscale(1) brightness(0.32); opacity: 0.9; }
+
+html[data-perf="sharing"] .stk-m,
+html[data-banner-motion="off"] .stk-m {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-force="on"]) .stk-m {
+    animation: none !important;
+  }
+}
+
+/* Barras de rolagem discretas, na cor do tema. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--scrollbar)) transparent;
+}
+
+/* Listas rolantes que não mostram a barra de rolagem (a coluna de constelações). Fora de @layer, para vencer o `*` acima. */
+.rail-scroll {
+  scrollbar-width: none;
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+::selection {
+  background: rgb(var(--accent) / 0.35);
+}
+
+@layer components {
+  /* Painel flutuante: borda fina com um brilho azulado e sombra funda. (O fundo vem das classes bg-surface-*.) */
+  .panel {
+    border: 1px solid rgb(var(--edge) / 0.1);
+    box-shadow:
+      0 10px 40px rgba(0, 0, 0, 0.35),
+      inset 0 1px 0 rgb(var(--edge-hi) / 0.06);
+  }
+
+  /* Brilho em volta de quem está falando: núcleo ciano claro, halo ciano e um véu índigo de nebulosa. */
+  .speaking-glow {
+    box-shadow:
+      0 0 0 2px rgb(var(--glow-ring)),
+      0 0 18px 2px rgb(var(--glow-a) / 0.55),
+      0 0 42px 8px rgb(var(--glow-b) / 0.3);
+  }
+
+  /* Dock flutuante de baixo: um halo ciano bem suave por baixo, como a luz de um horizonte. */
+  .dock-glow {
+    box-shadow:
+      0 10px 40px rgba(0, 0, 0, 0.45),
+      0 0 28px rgb(var(--accent) / 0.1),
+      inset 0 1px 0 rgb(var(--edge-hi) / 0.08);
+  }
+
+  /* Aro fino das telas de quem não está falando (no Azul, o mesmo de antes). */
+  .tile-rim {
+    box-shadow: 0 0 0 1px rgb(var(--edge) / 0.1);
+  }
+
+  /* O canal atual na faixa do alto: gradiente do tema e um halo na cor de destaque. */
+  .pill-glow {
+    box-shadow: 0 0 16px rgb(var(--accent) / 0.4);
+  }
+
+  /* Estrela da logo ganha um halo suave. */
+  .logo-glow {
+    filter: drop-shadow(0 0 6px rgb(var(--accent) / 0.55));
+  }
+}
+
+/* Quem pediu menos movimento no sistema não vê a estrela pulsar (o brilho fixo continua). */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-force="on"]) .animate-star-pulse {
+    animation: none;
+  }
+}
+
+/* ---- Banners de perfil (lib/banners/art.tsx) --------------------------------------------------------
+   Os banners de 1 mês a 1 ano se mexem, só com opacity e transform (leve para a GPU).
+   Vale parar tudo de dois jeitos: a opção "Reduzir animações" do Perfil (html[data-banner-motion="off"]) e o
+   pedido de menos movimento do sistema. Parado, o desenho continua bonito (é o quadro inicial). */
+.bn-anim {
+  /* Os transform-origin dos desenhos são em unidades do próprio banner (viewBox). */
+  transform-box: view-box;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.bn-twinkle {
+  animation-name: bn-twinkle;
+}
+.bn-shake {
+  /* Vibração leve: --amp (tamanho) e a duração vêm do próprio desenho e crescem de 1 para 7 anos. */
+  animation-name: bn-shake;
+  animation-timing-function: linear;
+}
+.bn-orbit {
+  animation-name: bn-orbit;
+  animation-timing-function: linear;
+}
+.bn-breathe {
+  animation-name: bn-breathe;
+}
+.bn-wave {
+  animation-name: bn-wave;
+}
+.bn-ring {
+  animation-name: bn-ring;
+  animation-timing-function: ease-out;
+}
+.bn-comet {
+  animation-name: bn-comet;
+  animation-timing-function: linear;
+}
+.bn-sheen {
+  animation-name: bn-sheen;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes bn-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes bn-shake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(calc(var(--amp) * 1px), calc(var(--amp) * -0.7px));
+  }
+  40% {
+    transform: translate(calc(var(--amp) * -0.8px), calc(var(--amp) * 0.6px));
+  }
+  60% {
+    transform: translate(calc(var(--amp) * 0.6px), calc(var(--amp) * 0.9px));
+  }
+  80% {
+    transform: translate(calc(var(--amp) * -0.5px), calc(var(--amp) * -0.8px));
+  }
+}
+@keyframes bn-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes bn-breathe {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+@keyframes bn-wave {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate(10px, -4px);
+    opacity: 1;
+  }
+}
+@keyframes bn-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(4.2);
+    opacity: 0;
+  }
+}
+@keyframes bn-comet {
+  0% {
+    transform: translateX(-190px);
+  }
+  100% {
+    transform: translateX(440px);
+  }
+}
+@keyframes bn-sheen {
+  0%,
+  55% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(520px);
+  }
+}
+
+/* ---- Molduras de avatar (lib/frames/art.tsx) ---------------------------------------------------------
+   Só opacity e transform, sempre dentro de um SVG de 100x100 (o centro é 50px 50px). Toda animação de moldura usa
+   `.fx-anim`, que é o que o modo desempenho e as opções de "menos movimento" desligam. */
+.fx-anim {
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.fx-spin {
+  animation-name: fx-spin;
+  animation-timing-function: linear;
+}
+.fx-breathe {
+  animation-name: fx-breathe;
+}
+.fx-twinkle {
+  animation-name: fx-twinkle;
+}
+.fx-ripple {
+  animation-name: fx-ripple;
+  animation-timing-function: ease-out;
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fx-breathe {
+  0%,
+  100% {
+    transform: scale(0.97);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+@keyframes fx-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes fx-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.19);
+    opacity: 0;
+  }
+}
+
+/* Modo desempenho (components/SharePerfMode.tsx): enquanto você transmite a tela, toda animação decorativa para. */
+html[data-perf="sharing"] .bn-anim,
+html[data-perf="sharing"] .fx-anim,
+html[data-perf="sharing"] .sky-anim,
+html[data-perf="sharing"] .animate-star-pulse {
+  animation: none !important;
+}
+
+/* Listas com vários banners, molduras ou figurinhas (Coleção, Perfil): tudo fica parado (a animação de SVG repinta a
+   lista inteira a cada quadro, e com 10 ou mais ao mesmo tempo isso engasga). Só o item sob o mouse ou com o foco se mexe.
+   Ponha `ui-still` direto no <ul>: assim só a cadeia do item apontado entra na regra. */
+.ui-still :is(.bn-anim, .fx-anim, .sky-anim, [class*="stk-"], [class*="sky-meteor"]) {
+  animation-play-state: paused;
+}
+.ui-still :is(:hover, :focus-within) :is(.bn-anim, .fx-anim, .sky-anim, [class*="stk-"], [class*="sky-meteor"]) {
+  animation-play-state: running;
+}
+
+/* Banner trancado na lista do Perfil: aparece parado. */
+.bn-paused .bn-anim {
+  animation-play-state: paused;
+}
+html[data-banner-motion="off"] .ui-float,
+html[data-banner-motion="off"] .bn-anim,
+html[data-banner-motion="off"] .fx-anim,
+html[data-banner-motion="off"] .sky-anim:not(.sky-preview) {
+  animation: none !important;
+}
+/* A preferência do sistema só vale se a pessoa não pediu para ignorá-la (<html data-motion-force="on">, lib/motion/force.ts). */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-force="on"]) .bn-anim,
+  html:not([data-motion-force="on"]) .fx-anim,
+  html:not([data-motion-force="on"]) .sky-anim:not(.sky-preview) {
+    animation: none !important;
+  }
+}
+
+/* ---- Troca de tema ------------------------------------------------------------------------------------------
+   Durante ~0,4 s depois de trocar (a classe é posta e tirada por lib/theme/themes.ts) as cores deslizam de um tema
+   para o outro. Fora disso nenhuma transição extra existe, então não pesa nas chamadas. Quem pediu menos movimento
+   no sistema vê a troca na hora. Só entram cores: nada de tamanho ou posição, para não mexer no layout. */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition-property: color, background-color, border-color, outline-color, box-shadow, fill, stroke, stop-color !important;
+  transition-duration: 0.4s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+/* As cores do céu (variáveis registradas) deslizam só no <html>; os filhos herdam o valor intermediário a cada quadro. */
+html.theme-switching {
+  transition: --sky-a 0.4s ease, --sky-b 0.4s ease, --sky-c 0.4s ease, --sky-base-1 0.4s ease, --sky-base-2 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.theme-switching,
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition: none !important;
+  }
+}

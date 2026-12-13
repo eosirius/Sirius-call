@@ -1,0 +1,1227 @@
+import type { NotifyLevel, NotifyPrefs } from "./notify/levels";
+
+const API_BASE = import.meta.env.VITE_API_URL ?? "";
+
+/** Erro de uma chamada ao servidor. `status` é o código HTTP (0 quando o servidor nem respondeu). */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+// ---- Sessão de login ----------------------------------------------------------------------------
+
+let authToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Define o token da sessão. Ele passa a ser enviado em todas as chamadas seguintes. */
+export function setAuthToken(token: string | null): void {
+  authToken = token;
+}
+
+/** Chamado quando o servidor recusa a sessão atual (venceu ou foi encerrada): hora de pedir login de novo. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+// ---- Tipos --------------------------------------------------------------------------------------
+
+/** Dados necessários para entrar em uma sala do LiveKit. */
+export interface Session {
+  token: string;
+  url: string;
+  /** Nome da sala no LiveKit (identifica a sala atual). */
+  room: string;
+  username: string;
+  /** Como a sala aparece no topo da tela, ex.: "# geral". */
+  title: string;
+  /** Nome do grupo, quando a sala é um canal de grupo. */
+  subtitle: string | null;
+}
+
+/** Onde entrar: uma sala rápida (pelo nome) ou um canal de grupo (pelo id). */
+export type JoinTarget = { kind: "room"; room: string } | { kind: "channel"; channelId: string } | { kind: "call"; callId: string };
+
+export interface Participant {
+  identity: string;
+  name: string;
+  /** "p:rigel" (boneco de Órion), "u:<chave>" (foto) ou null. Veja lib/avatars/descriptor.ts. */
+  avatar?: string | null;
+  /** Id do banner do perfil (veja lib/banners/catalog.ts) ou null. */
+  banner?: string | null;
+  /** Id da moldura do avatar (veja lib/frames/catalog.ts) ou null. */
+  frame?: string | null;
+  /** Id do selo (veja lib/badges/catalog.ts) ou null. */
+  badge?: string | null;
+  /** O cargo desta pessoa NESTE grupo (o servidor calcula na hora). Ausente em salas rápidas. */
+  role?: Role;
+}
+
+/** Cargo numa constelação: Comandante (dono), Oficial (moderador) ou Tripulante. */
+export type Role = "owner" | "moderator" | "member";
+
+/** O que um cargo pode fazer. O servidor manda a lista pronta; o app só decide o que mostrar. */
+export type Permission =
+  | "channels.create"
+  | "channels.delete"
+  | "group.delete"
+  | "roles.manage"
+  | "invites.manage"
+  | "members.kick"
+  | "calls.disconnect"
+  | "messages.moderate"
+  | "members.ban"
+  | "audit.view"
+  | "owner.transfer"
+  | "group.edit"
+  | "members.manage";
+
+export interface Channel {
+  id: string;
+  name: string;
+  /** Nome da sala no LiveKit, para comparar com `Session.room`. */
+  room: string;
+  /** Quem está conectado agora. */
+  participants: Participant[];
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  /** A foto da constelação: "g:<id>" (galeria do universo), "u:<chave>" (foto enviada) ou null (figura de constelação padrão). */
+  icon: string | null;
+  /** True se você é o Comandante (dono). Para decidir o que mostrar, use `permissions` (lib/roles.ts `can`). */
+  isOwner: boolean;
+  /** Seu cargo nesta constelação. */
+  role: Role;
+  /** O que o seu cargo permite. */
+  permissions: Permission[];
+  /** Seu apelido NESTA constelação (null = você aparece com o nome da conta). */
+  nickname: string | null;
+  /** Comandante e Oficiais (quem não está aqui é Tripulante). */
+  staff: { id: string; role: Role }[];
+  memberCount: number;
+  channels: Channel[];
+}
+
+export interface Invite {
+  /** 8 letras e números, ex.: "K7QM3XPD". */
+  code: string;
+  createdAt: number;
+  /** null = não expira. */
+  expiresAt: number | null;
+  /** null = sem limite de usos. */
+  maxUses: number | null;
+  uses: number;
+  /** Você pode revogar este convite (Oficial só revoga os próprios). */
+  canRevoke?: boolean;
+}
+
+export type MemberStatus = "in-call" | "online" | "offline";
+
+/** Como a pessoa entrou: criou a constelação, usou o convite com este código, ou "unknown" (membro antigo, de antes do registro). */
+export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string } | { type: "unknown" };
+
+/** Uma pessoa da tripulação (a lista completa, esteja ou não numa chamada). */
+export interface GroupMember {
+  id: string;
+  /** O nome mostrado nesta constelação (o apelido da pessoa aqui, ou o nome da conta). */
+  name: string;
+  /** O nome da conta, quando a pessoa usa um apelido aqui; senão null. */
+  realName: string | null;
+  guest: boolean;
+  role: Role;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  /** Em chamada (num canal desta constelação), online (app aberto) ou offline (ou invisível). */
+  status: MemberStatus;
+  /** Quando entrou na constelação, ou null em membros antigos (a data não foi registrada). */
+  joinedAt: number | null;
+  /** Só o Comandante recebe estes três (para os outros vêm null): o @usuário, quando a conta foi criada e como a pessoa entrou. */
+  username: string | null;
+  accountCreatedAt: number | null;
+  origin: MemberOrigin | null;
+  /** Você pode expulsar esta pessoa DA CONSTELAÇÃO (ela perde o acesso e só volta com convite). */
+  canKick: boolean;
+  /** Você pode tirar esta pessoa DA CHAMADA (ela continua na constelação e pode entrar de novo). */
+  canDisconnect: boolean;
+  /** Você pode BANIR esta pessoa (só contas; sai da constelação e não volta por convite enquanto banida). */
+  canBan: boolean;
+  /** Você (o Comandante) pode passar o comando a esta pessoa (só contas). */
+  canTransfer: boolean;
+  /** Você pode dar ou tirar o cargo de Oficial desta pessoa. */
+  canSetRole: boolean;
+}
+
+/** Resposta de login, cadastro e convidado. */
+export interface AuthSession {
+  token: string;
+  kind: "user" | "guest";
+  displayName: string;
+  expiresAt: number;
+  /** Id da pessoa (o mesmo que aparece como autor das mensagens do chat). */
+  id: string;
+  avatar: string | null;
+  banner?: string | null;
+  frame?: string | null;
+  badge?: string | null;
+}
+
+export interface AuthUser {
+  /** Id da pessoa (o mesmo que aparece como autor das mensagens do chat). */
+  id: string;
+  kind: "user" | "guest";
+  displayName: string;
+  avatar: string | null;
+  /** Só contas têm banner. */
+  banner?: string | null;
+  /** Só contas têm moldura. */
+  frame?: string | null;
+  /** Só contas têm selo. */
+  badge?: string | null;
+}
+
+export interface RoomInfo {
+  name: string;
+  numParticipants: number;
+  participants: Participant[];
+}
+
+export interface ServerConfig {
+  /** Como os e-mails saem: "log" = nenhum provedor configurado (o código só aparece no log do servidor). */
+  emailDelivery?: "resend" | "smtp" | "log";
+  smsDelivery?: "twilio" | "log";
+  /** Link (https) do instalador do app de computador, quando o servidor tem um configurado. */
+  desktopDownloadUrl?: string | null;
+  androidDownloadUrl?: string | null;
+  /** Limites de foto e vídeo no chat (bytes), definidos pelo servidor (CHAT_IMAGE_MAX_MB e CHAT_VIDEO_MAX_MB). */
+  chatMedia?: { imageMaxBytes: number; videoMaxBytes: number };
+}
+
+// ---- Chamada base -------------------------------------------------------------------------------
+
+async function request<T>(path: string, init: RequestInit = {}, extraHeaders: Record<string, string> = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  const sentToken = authToken;
+  if (sentToken) headers.set("Authorization", `Bearer ${sentToken}`);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("Não foi possível falar com o servidor. Ele está rodando?", 0);
+  }
+
+  const data: unknown = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    const message =
+      data && typeof data === "object" && "error" in data && typeof data.error === "string"
+        ? data.error
+        : `Erro ${res.status} ao falar com o servidor.`;
+
+    // 401 com uma sessão enviada = a sessão não vale mais. (Sem sessão, 401 é só "senha ou código errado".)
+    if (res.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
+
+    throw new ApiError(message, res.status);
+  }
+
+  return data as T;
+}
+
+function postJson<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+  return request<T>(
+    path,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    extraHeaders
+  );
+}
+
+// ---- Endpoints ----------------------------------------------------------------------------------
+
+export function fetchConfig(): Promise<ServerConfig> {
+  return request<ServerConfig>("/api/config");
+}
+
+export function registerAccount(username: string, password: string, avatar?: string): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/register", { username, password, avatar });
+}
+
+/** A senha estava certa, mas a conta tem verificação em duas etapas: falta o código do app autenticador. */
+export interface TwoFactorChallenge {
+  twoFactorRequired: true;
+}
+
+export function isTwoFactorChallenge(result: AuthSession | TwoFactorChallenge): result is TwoFactorChallenge {
+  return "twoFactorRequired" in result;
+}
+
+/** Entra. Com 2FA ligado, a primeira chamada (sem `code`) devolve o desafio; a segunda leva o código (ou um código de backup). */
+export function loginAccount(username: string, password: string, code?: string): Promise<AuthSession | TwoFactorChallenge> {
+  return postJson<AuthSession | TwoFactorChallenge>("/api/auth/login", { username, password, ...(code ? { code } : {}) });
+}
+
+export function loginGuest(displayName: string, avatar?: string): Promise<AuthSession> {
+  return postJson<AuthSession>("/api/auth/guest", { displayName, avatar });
+}
+
+export function fetchMe(): Promise<AuthUser> {
+  return request<AuthUser>("/api/auth/me");
+}
+
+export function logoutRequest(): Promise<void> {
+  return postJson<void>("/api/auth/logout", {});
+}
+
+// ---- Conta e segurança: e-mail, celular e senha ---------------------------------------------------
+
+/** Por onde um código pode ir: e-mail ou celular (SMS). */
+export type ContactChannel = "email" | "phone";
+
+export interface AccountOverview {
+  username: string;
+  /** Quando o nome foi trocado pela última vez (null = nunca). */
+  nameChangedAt: number | null;
+  /** Quando dá para trocar o nome de novo (ms), ou null se já dá agora. Só uma troca a cada 72 horas. */
+  nameChangeAvailableAt: number | null;
+  email: string | null;
+  emailVerified: boolean;
+  /** E-mail pedido que ainda aguarda o código. */
+  pendingEmail: string | null;
+  phone: string | null;
+  phoneVerified: boolean;
+  pendingPhone: string | null;
+  canResetByEmail: boolean;
+  canResetBySms: boolean;
+  /** "log" = o servidor ainda não tem provedor: o código aparece só no log dele (modo de teste). */
+  delivery: { email: "resend" | "smtp" | "log"; sms: "twilio" | "log" };
+  /** Verificação em duas etapas (app autenticador). */
+  twoFactor: { enabled: boolean; enabledAt: number | null; backupLeft: number };
+}
+
+export function fetchAccount(): Promise<AccountOverview> {
+  return request<AccountOverview>("/api/account");
+}
+
+/** Pede o código para vincular (ou trocar) o e-mail ou o celular. A senha atual confirma que é você. */
+export function startContactLink(channel: ContactChannel, value: string, password: string): Promise<{ value: string; ttlMinutes: number }> {
+  return postJson(`/api/account/${channel}`, { value, password });
+}
+
+export function confirmContactLink(channel: ContactChannel, code: string): Promise<{ value: string }> {
+  return postJson(`/api/account/${channel}/confirm`, { code });
+}
+
+export function cancelContactLink(channel: ContactChannel): Promise<void> {
+  return postJson<void>(`/api/account/${channel}/cancel`, {});
+}
+
+export function removeContact(channel: ContactChannel, password: string): Promise<void> {
+  return postJson<void>(`/api/account/${channel}/remove`, { password });
+}
+
+/** Troca o nome de usuário (4 a 24 caracteres, uma vez a cada 72 horas). A senha atual confirma que é você. */
+export function changeUsername(username: string, password: string): Promise<{ username: string; nameChangedAt: number; nameChangeAvailableAt: number }> {
+  return postJson("/api/account/username", { username, password });
+}
+
+/** Troca a senha sabendo a atual. As outras sessões (outros aparelhos) são encerradas. */
+// ---- Verificação em duas etapas e sessões ativas ----
+
+export interface TwoFactorSetup {
+  /** O segredo em base32, para digitar no app autenticador. */
+  secret: string;
+  secretGrouped: string;
+  /** O endereço otpauth:// (alguns apps abrem ao tocar). */
+  otpauth: string;
+}
+
+export function setupTwoFactor(password: string): Promise<TwoFactorSetup> {
+  return postJson<TwoFactorSetup>("/api/account/2fa/setup", { password });
+}
+
+/** Termina de ligar com o código que o app mostra. Devolve os códigos de backup (só aparecem esta vez). */
+export async function enableTwoFactor(code: string): Promise<string[]> {
+  const data = await postJson<{ backupCodes: string[] }>("/api/account/2fa/enable", { code });
+  return data.backupCodes;
+}
+
+export function disableTwoFactor(password: string, code: string): Promise<void> {
+  return postJson<void>("/api/account/2fa/disable", { password, code });
+}
+
+export async function regenerateBackupCodes(password: string, code: string): Promise<string[]> {
+  const data = await postJson<{ backupCodes: string[] }>("/api/account/2fa/backup-codes", { password, code });
+  return data.backupCodes;
+}
+
+export interface SessionInfo {
+  id: string;
+  current: boolean;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
+  userAgent: string | null;
+  ipHint: string | null;
+}
+
+export async function fetchSessions(): Promise<SessionInfo[]> {
+  const data = await request<{ sessions: SessionInfo[] }>("/api/account/sessions");
+  return data.sessions;
+}
+
+export function revokeSessionById(id: string): Promise<void> {
+  return request<void>(`/api/account/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Encerra todas as sessões, menos a atual. Devolve quantas foram encerradas. */
+export async function revokeOtherSessions(): Promise<number> {
+  const data = await postJson<{ revoked: number }>("/api/account/sessions/revoke-others", {});
+  return data.revoked;
+}
+
+export function changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<void> {
+  return postJson<void>("/api/account/password", { currentPassword, newPassword, confirmPassword });
+}
+
+/** Já logado: pede um código para trocar a senha sem digitar a atual (vai para o contato confirmado). */
+export function requestPasswordCode(channel: ContactChannel): Promise<{ ttlMinutes: number }> {
+  return postJson("/api/account/password/code", { channel });
+}
+
+export function changePasswordWithCode(code: string, newPassword: string, confirmPassword: string): Promise<void> {
+  return postJson<void>("/api/account/password/reset", { code, newPassword, confirmPassword });
+}
+
+/** "Esqueci minha senha": pede o código. `no-contact` = a conta não tem aquele e-mail/celular confirmado. */
+export function forgotPassword(identifier: string, channel: ContactChannel): Promise<{ status: "sent" | "no-contact"; channel: ContactChannel; ttlMinutes: number }> {
+  return postJson("/api/auth/forgot", { identifier, channel });
+}
+
+export function resetForgottenPassword(identifier: string, code: string, newPassword: string, confirmPassword: string): Promise<void> {
+  return postJson<void>("/api/auth/reset", { identifier, code, newPassword, confirmPassword });
+}
+
+/** Pede o token para entrar. O nome de quem entra vem da sessão, não é enviado por aqui. */
+export function fetchToken(target: JoinTarget): Promise<Session> {
+  const body =
+    target.kind === "room" ? { room: target.room } : target.kind === "call" ? { callId: target.callId } : { channelId: target.channelId };
+  return postJson<Session>("/api/token", body);
+}
+
+// ---- Ligação direta entre amigos --------------------------------------------------------------------
+
+/** Uma ligação direta (tocando ou em andamento), do ponto de vista de quem pergunta. Só existe enquanto a ligação dura. */
+export interface DirectCallView {
+  id: string;
+  state: "ringing" | "active";
+  /** "caller" = eu liguei; "callee" = estão me ligando. */
+  role: "caller" | "callee";
+  /** Nome da sala no LiveKit (começa com "dc:"). */
+  room: string;
+  createdAt: number;
+  answeredAt: number | null;
+  peer: { id: string; name: string; avatar: string | null; frame: string | null; badge: string | null };
+}
+
+export type DirectCallEnd = "declined" | "canceled" | "missed" | "hangup" | "expired";
+
+/** Aviso de tempo real sobre uma ligação. */
+export type DirectCallEvent = { type: "update"; call: DirectCallView } | { type: "ended"; id: string; reason: DirectCallEnd; peerName: string };
+
+/** Liga para um amigo: devolve a ligação (tocando). Só contas, só amigos com o app aberto. */
+export async function inviteCall(userId: string): Promise<DirectCallView> {
+  const data = await postJson<{ call: DirectCallView }>("/api/calls/invite", { userId });
+  return data.call;
+}
+
+/** Atende (accept = true) ou recusa uma ligação que está tocando. */
+export async function answerCall(id: string, accept: boolean): Promise<DirectCallView | null> {
+  const data = await postJson<{ call: DirectCallView | null }>(`/api/calls/${encodeURIComponent(id)}/answer`, { accept });
+  return data.call;
+}
+
+/** Cancela (enquanto toca) ou desliga. */
+export function endCall(id: string): Promise<void> {
+  return postJson<void>(`/api/calls/${encodeURIComponent(id)}/end`, {});
+}
+
+/** A ligação em que estou agora, se houver (para retomar depois de recarregar). */
+export async function fetchCurrentCall(): Promise<DirectCallView | null> {
+  const data = await request<{ call: DirectCallView | null }>("/api/calls/current");
+  return data.call;
+}
+
+/** Token do app Android para transmitir a tela na sala em que estou (`room` é o nome da sala no LiveKit). */
+export function fetchScreenToken(room: string): Promise<{ token: string; url: string }> {
+  return postJson<{ token: string; url: string }>("/api/token/screen", { room });
+}
+
+export async function fetchRooms(): Promise<RoomInfo[]> {
+  const data = await request<{ rooms: RoomInfo[] }>("/api/rooms");
+  return data.rooms;
+}
+
+// ---- Grupos e canais ----------------------------------------------------------------------------
+
+export async function fetchGroups(): Promise<Group[]> {
+  const data = await request<{ groups: Group[] }>("/api/groups");
+  return data.groups;
+}
+
+/** Cria a constelação. `icon` é opcional e só aceita uma da galeria ("g:sol"); a foto enviada vem depois, por `uploadGroupIcon`. */
+export async function createGroup(name: string, icon?: string | null): Promise<Group> {
+  const data = await postJson<{ group: Group }>("/api/groups", icon ? { name, icon } : { name });
+  return data.group;
+}
+
+/** Só o Comandante: troca o nome e/ou a foto da galeria (`icon: null` volta à figura de constelação). */
+export async function updateGroup(groupId: string, edit: { name?: string; icon?: string | null }): Promise<Group> {
+  const data = await request<{ group: Group }>(`/api/groups/${encodeURIComponent(groupId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(edit),
+  });
+  return data.group;
+}
+
+/** Só o Comandante: envia a foto da constelação (já recortada e reduzida por `prepareAvatarPhoto`). */
+export async function uploadGroupIcon(groupId: string, photo: Blob): Promise<Group> {
+  const data = await request<{ group: Group }>(`/api/groups/${encodeURIComponent(groupId)}/icon/photo`, {
+    method: "PUT",
+    headers: { "Content-Type": photo.type },
+    body: photo,
+  });
+  return data.group;
+}
+
+export function deleteGroup(groupId: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+}
+
+export function createChannel(groupId: string, name: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/channels`, { name });
+}
+
+export function deleteChannel(groupId: string, channelId: string): Promise<void> {
+  return request<void>(
+    `/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`,
+    { method: "DELETE" }
+  );
+}
+
+// ---- Convites -----------------------------------------------------------------------------------
+
+/** Sem login: descobre a que grupo um convite dá acesso (a tela de entrada mostra isso). */
+export function previewInvite(code: string): Promise<{ groupName: string }> {
+  return request<{ groupName: string }>(`/api/invites/${encodeURIComponent(code)}`);
+}
+
+/** Entra num grupo com um convite (conta ou convidado). */
+export function joinInvite(code: string): Promise<{ group: Group; alreadyMember: boolean }> {
+  return postJson<{ group: Group; alreadyMember: boolean }>("/api/invites/join", { code });
+}
+
+export async function fetchInvites(groupId: string): Promise<Invite[]> {
+  const data = await request<{ invites: Invite[] }>(`/api/groups/${encodeURIComponent(groupId)}/invites`);
+  return data.invites;
+}
+
+export async function createInvite(
+  groupId: string,
+  options: { expiresIn: "1h" | "1d" | "7d" | "never"; maxUses: number | null }
+): Promise<Invite> {
+  const data = await postJson<{ invite: Invite }>(`/api/groups/${encodeURIComponent(groupId)}/invites`, options);
+  return data.invite;
+}
+
+export function revokeInvite(groupId: string, code: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}/invites/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+  });
+}
+
+// ---- Tripulação e cargos ------------------------------------------------------------------------
+
+export async function fetchMembers(groupId: string): Promise<GroupMember[]> {
+  const data = await request<{ members: GroupMember[] }>(`/api/groups/${encodeURIComponent(groupId)}/members`);
+  return data.members;
+}
+
+/** Só o Comandante: dá ("moderator") ou tira ("member") o cargo de Oficial. */
+export async function setMemberRole(groupId: string, userId: string, role: "moderator" | "member"): Promise<void> {
+  await request<{ role: string }>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/role`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+}
+
+/** Um banimento em vigor. */
+export interface GroupBan {
+  userId: string;
+  name: string;
+  bannedAt: number;
+  bannedByName: string;
+  /** Você pode desbanir (o Oficial só desfaz o que ele baniu ou o de quem está abaixo dele). */
+  canUnban: boolean;
+}
+
+export type AuditAction =
+  | "role.set"
+  | "call.disconnect"
+  | "call.mute"
+  | "member.kick"
+  | "member.ban"
+  | "member.unban"
+  | "owner.transfer"
+  | "group.edit"
+  | "channel.create"
+  | "channel.delete"
+  | "invite.revoke"
+  | "message.remove";
+
+/** Uma linha do registro de moderação (os nomes são os de quando aconteceu). */
+export interface AuditEntry {
+  id: number;
+  at: number;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  targetId: string | null;
+  targetName: string | null;
+  detail: string | null;
+}
+
+/** Bane da constelação: sai (e é desconectado da chamada) e não volta por convite enquanto banido. */
+export function banMember(groupId: string, userId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/ban`, {});
+}
+
+export async function fetchBans(groupId: string): Promise<GroupBan[]> {
+  const data = await request<{ bans: GroupBan[] }>(`/api/groups/${encodeURIComponent(groupId)}/bans`);
+  return data.bans;
+}
+
+export function unbanMember(groupId: string, userId: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}/bans/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+/** Só o Comandante. `confirmName` precisa ser o nome da constelação, exatamente (o servidor confere). Devolve o cargo que você passa a ter. */
+export async function transferOwnership(groupId: string, userId: string, confirmName: string): Promise<"moderator" | "member"> {
+  const data = await postJson<{ formerOwnerRole: "moderator" | "member" }>(`/api/groups/${encodeURIComponent(groupId)}/transfer`, { userId, confirmName });
+  return data.formerOwnerRole;
+}
+
+/** O registro de moderação, do mais novo para o mais antigo. `before`: só entradas com id menor que este. */
+export function fetchAudit(groupId: string, before?: number): Promise<{ entries: AuditEntry[]; hasMore: boolean }> {
+  const query = before === undefined ? "" : `?before=${before}`;
+  return request<{ entries: AuditEntry[]; hasMore: boolean }>(`/api/groups/${encodeURIComponent(groupId)}/audit${query}`);
+}
+
+/** Tira a pessoa da chamada em que estiver (ela continua na constelação). Comandante e Oficiais, só em quem tem nível menor. */
+export function disconnectMember(groupId: string, userId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/disconnect`, {});
+}
+
+/** Muta o microfone da pessoa para todos na chamada em que estiver ("mutar para todos"). Mesma permissão de tirar da chamada; ela pode ligar de novo. */
+export function muteMember(groupId: string, userId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`, {});
+}
+
+/** Expulsa da CONSTELAÇÃO: perde o acesso aos canais e ao chat, e só volta com um convite válido. Comandante e Oficiais, só em quem tem nível menor. */
+export function kickMember(groupId: string, userId: string): Promise<void> {
+  return request<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export function leaveGroup(groupId: string): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/leave`, {});
+}
+
+/** Define (ou tira, com null) o seu apelido nesta constelação. Vale só nela. Devolve o apelido gravado. */
+export async function setGroupNickname(groupId: string, nickname: string | null): Promise<string | null> {
+  const data = await request<{ nickname: string | null }>(`/api/groups/${encodeURIComponent(groupId)}/nickname`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname }),
+  });
+  return data.nickname;
+}
+
+// ---- Perfil e avatar ----------------------------------------------------------------------------
+
+/** Endereço da foto de perfil (o nome do arquivo muda a cada troca, então o navegador pode guardá-la para sempre). */
+export function avatarPhotoUrl(key: string): string {
+  return `${API_BASE}/api/avatars/${encodeURIComponent(key)}`;
+}
+
+/** Escolhe um boneco de Órion (conta ou convidado). Devolve o avatar novo, no formato "p:rigel". */
+export async function setPresetAvatar(preset: string): Promise<string | null> {
+  const data = await request<{ avatar: string | null }>("/api/profile/avatar", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preset }),
+  });
+  return data.avatar;
+}
+
+/** Remove o avatar (volta a mostrar a inicial do nome). */
+export async function removeAvatar(): Promise<string | null> {
+  const data = await request<{ avatar: string | null }>("/api/profile/avatar", { method: "DELETE" });
+  return data.avatar;
+}
+
+/** Envia a foto de perfil (já reduzida por prepareAvatarPhoto). Só contas. */
+export async function uploadAvatarPhoto(photo: Blob): Promise<string | null> {
+  const data = await request<{ avatar: string | null }>("/api/profile/photo", {
+    method: "PUT",
+    headers: { "Content-Type": photo.type },
+    body: photo,
+  });
+  return data.avatar;
+}
+
+// ---- Banners, molduras e Coleção ---------------------------------------------------------------
+
+export interface BannerState {
+  id: string;
+  kind: "preset" | "reward" | "achievement";
+  requiredDays: number;
+  unlocked: boolean;
+  daysLeft: number;
+  animated: boolean;
+}
+
+export interface BannerOverview {
+  banner: string | null;
+  /** Chave da foto própria já enviada (ou null), mesmo que outro banner esteja escolhido. */
+  photoKey: string | null;
+  /** Há quantos dias a conta existe. */
+  ageDays: number;
+  items: BannerState[];
+  /** O próximo prêmio a abrir (null depois do de 1 ano). */
+  next: BannerState | null;
+}
+
+export interface FrameState {
+  id: string;
+  /** "time" abre pelo tempo de conta; "achievement" por conquista. */
+  kind: "time" | "achievement";
+  requiredDays: number;
+  animated: boolean;
+  unlocked: boolean;
+  daysLeft: number;
+}
+
+export interface FrameOverview {
+  frame: string | null;
+  ageDays: number;
+  items: FrameState[];
+  /** A próxima a abrir (null depois da de 1 ano). */
+  next: FrameState | null;
+}
+
+export interface BadgeOverview {
+  badge: string | null;
+  items: { id: string; unlocked: boolean }[];
+}
+
+export type Metric = "callSeconds" | "streamSeconds" | "watchSeconds" | "messages" | "activeDays" | "event";
+
+export interface Reward {
+  type: "banner" | "frame" | "badge";
+  id: string;
+}
+
+/** Uma conquista como o servidor entrega (textos, meta, progresso, prazo e o que ela dá). */
+export interface Achievement {
+  id: string;
+  name: string;
+  description: string;
+  group: "uso" | "temporada";
+  metric: Metric;
+  /** Segundos, mensagens ou dias (1 nos eventos). */
+  target: number;
+  progress: number;
+  unlocked: boolean;
+  unlockedAt: number | null;
+  status: "done" | "active" | "upcoming" | "expired";
+  /** Prazo (milissegundos), quando houver. */
+  from: number | null;
+  until: number | null;
+  rewards: Reward[];
+}
+
+export interface ActivityStats {
+  callSeconds: number;
+  streamSeconds: number;
+  watchSeconds: number;
+  messages: number;
+  activeDays: number;
+}
+
+/** Tudo da aba Coleção. */
+export interface Collection {
+  /** O relógio do servidor (milissegundos): os prazos são contados a partir dele. */
+  now: number;
+  createdAt: number;
+  ageDays: number;
+  banners: BannerOverview;
+  frames: FrameOverview;
+  badges: BadgeOverview;
+  achievements: Achievement[];
+  /** Os avatares de conquista: cada um, se já abriu e quais conquistas ele pede (ids de `achievements`). */
+  avatars: { id: string; unlocked: boolean; requires: string[] }[];
+  stats: ActivityStats;
+}
+
+/** Banners, molduras e idade da conta de uma vez. Só contas. */
+export function fetchCollection(): Promise<Collection> {
+  return request<Collection>("/api/profile/collection");
+}
+
+/** Escolhe o banner (ou null para tirar). O servidor recusa os que ainda não abriram. */
+export async function setProfileBanner(banner: string | null): Promise<string | null> {
+  const data = await request<{ banner: string | null }>("/api/profile/banner", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ banner }),
+  });
+  return data.banner;
+}
+
+/** Envia a foto do banner (já recortada e reduzida por prepareBannerPhoto) e a escolhe. Devolve o banner novo ("u:<chave>"). */
+export async function uploadBannerPhoto(photo: Blob): Promise<{ banner: string; photoKey: string }> {
+  return request<{ banner: string; photoKey: string }>("/api/profile/banner-photo", {
+    method: "PUT",
+    headers: { "Content-Type": photo.type },
+    body: photo,
+  });
+}
+
+/** Apaga a foto do banner (se estava em uso, a conta fica sem banner). Devolve o banner que ficou. */
+export async function removeBannerPhoto(): Promise<string | null> {
+  const data = await request<{ banner: string | null }>("/api/profile/banner-photo", { method: "DELETE" });
+  return data.banner;
+}
+
+/** Escolhe a moldura (ou null para tirar). O servidor recusa as que ainda não abriram. */
+export async function setProfileFrame(frame: string | null): Promise<string | null> {
+  const data = await request<{ frame: string | null }>("/api/profile/frame", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ frame }),
+  });
+  return data.frame;
+}
+
+/** Escolhe o selo (ou null para tirar). O servidor recusa os que ainda não foram conquistados. */
+export async function setProfileBadge(badge: string | null): Promise<string | null> {
+  const data = await request<{ badge: string | null }>("/api/profile/badge", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ badge }),
+  });
+  return data.badge;
+}
+
+/** Avisa o servidor que a pessoa está assistindo a uma transmissão (a cada minuto). O servidor confere e credita o tempo. */
+export function reportWatching(): Promise<{ credited: boolean }> {
+  return request<{ credited: boolean }>("/api/activity/watching", { method: "POST" });
+}
+
+// ---- Amigos e mensagens diretas -----------------------------------------------------------------
+// Só contas. As mensagens diretas usam as mesmas funções do chat de canal, com a id da conversa (`dm:...`).
+
+export type Presence = "online" | "invisible";
+export type FriendStatus = "online" | "in-call" | "offline";
+
+/** Onde o amigo está em chamada: o canal (se você é do mesmo grupo) ou só "em chamada". */
+export type FriendCall =
+  | { kind: "channel"; groupId: string; groupName: string; channelId: string; channelName: string }
+  | { kind: "hidden" };
+
+export interface FriendPerson {
+  id: string;
+  name: string;
+  avatar: string | null;
+  frame: string | null;
+  badge: string | null;
+  /** Quando o pedido (ou o bloqueio) foi feito. */
+  at: number;
+}
+
+export interface Friend {
+  id: string;
+  name: string;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  status: FriendStatus;
+  call: FriendCall | null;
+  since: number;
+  dm: {
+    /** A id da conversa (`dm:<idA>:<idB>`), usada nas rotas do chat. */
+    channelId: string;
+    unread: number;
+    lastAt: number | null;
+    lastAuthorId: string | null;
+    lastBody: string | null;
+  };
+}
+
+/** Solicitação de mensagem recebida: alguém que não é seu amigo (mas está numa constelação com você) escreveu. */
+export interface MessageRequest extends FriendPerson {
+  channelId: string;
+  lastBody: string;
+  unread: number;
+}
+
+/** Conversa direta com quem não é amigo: solicitação aceita, ou a que você mandou e ainda espera resposta. */
+export interface DirectConversation {
+  id: string;
+  name: string;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  channelId: string;
+  state: "accepted" | "sent";
+  unread: number;
+  lastAt: number | null;
+  lastAuthorId: string | null;
+  lastBody: string | null;
+}
+
+export interface FriendsOverview {
+  presence: Presence;
+  friends: Friend[];
+  /** O máximo de amigos por pessoa (o servidor é quem manda; o app só mostra e bloqueia os botões ao chegar nele). */
+  friendLimit: number;
+  incoming: FriendPerson[];
+  outgoing: FriendPerson[];
+  blocked: FriendPerson[];
+  messageRequests: MessageRequest[];
+  conversations: DirectConversation[];
+  /** Pedidos recebidos mais mensagens não lidas: o número do selo no dock. */
+  attention: number;
+}
+
+export function fetchFriends(): Promise<FriendsOverview> {
+  return request<FriendsOverview>("/api/friends");
+}
+
+/** Pede amizade por nome de usuário ou, entre quem é do mesmo grupo, pelo id. `accepted` = a pessoa já tinha pedido e viraram amigos. */
+export async function sendFriendRequest(target: { username: string } | { userId: string }): Promise<"pending" | "accepted"> {
+  const data = await postJson<{ state: "pending" | "accepted" }>("/api/friends/requests", target);
+  return data.state;
+}
+
+export async function acceptFriendRequest(userId: string): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/accept`, {});
+}
+
+/** Desfaz a amizade, recusa o pedido recebido ou cancela o enviado. */
+export async function removeFriendRelation(userId: string): Promise<void> {
+  await request<unknown>(`/api/friends/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export async function blockPerson(userId: string): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/block`, {});
+}
+
+export async function unblockPerson(userId: string): Promise<void> {
+  await request<unknown>(`/api/friends/blocks/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export async function setFriendPresence(presence: Presence): Promise<Presence> {
+  const data = await request<{ presence: Presence }>("/api/friends/status", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: presence }),
+  });
+  return data.presence;
+}
+
+/** Aceita (ou recusa) a solicitação de mensagem de quem não é seu amigo. Aceitar libera a conversa sem virar amizade. */
+export async function answerMessageRequest(userId: string, accept: boolean): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/dm/${accept ? "accept" : "decline"}`, {});
+}
+
+/** Abri a conversa direta com este amigo: o servidor zera as não lidas. */
+export async function markDirectRead(userId: string): Promise<void> {
+  await postJson<unknown>(`/api/friends/${encodeURIComponent(userId)}/read`, {});
+}
+
+// ---- Chat de texto ------------------------------------------------------------------------------
+
+/** Uma mensagem de um canal, como o servidor entrega (com o avatar, o banner e a moldura atuais de quem escreveu). */
+export interface ChatMessage {
+  id: number;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  avatar: string | null;
+  banner: string | null;
+  frame: string | null;
+  badge: string | null;
+  /** O texto (ou a legenda da foto/vídeo). Vazio quando a mensagem é só uma figurinha ou só uma mídia. */
+  body: string;
+  /** Foto ou vídeo anexado. */
+  attachment: ChatAttachment | null;
+  /** Figurinha: "s:<avatar>.<ação>" ou "r:<conquista>" (raras). */
+  sticker: string | null;
+  /** Reações com emoji: quem reagiu a cada um (inclui você). */
+  reactions: ChatReaction[];
+  /** A mensagem que esta responde (null = não é uma resposta). */
+  replyTo: ChatReply | null;
+  /** Quando foi editada (null/ausente = nunca). */
+  editedAt?: number | null;
+  /** Fixada: quando e por quem. */
+  pinnedAt?: number | null;
+  pinnedBy?: string | null;
+  /** Pessoas mencionadas com @nome (só em canais de constelação). */
+  mentions?: { id: string; name: string }[];
+  /** A constelação do canal (null/ausente nas conversas diretas): serve para aplicar o nível de aviso da constelação. */
+  groupId?: string | null;
+  createdAt: number;
+}
+
+export interface ChatReaction {
+  emoji: string;
+  users: string[];
+}
+
+export interface ChatReply {
+  id: number;
+  authorId: string;
+  authorName: string;
+  /** Começo do texto da original (vazio se era só foto, vídeo ou figurinha). */
+  preview: string;
+  kind: "text" | "photo" | "video" | "sticker";
+}
+
+export interface ChatAttachment {
+  key: string;
+  kind: "image" | "video";
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+}
+
+/** Endereço de uma foto ou vídeo do chat (público; o nome do arquivo é aleatório). */
+export function chatMediaUrl(key: string): string {
+  return `${API_BASE}/api/chat-media/${encodeURIComponent(key)}`;
+}
+
+export interface ChatPage {
+  /** Da mais antiga para a mais nova. */
+  messages: ChatMessage[];
+  hasMore: boolean;
+}
+
+/** Sem opções: as mensagens mais recentes. `before`: o histórico anterior a um id. `after`: o que veio depois de um id. */
+export function fetchChatMessages(channelId: string, options: { before?: number; after?: number; limit?: number } = {}): Promise<ChatPage> {
+  const params = new URLSearchParams();
+  if (options.before !== undefined) params.set("before", String(options.before));
+  if (options.after !== undefined) params.set("after", String(options.after));
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  const query = params.toString();
+  return request<ChatPage>(`/api/chat/${encodeURIComponent(channelId)}/messages${query ? `?${query}` : ""}`);
+}
+
+export async function sendChatMessage(channelId: string, body: string, replyTo?: number): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}) });
+  return data.message;
+}
+
+/** Reage (ou tira a reação) com um emoji. Devolve a lista de reações nova da mensagem. */
+export async function setChatReaction(channelId: string, messageId: number, emoji: string, on: boolean): Promise<ChatReaction[]> {
+  const data = await request<{ reactions: ChatReaction[] }>(
+    `/api/chat/${encodeURIComponent(channelId)}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`,
+    { method: on ? "PUT" : "DELETE" }
+  );
+  return data.reactions;
+}
+
+/** Manda uma figurinha ("s:rigel.oi" ou "r:voz-1h"). As raras só valem para quem ganhou a conquista (o servidor confere). */
+export async function sendChatSticker(channelId: string, sticker: string, replyTo?: number): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { sticker, ...(replyTo ? { replyTo } : {}) });
+  return data.message;
+}
+
+export interface UploadOptions {
+  /** Legenda (opcional). */
+  caption?: string;
+  /** A mensagem que esta responde. */
+  replyTo?: number;
+  width?: number;
+  height?: number;
+  /** De 0 a 1, enquanto o arquivo sobe. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Envia uma foto ou vídeo para um canal (os bytes vão direto no corpo do pedido). Usa XMLHttpRequest porque o fetch
+ * não informa o andamento do envio. O servidor confere o tipo e o tamanho de novo e responde com a mensagem criada.
+ */
+export function uploadChatMedia(channelId: string, file: Blob, options: UploadOptions = {}): Promise<ChatMessage> {
+  return new Promise((resolve, reject) => {
+    const params = new URLSearchParams();
+    if (options.width && options.height) {
+      params.set("w", String(Math.round(options.width)));
+      params.set("h", String(Math.round(options.height)));
+    }
+    const query = params.toString();
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/api/chat/${encodeURIComponent(channelId)}/media${query ? `?${query}` : ""}`);
+    const sentToken = authToken;
+    if (sentToken) xhr.setRequestHeader("Authorization", `Bearer ${sentToken}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    if (options.caption?.trim()) xhr.setRequestHeader("X-Caption", encodeURIComponent(options.caption.trim()));
+    if (options.replyTo) xhr.setRequestHeader("X-Reply-To", String(options.replyTo));
+    xhr.responseType = "json";
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && options.onProgress) options.onProgress(event.loaded / event.total);
+    };
+    xhr.onerror = () => reject(new ApiError("Não foi possível falar com o servidor. Ele está rodando?", 0));
+    xhr.onabort = () => reject(new ApiError("Envio cancelado.", 0));
+    xhr.onload = () => {
+      const data: unknown = xhr.response;
+      if (xhr.status >= 200 && xhr.status < 300 && data && typeof data === "object" && "message" in data) {
+        options.onProgress?.(1);
+        resolve((data as { message: ChatMessage }).message);
+        return;
+      }
+      if (xhr.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
+      const message =
+        data && typeof data === "object" && "error" in data && typeof (data as { error: unknown }).error === "string"
+          ? (data as { error: string }).error
+          : xhr.status === 413
+            ? "O arquivo passa do limite de tamanho."
+            : `Erro ${xhr.status} ao enviar o arquivo.`;
+      reject(new ApiError(message, xhr.status));
+    };
+    options.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}
+
+/** O estado de cada figurinha rara para esta conta: se abriu e o que falta (com o progresso das conquistas). */
+export interface RareStickerState {
+  id: string;
+  unlocked: boolean;
+  requires: { id: string; name: string; description: string; unlocked: boolean; progress: number; target: number }[];
+}
+
+export async function fetchRareStickers(): Promise<RareStickerState[]> {
+  const data = await request<{ rare: RareStickerState[] }>("/api/stickers");
+  return data.rare;
+}
+
+/** Edita o texto de uma mensagem sua. */
+export async function editChatMessage(channelId: string, id: number, body: string): Promise<ChatMessage> {
+  const data = await request<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ body }),
+  });
+  return data.message;
+}
+
+/** Fixa (on) ou desafixa uma mensagem. */
+export async function pinChatMessage(channelId: string, id: number, on: boolean): Promise<ChatMessage> {
+  const data = await request<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}/pin`, { method: on ? "PUT" : "DELETE" });
+  return data.message;
+}
+
+/** As mensagens fixadas do canal. */
+export async function fetchPins(channelId: string): Promise<ChatMessage[]> {
+  const data = await request<{ messages: ChatMessage[] }>(`/api/chat/${encodeURIComponent(channelId)}/pins`);
+  return data.messages;
+}
+
+/** Avisa que você está escrevendo (o servidor repassa aos outros; erros não importam). */
+export function sendTyping(channelId: string): Promise<void> {
+  return request<void>(`/api/chat/${encodeURIComponent(channelId)}/typing`, { method: "POST" });
+}
+
+export function deleteChatMessage(channelId: string, id: number): Promise<void> {
+  return request<void>(`/api/chat/${encodeURIComponent(channelId)}/messages/${id}`, { method: "DELETE" });
+}
+
+/**
+ * Abre a conexão de tempo real (SSE) do chat. Usamos fetch em vez de EventSource porque o EventSource
+ * não deixa mandar o cabeçalho Authorization. Devolve a resposta já aberta; quem chama lê o corpo.
+ */
+export async function openChatStream(signal: AbortSignal): Promise<Response> {
+  const sentToken = authToken;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/chat/stream`, {
+      headers: { Accept: "text/event-stream", ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}) },
+      signal,
+    });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    throw new ApiError("Não foi possível falar com o servidor.", 0);
+  }
+  if (res.status === 401 && sentToken && sentToken === authToken) unauthorizedHandler?.();
+  if (!res.ok || !res.body) throw new ApiError(`Erro ${res.status} ao abrir o chat.`, res.status);
+  return res;
+}
+
+// ---- Notificações (níveis por constelação/canal e aviso com o app fechado) ------------------------
+
+export interface NotificationsInfo {
+  prefs: NotifyPrefs;
+  push: {
+    /** O servidor tem as chaves VAPID (sem elas não há aviso com o app fechado). */
+    available: boolean;
+    /** Chave pública para o navegador criar a inscrição. */
+    publicKey: string | null;
+    /** Quantos aparelhos já estão inscritos nesta conta. */
+    devices: number;
+  };
+}
+
+export function fetchNotifications(): Promise<NotificationsInfo> {
+  return request<NotificationsInfo>("/api/notifications");
+}
+
+/** Muda só o que veio: `null` num canal ou constelação volta ao padrão. Devolve as preferências completas. */
+export async function saveNotifyPrefs(patch: {
+  dm?: NotifyLevel;
+  groups?: Record<string, NotifyLevel | null>;
+  channels?: Record<string, NotifyLevel | null>;
+}): Promise<NotifyPrefs> {
+  const data = await request<{ prefs: NotifyPrefs }>("/api/notifications", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return data.prefs;
+}
+
+export function registerPushSubscription(subscription: PushSubscriptionJSON): Promise<{ ok: true }> {
+  return postJson("/api/notifications/push", subscription);
+}
+
+export function removePushSubscription(endpoint: string): Promise<{ ok: true }> {
+  return request("/api/notifications/push", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint }),
+  });
+}

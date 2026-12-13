@@ -3,6 +3,7 @@ import { useInView } from "../hooks/useInView";
 import { BANNER_ART } from "../lib/banners/art";
 import { avatarPhotoUrl } from "../lib/api";
 import { bannerPhotoKey, parseBanner } from "../lib/banners/catalog";
+import { useMountSlot } from "../lib/banners/mountQueue";
 
 interface BannerProps {
   /** Id do banner ("sirius", "m3"...) ou "u:<chave>" (foto própria). Vazio ou desconhecido = fundo padrão da Sirius-call. */
@@ -16,6 +17,8 @@ interface BannerProps {
 /** A faixa de fundo do cartão de perfil. Desenho em SVG leve (ou a foto da pessoa); os de 1 mês a 1 ano se mexem (veja styles/index.css). */
 function Banner({ banner, className = "h-20 w-full", lazy = false }: BannerProps) {
   const [viewRef, seen] = useInView<HTMLSpanElement>();
+  // Em lista: depois de chegar perto da tela, espera a vez na fila (um desenho por quadro) para não engasgar ao abrir.
+  const turn = useMountSlot(lazy && seen);
   const uid = useId().replace(/:/g, "");
   const id = parseBanner(banner);
   const photo = bannerPhotoKey(banner);
@@ -39,7 +42,7 @@ function Banner({ banner, className = "h-20 w-full", lazy = false }: BannerProps
     return <span aria-hidden="true" className={`block bg-star-gradient opacity-60 ${className}`} />;
   }
 
-  if (lazy && !seen) {
+  if (lazy && !(seen && turn)) {
     return <span ref={viewRef} aria-hidden="true" className={`block bg-surface-900 ${className}`} />;
   }
 

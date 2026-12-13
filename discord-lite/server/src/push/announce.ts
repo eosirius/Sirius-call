@@ -1,0 +1,13 @@
+import type { ChatMessageView } from "../chat/chat.js";
+import { getChatHub } from "../chat/hub.js";
+import { getDb } from "../storage/database.js";
+import { pushKeys, pushNewMessage } from "./push.js";
+
+/** Entrega uma mensagem nova: ao vivo (SSE) para quem está com o app aberto e, com o app fechado, por Web Push (se ligado). */
+export function announceNewMessage(message: ChatMessageView, recipients: readonly string[]): void {
+  const hub = getChatHub();
+  hub.publish(recipients, "message", { message });
+  const keys = pushKeys();
+  if (!keys) return;
+  void pushNewMessage({ db: getDb(), keys, isOnline: (id) => hub.count(id) > 0 }, message, recipients);
+}

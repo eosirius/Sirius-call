@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
+import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
+import { ChatStore } from "../lib/chat/store";
+import { isDirectChannel } from "../lib/chat/direct";
+import { levelFor } from "../lib/notify/levels";
+import { getNotifyPrefs, onNotifyPrefsChange, resetNotifyPrefs, setNotifyPrefs } from "../lib/notify/prefsStore";
+import { runChatStream } from "../lib/chat/stream";
+import { playSound } from "../lib/sounds/engine";
+
+const PAGE_SIZE = 50;
+
+/** A mesma conta do servidor, para mostrar a reação antes de ele responder. */
+function applyLocalReaction(list: ChatReaction[], emoji: string, userId: string, on: boolean): ChatReaction[] {
+  const next = list.map((r) => ({ emoji: r.emoji, users: [...r.users] }));
+  const found = next.find((r) => r.emoji === emoji);
+  if (on) {
+    if (!found) next.push({ emoji, users: [userId] });
+    else if (!found.users.includes(userId)) found.users.push(userId);
+    return next;
+  }
+  return next.map((r) => (r.emoji === emoji ? { emoji, users: r.users.filter((u) => u !== userId) } : r)).filter((r) => r.users.length > 0);
+}
+
+/** Depois de uma queda de conexão, busca o que foi dito enquanto estávamos fora. */
+async function catchUp(store: ChatStore): Promise<void> {
+  for (const { channelId, lastId } of store.loadedChannels()) {
+    try {
+      if (lastId === null) {
+        store.setHistory(channelId, await fetchChatMessages(channelId, { limit: PAGE_SIZE }));
+        continue;
+      }
+      let after = lastId;
+      for (let pages = 0; pages < 5; pages++) {
+        const page = await fetchChatMessages(channelId, { after, limit: 100 });
+        if (page.messages.length === 0) break;
+        store.appendNewer(channelId, page.messages);
+        after = page.messages[page.messages.length - 1].id;
+        if (!page.hasMore) break;
+      }
+    } catch {
+      // Sem rede agora: tentamos de novo na próxima reconexão.
+    }
+  }
+}
+
+/** Guarda as conversas dos canais, mantém a conexão de tempo real aberta e diz qual chat está na tela. */
+export default function ChatProvider({ user, children }: { user: AuthUser; children: ReactNode }) {
+  const store = useMemo(() => new ChatStore(), []);
+  const [openChannelId, setOpenChannelId] = useState<string | null>(null);
+
+  useEffect(() => {
+    store.setSelf(user.id);
+  }, [store, user.id]);
+
+  // Som de notificação (só toca se a pessoa ligou em Configurações → Sons).
+  useEffect(() => {
+    store.setNotifier(() => playSound("notify"));
+    return () => store.setNotifier(null);
+  }, [store]);
+
+  // Níveis de aviso (por constelação, canal e conversas diretas): vêm da conta e valem para o som e a contagem de não lidas.
+  // Convidado não tem preferências (usa o padrão: avisa tudo).
+  useEffect(() => {
+    store.setLevelResolver((channelId, groupId) =>
+      levelFor(getNotifyPrefs(), channelId, isDirectChannel(channelId), () => groupId ?? undefined)
+    );
+    const off = onNotifyPrefsChange(() =>
+      store.setLevelResolver((channelId, groupId) => levelFor(getNotifyPrefs(), channelId, isDirectChannel(channelId), () => groupId ?? undefined))
+    );
+    if (user.kind === "user") {
+      fetchNotifications()
+        .then((info) => setNotifyPrefs(info.prefs))
+        .catch(() => undefined); // sem rede agora: vale o padrão até a próxima vez
+    }
+    return () => {
+      off();
+      resetNotifyPrefs();
+    };
+  }, [store, user.kind]);
+
+  // Clicar num aviso (com o app fechado ou em segundo plano) abre o canal dele: o service worker manda o canal por mensagem,
+  // ou, se o app estava fechado, pela URL (?canal=).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("canal");
+    if (fromUrl) {
+      setOpenChannelId(fromUrl);
+      params.delete("canal");
+      const query = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    }
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; channelId?: unknown } | null;
+      if (data && data.type === "open-channel" && typeof data.channelId === "string") setOpenChannelId(data.channelId);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
+
+  // Conexão de tempo real: abre ao entrar no app, reconecta sozinha, fecha ao sair.
+  useEffect(() => {
+    const controller = new AbortController();
+    void runChatStream(
+      {
+        onReady: () => {
+          store.setConnection("online");
+          void catchUp(store);
+        },
+        onMessage: (message) => store.receive(message),
+        onRemoved: (channelId, id) => store.removeMessage(channelId, id),
+        onUpdated: (message) => store.updateMessage(message),
+        onTyping: (channelId, userId, name) => store.setTyping(channelId, userId, name),
+        onReaction: (channelId, id, reactions) => store.setReactions(channelId, id, reactions),
+        onFriends: () => store.signalFriends(),
+        onCall: (event) => store.signalCall(event),
+        onDisconnected: () => store.setConnection("offline"),
+      },
+      controller.signal
+    );
+    return () => {
+      controller.abort();
+      store.reset();
+    };
+  }, [store]);
+
+  // Voltar para a aba (ou para a janela) conta como ler o chat que está aberto.
+  useEffect(() => {
+    const refresh = () => store.refreshVisibility();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [store]);
+
+  const ensureLoaded = useCallback(
+    (channelId: string) => {
+      const status = store.getChannel(channelId).status;
+      if (status === "loading" || status === "ready") return;
+      store.beginLoad(channelId);
+      fetchChatMessages(channelId, { limit: PAGE_SIZE })
+        .then((page) => store.setHistory(channelId, page))
+        .catch((err: unknown) => store.loadFailed(channelId, err instanceof Error ? err.message : "Não foi possível carregar as mensagens."));
+    },
+    [store]
+  );
+
+  const loadMore = useCallback(
+    async (channelId: string) => {
+      const chat = store.getChannel(channelId);
+      if (!chat.hasMore || chat.loadingMore || chat.messages.length === 0) return;
+      store.beginLoadMore(channelId);
+      try {
+        store.prependHistory(channelId, await fetchChatMessages(channelId, { before: chat.messages[0].id, limit: PAGE_SIZE }));
+      } catch (err) {
+        store.loadMoreFailed(channelId, err instanceof Error ? err.message : "Não foi possível carregar o histórico.");
+      }
+    },
+    [store]
+  );
+
+  const send = useCallback(
+    async (channelId: string, body: string, replyTo?: number) => {
+      store.receive(await sendChatMessage(channelId, body, replyTo));
+    },
+    [store]
+  );
+
+  const sendSticker = useCallback(
+    async (channelId: string, sticker: string, replyTo?: number) => {
+      store.receive(await sendChatSticker(channelId, sticker, replyTo));
+    },
+    [store]
+  );
+
+  const sendMedia = useCallback(
+    async (channelId: string, file: Blob, options?: UploadOptions) => {
+      store.receive(await uploadChatMedia(channelId, file, options));
+    },
+    [store]
+  );
+
+  const remove = useCallback(
+    async (channelId: string, messageId: number) => {
+      await deleteChatMessage(channelId, messageId);
+      store.removeMessage(channelId, messageId);
+    },
+    [store]
+  );
+
+  const edit = useCallback(
+    async (channelId: string, messageId: number, body: string) => {
+      store.updateMessage(await editChatMessage(channelId, messageId, body));
+    },
+    [store]
+  );
+
+  const pin = useCallback(
+    async (channelId: string, messageId: number, on: boolean) => {
+      store.updateMessage(await pinChatMessage(channelId, messageId, on));
+    },
+    [store]
+  );
+
+  const react = useCallback(
+    async (channelId: string, messageId: number, emoji: string, on: boolean) => {
+      const self = user.id;
+      const message = store.getChannel(channelId).messages.find((m) => m.id === messageId);
+      if (!message) return;
+      const before = message.reactions ?? [];
+      // Otimista: aparece na hora; o servidor manda a lista certa (resposta e tempo real).
+      const optimistic = applyLocalReaction(before, emoji, self, on);
+      store.setReactions(channelId, messageId, optimistic);
+      try {
+        store.setReactions(channelId, messageId, await setChatReaction(channelId, messageId, emoji, on));
+      } catch (err) {
+        store.setReactions(channelId, messageId, before);
+        throw err;
+      }
+    },
+    [store, user.id]
+  );
+
+  const value = useMemo<ChatContextValue>(
+    () => ({
+      store,
+      openChannelId,
+      openChat: setOpenChannelId,
+      closeChat: () => setOpenChannelId(null),
+      ensureLoaded,
+      loadMore,
+      send,
+      sendSticker,
+      sendMedia,
+      remove,
+      edit,
+      pin,
+      react,
+    }),
+    [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, edit, pin, react]
+  );
+
+  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
+}
