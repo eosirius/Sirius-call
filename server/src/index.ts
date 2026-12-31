@@ -19,6 +19,7 @@ import { friendsRouter } from "./routes/friends.js";
 import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
 import { webhooksRouter } from "./routes/webhooks.js";
+import { mentionsRouter } from "./routes/mentions.js";
 import { searchRouter } from "./routes/search.js";
 import { chatMediaRouter } from "./routes/chatMedia.js";
 import { stickersRouter } from "./routes/stickers.js";
@@ -210,6 +211,7 @@ app.use("/api/stickers", requireSession, stickersRouter);
 app.use("/api/chat", requireSession, chatRouter);
 app.use("/api/webhooks", webhooksRouter); // sem sessão: o endereço secreto é a credencial
 app.use("/api/search", requireSession, searchRouter);
+app.use("/api/mentions", requireSession, mentionsRouter);
 app.use("/api/token", requireSession, tokenRouter);
 app.use("/api/rooms", requireSession, roomsRouter);
 

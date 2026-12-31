@@ -17,6 +17,10 @@ export interface FriendsContextValue {
   unblock: (userId: string) => Promise<void>;
   /** Troca o modo de status (`minutes`: por quanto tempo; sem ele vale até eu mudar). */
   setPresence: (presence: Presence, minutes?: number) => Promise<void>;
+  /** Ausente automático: "away" = fiquei parado, "back" = voltei. O servidor só muda um Disponível (away) ou um Ausente automático (back). */
+  autoAway: (kind: "away" | "back") => Promise<void>;
+  /** Define (ou apaga, com texto e emoji vazios) o status personalizado. */
+  setCustomStatus: (text: string, emoji: string | null, minutes?: number) => Promise<void>;
   /** Abri a conversa com este amigo: zera as não lidas (aqui e no servidor). */
   markRead: (userId: string) => Promise<void>;
   /** Aceita (ou recusa) a solicitação de mensagem de quem não é amigo. */

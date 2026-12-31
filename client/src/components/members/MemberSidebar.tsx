@@ -5,14 +5,17 @@ import { useFriends } from "../../hooks/useFriends";
 import Presence from "../Presence";
 import MemberHoverCard, { type HoverTarget } from "./MemberHoverCard";
 import { useGroupMembers } from "../../hooks/useGroupMembers";
-import type { CustomRole, Group, GroupMember, MemberStatus } from "../../lib/api";
+import type { Channel, CustomRole, Group, GroupMember, MemberStatus } from "../../lib/api";
+import CallInviteButton from "./CallInviteButton";
 import { fullDate, relativeTime } from "../../lib/groups/memberFormat";
 import { can, roleTextClass } from "../../lib/roles";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
+import { formatCustomStatus } from "../../lib/customStatus";
 import StatusDot, { STATUS_LABEL } from "../friends/StatusDot";
 import FriendAction from "../friends/FriendAction";
 import { TimeoutBadge } from "./TimeoutControl";
+import { isBirthdayToday } from "../../lib/birthday";
 import ProfileCard from "../profile/ProfileCard";
 import { CrownIcon, MessageIcon, UsersIcon } from "../icons";
 
@@ -25,6 +28,8 @@ interface MemberSidebarProps {
   onManage: () => void;
   /** Abre a conversa direta com um membro; com `text`, manda antes essa mensagem (solicitação de mensagem, se não são amigos). */
   onMessage: (person: { id: string; name: string }, text?: string) => Promise<void>;
+  /** O canal de voz em que estou agora (só dentro de uma chamada desta constelação): habilita "Chamar para #canal". */
+  callChannel?: Channel | null;
 }
 
 /** Cada seção da lista: o título, os membros e o número. */
@@ -97,13 +102,18 @@ function statusText(status: MemberStatus): string {
  * mini-cartão de perfil (banner, status e desde quando está na constelação). No computador fica fixo ao lado da área principal;
  * no celular abre por cima.
  */
-export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, onMessage }: MemberSidebarProps) {
+export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, onMessage, callChannel = null }: MemberSidebarProps) {
   const { state } = useAuth();
   const selfId = state.status === "authenticated" ? state.user.id : null;
   const { members, error } = useGroupMembers(group.id);
   const [openId, setOpenId] = useState<string | null>(null);
   const sections = useMemo(() => (members ? sectionsOf(members, group.roles) : []), [members, group.roles]);
   const friends = useFriends();
+  // Quem já está na chamada em que estou não precisa ser chamado (identidade do LiveKit = id da pessoa + "." + sufixo).
+  const inMyCall = useMemo(() => new Set((callChannel?.participants ?? []).map((p) => p.identity.split(".")[0])), [callChannel]);
+  const isAccount = state.status === "authenticated" && state.user.kind === "user";
+  const inviteFor = (m: GroupMember): { groupId: string; channel: { id: string; name: string } } | null =>
+    callChannel && isAccount && m.id !== selfId && !inMyCall.has(m.id) ? { groupId: group.id, channel: { id: callChannel.id, name: callChannel.name } } : null;
 
   // Cartão ao passar o mouse: abre depois de um instante (não pisca ao cruzar a lista) e fica enquanto o mouse está na linha ou nele.
   const [hover, setHover] = useState<HoverTarget | null>(null);
@@ -137,9 +147,12 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
       role: m.role,
       subtitle: `${statusText(m.status)}${m.guest ? " · Convidado" : ""}`,
       joined: joinedText(m),
+      bio: m.bio ?? null,
+      birthday: m.birthday ?? null,
       rect: { top: r.top, left: r.left, bottom: r.bottom },
       canMessage: friends.enabled && !m.guest && m.id !== selfId,
       isFriend: friends.overview?.friends.some((f) => f.id === m.id) ?? false,
+      callInvite: inviteFor(m),
     };
   }
   function scheduleShow(m: GroupMember, row: HTMLElement) {
@@ -234,11 +247,21 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                               </span>
                               {m.role === "owner" && <CrownIcon className="h-4 w-4 shrink-0 text-accent-hover" />}
                               <Badge badge={m.badge} compact />
+                              {isBirthdayToday(m.birthday) && (
+                                <span role="img" aria-label="Faz aniversário hoje" title="Faz aniversário hoje!" className="shrink-0 text-sm leading-none">
+                                  🎂
+                                </span>
+                              )}
                               <TimeoutBadge until={m.timeoutUntil} />
                             </span>
                             {(m.status === "in-call" || m.status === "idle" || m.status === "dnd" || m.role === "moderator") && (
                               <span className="block truncate text-xs text-gray-400">
                                 {[m.role === "moderator" ? "Oficial" : "", m.status === "in-call" || m.status === "idle" || m.status === "dnd" ? STATUS_LABEL[m.status] : ""].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                            {m.customStatus && (
+                              <span className="block truncate text-xs text-gray-400" title={formatCustomStatus(m.customStatus)}>
+                                {formatCustomStatus(m.customStatus)}
                               </span>
                             )}
                             {m.roleIds.length > 0 && <MemberRoles ids={m.roleIds} roles={group.roles} />}
@@ -271,6 +294,10 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                               subtitle={`${statusText(m.status)}${m.guest ? " · Convidado" : ""}`}
                             />
                             <p className="mt-1 rounded-lg bg-surface-900/50 px-3 py-2 text-xs text-gray-300">{joinedText(m)}</p>
+                            {(() => {
+                              const invite = inviteFor(m);
+                              return invite && <CallInviteButton className="mt-1" groupId={invite.groupId} channel={invite.channel} person={{ id: m.id, name: m.name }} />;
+                            })()}
                             {!m.guest && m.id !== selfId && <FriendAction userId={m.id} />}
                             {canMessage && (
                               <button

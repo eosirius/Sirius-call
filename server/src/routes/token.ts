@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { env } from "../config/env.js";
+import { roomIsFull } from "../groups/capacity.js";
+import { isTextChannel } from "../groups/channelAccess.js";
 import { channelIdOfRoom, channelRoomName, findChannelForMember, isChannelRoom } from "../groups/groups.js";
 import { nameInGroup } from "../groups/nicknames.js";
 import { sanitizeRoomName } from "../lib/validate.js";
@@ -7,6 +9,7 @@ import { getCallRegistry } from "./calls.js";
 import { getPublicProfile } from "../profile/profile.js";
 import { createRoomToken, getRoomSnapshot, type PublishAccess } from "../services/livekit.js";
 import { isStageChannel, resetStageSession } from "../groups/stage.js";
+import { can, standingOf } from "../groups/roles.js";
 import { callAccessOf } from "../services/groupAccess.js";
 import { activeTimeout, formatDuration } from "../groups/moderation.js";
 import { getDb } from "../storage/database.js";
@@ -18,6 +21,18 @@ async function stageRoomIsEmpty(room: string): Promise<boolean> {
   try {
     const rooms = await getRoomSnapshot();
     return (rooms.find((r) => r.name === room)?.participants.length ?? 0) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** O canal de voz está cheio para esta pessoa? Sem resposta do LiveKit, diz que não (na dúvida, deixa entrar). */
+async function channelIsFull(limit: number, room: string, subjectId: string, bypass: boolean): Promise<boolean> {
+  if (bypass) return false;
+  try {
+    const rooms = await getRoomSnapshot();
+    const identities = rooms.find((r) => r.name === room)?.participants.map((p) => p.identity) ?? [];
+    return roomIsFull(limit, identities, subjectId, false);
   } catch {
     return false;
   }
@@ -63,6 +78,10 @@ tokenRouter.post("/", async (req, res, next) => {
         res.status(404).json({ error: "Canal não encontrado." });
         return;
       }
+      if (isTextChannel(found.channel)) {
+        res.status(400).json({ error: "Este canal é só de texto: não tem chamada." });
+        return;
+      }
       // Palco vazio = sessão nova: speakers convidados e fila de antes não valem mais (a sala vazia não existe no LiveKit).
       if (isStageChannel(found.channel) && (await stageRoomIsEmpty(channelRoomName(found.channel.id)))) {
         if (await resetStageSession(getDb(), found.group.id, found.channel.id)) found = findChannelForMember(getDb(), auth.subjectId, req.body.channelId) ?? found;
@@ -72,6 +91,14 @@ tokenRouter.post("/", async (req, res, next) => {
         const timeout = activeTimeout(found.group, auth.subjectId);
         res.status(403).json({ error: timeout ? `Você está em timeout: faltam ${formatDuration(timeout.until - Date.now())} para poder entrar nas chamadas.` : "Seu cargo nesta constelação não permite entrar nas chamadas." });
         return;
+      }
+      // Limite de pessoas do canal de voz: cheio = 409 (quem pode tirar gente da chamada entra mesmo assim).
+      if (found.channel.userLimit !== undefined) {
+        const full = await channelIsFull(found.channel.userLimit, channelRoomName(found.channel.id), auth.subjectId, can(standingOf(found.group, auth.subjectId), "calls.disconnect"));
+        if (full) {
+          res.status(409).json({ error: `Este canal está cheio (limite de ${found.channel.userLimit} pessoas).`, code: "channel-full" });
+          return;
+        }
       }
       access = { speak: callAccess.speak, video: callAccess.video };
       stageRole = callAccess.stageRole;
@@ -121,6 +148,10 @@ tokenRouter.post("/screen", async (req, res, next) => {
       const found = findChannelForMember(getDb(), auth.subjectId, channelIdOfRoom(requested));
       if (!found) {
         res.status(404).json({ error: "Canal não encontrado." });
+        return;
+      }
+      if (isTextChannel(found.channel)) {
+        res.status(400).json({ error: "Este canal é só de texto: não tem chamada." });
         return;
       }
       const callAccess = callAccessOf(found.group, auth.subjectId, Date.now(), found.channel);

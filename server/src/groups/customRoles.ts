@@ -182,6 +182,11 @@ export async function deleteRole(db: DbStore, actorId: string, groupId: string, 
       if (rest.length === 0) delete group.roleAssignments![id];
       else group.roleAssignments![id] = rest;
     }
+    // Canais de texto privados que liberavam este cargo deixam de listá-lo (sem cargo nenhum, só a equipe enxerga).
+    for (const channel of group.channels) {
+      if (!channel.allowedRoles?.includes(roleId)) continue;
+      channel.allowedRoles = channel.allowedRoles.filter((r) => r !== roleId);
+    }
     pushAudit(data, group, { at: now, action: "role.delete", actorId, detail: role.name });
     return ok(true as const);
   });

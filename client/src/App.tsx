@@ -1,5 +1,5 @@
 import { fadeOutApp } from "./lib/motion/ui";
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { useSettings } from "./hooks/useSettings";
 import { fetchToken, type AuthUser, type JoinTarget, type Session } from "./lib/api";
@@ -10,10 +10,16 @@ import FriendsProvider from "./components/FriendsProvider";
 import FirstRunProvider from "./components/onboarding/FirstRunProvider";
 import AchievementProvider from "./components/achievements/AchievementProvider";
 import { useChat } from "./hooks/useChat";
+import { useTitleBadge } from "./hooks/useTitleBadge";
+import { callSummaryText } from "./lib/call/summary";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
 import ThemeChoicePage from "./pages/ThemeChoicePage";
 import DesktopIntegration from "./components/DesktopIntegration";
+import AutoAway from "./components/status/AutoAway";
+import BirthdayGreeting from "./components/BirthdayGreeting";
+import WhatsNewController from "./components/WhatsNewController";
+import NewVersionNotice from "./components/NewVersionNotice";
 import SplashScreen from "./components/SplashScreen";
 
 // A chamada (LiveKit, grade de vídeo, filtro de ruído) é a parte mais pesada do app. Só baixa depois do login.
@@ -72,6 +78,8 @@ function SignedInApp({ user }: { user: AuthUser }) {
   const [session, setSession] = useState<Session | null>(null);
   // Aviso para o lobby (ex.: alguém tirou você da chamada); some depois de mostrado.
   const [notice, setNotice] = useState<string | null>(null);
+  // Aviso neutro depois de uma chamada ("Você ficou 12 min na chamada."), no tom de informação.
+  const [summary, setSummary] = useState<string | null>(null);
 
   return (
     <DirectCallProvider
@@ -84,7 +92,7 @@ function SignedInApp({ user }: { user: AuthUser }) {
       }}
       onNotice={setNotice}
     >
-      <SignedInShell user={user} session={session} setSession={setSession} notice={notice} setNotice={setNotice} />
+      <SignedInShell user={user} session={session} setSession={setSession} notice={notice} setNotice={setNotice} summary={summary} setSummary={setSummary} />
     </DirectCallProvider>
   );
 }
@@ -95,14 +103,33 @@ interface ShellProps {
   setSession: (next: Session | null | ((current: Session | null) => Session | null)) => void;
   notice: string | null;
   setNotice: (message: string | null) => void;
+  summary: string | null;
+  setSummary: (message: string | null) => void;
 }
 
 const isCallRoom = (room: string) => room.startsWith("dc:");
 
 /** Lobby ou sala, conforme haja sessão. */
-function SignedInShell({ user, session, setSession, notice, setNotice }: ShellProps) {
+function SignedInShell({ user, session, setSession, notice, setNotice, summary, setSummary }: ShellProps) {
   const { openChannelId, closeChat } = useChat();
   const { call, hangup } = useDirectCall();
+  useTitleBadge(session !== null);
+
+  // Quanto tempo durou a chamada: marca a hora da entrada e, ao voltar ao lobby, avisa (sem sobrepor o aviso de "removido").
+  const startedAt = useRef<number | null>(null);
+  const wasInCall = useRef(false);
+  const noticeNow = useRef(notice);
+  noticeNow.current = notice;
+  useEffect(() => {
+    const inCall = session !== null;
+    if (inCall && !wasInCall.current) startedAt.current = Date.now();
+    if (!inCall && wasInCall.current) {
+      const text = startedAt.current === null ? null : callSummaryText(Date.now() - startedAt.current);
+      startedAt.current = null;
+      if (text && !noticeNow.current) setSummary(text);
+    }
+    wasInCall.current = inCall;
+  }, [session, setSummary]);
 
   // Numa sala de ligação direta, a ligação acabar (desliguei pelo aviso "Cancelar", o servidor encerrou) leva de volta ao lobby.
   const inCallRoom = session !== null && isCallRoom(session.room);
@@ -161,12 +188,20 @@ function SignedInShell({ user, session, setSession, notice, setNotice }: ShellPr
     if (session) await handleSwitch(target);
     else setSession(await fetchToken(target));
   };
-  const desktop = <DesktopIntegration onJoin={joinFromDesktop} />;
+  const desktop = (
+    <>
+      <DesktopIntegration onJoin={joinFromDesktop} />
+      <AutoAway inCall={session !== null} />
+      <BirthdayGreeting name={user.displayName} isAccount={user.kind === "user"} />
+      <WhatsNewController userId={user.id} inCall={session !== null} />
+      <NewVersionNotice />
+    </>
+  );
 
   if (!session) {
     return (
       <>
-        <JoinPage user={user} onJoin={setSession} notice={notice} onNoticeShown={() => setNotice(null)} />
+        <JoinPage user={user} onJoin={setSession} notice={notice} onNoticeShown={() => setNotice(null)} info={summary} onInfoShown={() => setSummary(null)} />
         {desktop}
       </>
     );

@@ -10,6 +10,7 @@ import { ChatIcon, SearchIcon, UserPlusIcon, UsersIcon } from "../icons";
 import SkeletonRows from "../Skeleton";
 import DmList from "./DmList";
 import StatusPicker from "../status/StatusPicker";
+import { formatCustomStatus } from "../../lib/customStatus";
 import StatusDot, { STATUS_LABEL } from "./StatusDot";
 
 interface FriendsHomeProps {
@@ -229,6 +230,11 @@ export default function FriendsHome({ view, onView, groups, busy, onOpenDirect, 
                 <Badge badge={friend.badge} compact />
               </span>
               <span className={`block truncate text-xs ${friend.status === "offline" ? "text-gray-500" : "text-gray-300"}`}>{activityText(friend)}</span>
+              {friend.customStatus && (
+                <span className="block truncate text-xs text-gray-400" title={formatCustomStatus(friend.customStatus)}>
+                  {formatCustomStatus(friend.customStatus)}
+                </span>
+              )}
             </span>
             {friend.dm.unread > 0 && (
               <span aria-hidden="true" className="flex h-5 min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold leading-none text-white">

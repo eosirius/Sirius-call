@@ -232,6 +232,38 @@ export async function setPresence(db: DbStore, id: string, presence: Presence, m
     user.presence = presence;
     if (until !== null) user.presenceUntil = until;
     else delete user.presenceUntil;
+    // Escolha da pessoa: o Ausente automático deixa de valer (ela mandou nisso).
+    delete user.presenceAuto;
   });
   return until;
+}
+
+/** O modo atual é um "Ausente" que veio da inatividade (e não de uma escolha da pessoa). */
+export function isAutoAway(db: DbStore, id: string, now: number = Date.now()): boolean {
+  return presenceOf(db, id, now) === "idle" && db.get().users.find((u) => u.id === id)?.presenceAuto === true;
+}
+
+/**
+ * O app avisa que a pessoa ficou parada ("away") ou voltou ("back"). "away" só vale se ela está Disponível: nunca passa por cima de
+ * Não perturbar, Invisível, nem de um Ausente que ela mesma escolheu. "back" só desfaz um Ausente automático.
+ * Devolve se algo mudou e o modo vigente.
+ */
+export async function autoAway(db: DbStore, id: string, kind: "away" | "back", now: number = Date.now()): Promise<{ applied: boolean; presence: Presence }> {
+  return db.update((data) => {
+    const user = data.users.find((u) => u.id === id);
+    if (!user) return { applied: false, presence: "online" as Presence };
+    const current = presenceOf(db, id, now);
+    if (kind === "away") {
+      if (current !== "online") return { applied: false, presence: current };
+      user.presence = "idle";
+      user.presenceAuto = true;
+      delete user.presenceUntil;
+      return { applied: true, presence: "idle" as Presence };
+    }
+    if (current !== "idle" || user.presenceAuto !== true) return { applied: false, presence: current };
+    user.presence = "online";
+    delete user.presenceAuto;
+    delete user.presenceUntil;
+    return { applied: true, presence: "online" as Presence };
+  });
 }

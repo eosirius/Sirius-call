@@ -1,8 +1,10 @@
 import { useSettings } from "../../hooks/useSettings";
+import { saveQuietWhileSharing, useQuietWhileSharing } from "../../lib/notify/sharingQuiet";
 import ScreenShareQualityOptions from "../ScreenShareQualityOptions";
 
 export default function ScreenShareTab() {
   const { screenShare, setScreenShare } = useSettings();
+  const quietWhileSharing = useQuietWhileSharing();
 
   return (
     <div className="space-y-4">
@@ -60,6 +62,16 @@ export default function ScreenShareTab() {
           <span className="block text-xs text-gray-400">
             Recomendado para jogos: banners e molduras animados deixam de se mexer e sobra mais placa de vídeo para o jogo.
             Voltam ao normal quando você para de transmitir.
+          </span>
+        </span>
+      </label>
+
+      <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-surface-700">
+        <input type="checkbox" className="mt-1" checked={quietWhileSharing} onChange={(e) => saveQuietWhileSharing(e.target.checked)} />
+        <span>
+          Silenciar os avisos enquanto eu transmito
+          <span className="block text-xs text-gray-400">
+            O som de mensagem nova, o de conquista e os avisos do app de computador esperam você parar de transmitir. Assim o "plim" não vai junto com o áudio da sua tela.
           </span>
         </span>
       </label>

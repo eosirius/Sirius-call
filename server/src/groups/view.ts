@@ -1,10 +1,11 @@
 import type { GroupRecord } from "../storage/types.js";
 import { subjectOfIdentity } from "../profile/activity.js";
+import { channelKindOf, isPrivateChannel, visibleChannels } from "./channelAccess.js";
 import { channelRoomName } from "./groups.js";
 import { activeTimeout } from "./moderation.js";
 import { nameInGroup, nicknameOf } from "./nicknames.js";
 import { roleViews, type RoleView } from "./customRoles.js";
-import { everyoneOf, permissionsOf, standingOf, staffOf, type Permission, type Role } from "./roles.js";
+import { can, everyoneOf, permissionsOf, standingOf, staffOf, type Permission, type Role } from "./roles.js";
 import { buildStageView, type StageView } from "./stage.js";
 import { welcomePending } from "./welcome.js";
 
@@ -41,8 +42,20 @@ export interface ChannelView {
   activeThreads: number;
   /** Modo lento do canal em ms (0 = desligado). */
   slowmodeMs: number;
-  /** "stage" = canal de palco (poucos falam, muitos ouvem); "voice" = canal comum. */
-  type: "voice" | "stage";
+  /** Tópico curto do chat (null = sem tópico). */
+  chatTopic: string | null;
+  /** Categoria do canal (id em `GroupView.categories`), ou null. */
+  categoryId: string | null;
+  /** Máximo de pessoas na chamada (null = sem limite). Só canal de voz. */
+  userLimit: number | null;
+  /** "stage" = canal de palco (poucos falam, muitos ouvem); "voice" = canal de voz comum; "text" = canal só de texto (sem chamada). */
+  type: "voice" | "stage" | "text";
+  /** Só em canal de texto: o canal de voz/palco a que ele é vinculado (null = canal de texto comum). */
+  linkedChannelId: string | null;
+  /** Canal de texto privado: só a equipe e os cargos liberados enxergam (quem está lendo isto enxerga, senão o canal nem viria). */
+  private: boolean;
+  /** Os cargos liberados num canal privado. Só vai preenchido para quem pode gerir canais ("channels.edit"). */
+  allowedRoles: string[];
   /** O palco (tópico, fila, quem fala), só nos canais de palco. */
   stage: StageView | null;
 }
@@ -73,6 +86,8 @@ export interface GroupView {
   myTimeoutUntil: number | null;
   /** O Acolhimento desta constelação espera resposta de quem pediu (o app abre a tela de boas-vindas). */
   welcomePending: boolean;
+  /** Categorias de canais (pastas da barra lateral), na ordem. */
+  categories: { id: string; name: string }[];
   channels: ChannelView[];
 }
 
@@ -112,7 +127,8 @@ export function buildGroupViews(
       memberCount: group.memberIds.length,
       myTimeoutUntil: activeTimeout(group, subjectId, Date.now())?.until ?? null,
       welcomePending: welcomePending(group, subjectId),
-      channels: group.channels.map((channel) => {
+      categories: (group.categories ?? []).map((c) => ({ id: c.id, name: c.name })),
+      channels: visibleChannels(group, subjectId).map((channel) => {
         const room = channelRoomName(channel.id);
         // Em cada canal vale o apelido que a pessoa tem NESTA constelação (o nome vindo do LiveKit é o de quando ela entrou).
         const participants = (byName.get(room) ?? []).map((p) => {
@@ -129,7 +145,14 @@ export function buildGroupViews(
           participants,
           activeThreads: threadCounts[channel.id] ?? 0,
           slowmodeMs: channel.slowmodeMs ?? 0,
-          type: stage ? ("stage" as const) : ("voice" as const),
+          chatTopic: channel.chatTopic ?? null,
+          categoryId: channel.categoryId && group.categories?.some((c) => c.id === channel.categoryId) ? channel.categoryId : null,
+          userLimit: channel.userLimit ?? null,
+          type: stage ? ("stage" as const) : channelKindOf(channel),
+          // Só canal de texto tem vínculo e privacidade (groups/channelAccess.ts). `allowedRoles` só vai para quem gere canais.
+          linkedChannelId: channel.linkedChannelId ?? null,
+          private: isPrivateChannel(channel),
+          allowedRoles: isPrivateChannel(channel) && can(standing, "channels.edit") ? (channel.allowedRoles ?? []) : [],
           stage,
         };
       }),

@@ -1,18 +1,35 @@
 import { useClosing } from "../../hooks/useClosing";
 import { uiMotionEnabled } from "../../lib/motion/ui";
 import SkeletonRows from "../Skeleton";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent, type ReactNode } from "react";
+import { useAuth } from "../../hooks/useAuth";
+import { copyText } from "../../lib/clipboard";
+import { remindConfirmation, remindDelay, remindText, type RemindChoice } from "../../lib/chat/remindMessage";
+import { GalleryContext } from "../../contexts/galleryContext";
+import { galleryOf } from "../../lib/chat/gallery";
+import { collapseLabel, isLongMessage } from "../../lib/chat/collapse";
+import { canStartSwipe, shouldReply, swipeOffset } from "../../lib/chat/swipeReply";
+import { sendHint, sendsMessage, useSendMode } from "../../lib/chat/sendKey";
+import { markerForKey, toggleMarker, type Marker } from "../../lib/chat/wrapSelection";
+import { hasNewMention, markMentionsSeen, useMentionsSeen } from "../../lib/chat/mentionsSeen";
+import { mentionTarget } from "../../lib/chat/mentionsInbox";
+import { keepNativeMenu, messageMenuItems, type MessageAction } from "../../lib/chat/messageMenu";
+import { buildMessageLink } from "../../lib/chat/messageLink";
+import { useDraft } from "../../hooks/useDraft";
+import { getReadMarker, setReadMarker, unreadDividerId } from "../../lib/chat/readMarker";
+import { savedKey, toggleSaved, useSaved } from "../../lib/chat/saved";
 import { useChannelChat, useChat, useChatConnection, useJumpRequest, useTyping } from "../../hooks/useChat";
 import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
-import { ApiError, cancelReminder, createChatThread, HELD_STATUS, sendTyping, type ChatMessage, type ChatReply, type Group, type ReminderCommandResponse, type ReminderView, type UpcomingEvent } from "../../lib/api";
+import { ApiError, cancelReminder, createChatThread, createReminder, HELD_STATUS, sendTyping, type ChatMessage, type ChatReply, type Group, type ReminderCommandResponse, type ReminderView, type UpcomingEvent } from "../../lib/api";
 import { createdNotice } from "../../lib/reminders";
 import { isThreadArchived, repliesLabel, threadKey } from "../../lib/chat/threads";
 import { can, nameColorClass } from "../../lib/roles";
-import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
+import { continuesGroup, dayLabel, formatMessageTime, startsNewDay } from "../../lib/chat/format";
+import { canEditMessage, lastEditableId, opensLastEdit } from "../../lib/chat/editShortcut";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import ConfirmButton from "../groups/ConfirmButton";
-import { CameraIcon, PaperclipIcon, PencilIcon, PinIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon, ThreadIcon } from "../icons";
+import { AtSignIcon, BookmarkIcon, CameraIcon, CopyIcon, PaperclipIcon, PencilIcon, PinIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon, ThreadIcon } from "../icons";
 import Presence from "../Presence";
 import CameraCaptureDialog from "./CameraCaptureDialog";
 import { useSettings } from "../../hooks/useSettings";
@@ -21,6 +38,8 @@ import EmojiStickerPicker from "./EmojiStickerPicker";
 import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
 import MentionPicker from "./MentionPicker";
+import EmojiSuggest from "./EmojiSuggest";
+import { applyShortcode, shortcodeAt, suggestEmojis } from "../../lib/emoji/shortcode";
 import CommandPicker from "./CommandPicker";
 
 // Enquete e lista de lembretes só são baixadas quando aparecem pela primeira vez.
@@ -28,6 +47,8 @@ const PollMessage = lazy(() => import("./PollMessage"));
 const RemindersDialog = lazy(() => import("./RemindersDialog"));
 const EventMessage = lazy(() => import("./EventMessage"));
 const EventsDialog = lazy(() => import("./EventsDialog"));
+const SavedMessages = lazy(() => import("./SavedMessages"));
+const MentionsInbox = lazy(() => import("./MentionsInbox"));
 import { commandQuery, matchCommands, type SlashCommand } from "../../lib/chat/commands";
 import PinnedPanel from "./PinnedPanel";
 import { SlowmodeNotice, TimeoutNotice } from "./ModerationNotices";
@@ -97,6 +118,9 @@ function replyOfMessage(message: ChatMessage): ChatReply {
   };
 }
 
+// O menu do botão direito só é baixado na primeira vez que alguém o abre.
+const MessageContextMenu = lazy(() => import("./MessageContextMenu"));
+
 function Row({
   message,
   grouped,
@@ -116,6 +140,13 @@ function Row({
   canThread,
   inThread,
   onThread,
+  saved,
+  onToggleSaved,
+  onRemind,
+  onCopyLink,
+  editRequested,
+  onEditRequestHandled,
+  onEditClosed,
 }: {
   message: ChatMessage;
   grouped: boolean;
@@ -138,7 +169,49 @@ function Row({
   /** A mensagem está dentro do painel de um tópico (não mostra o resumo do tópico). */
   inThread: boolean;
   onThread: () => void;
+  /** Está na minha lista de salvas; `onToggleSaved` ausente = não mostra o botão (convidado). */
+  saved: boolean;
+  onToggleSaved?: () => void;
+  /** Cria um lembrete pessoal desta mensagem (menu do botão direito); ausente = o item não aparece. */
+  onRemind?: (choice: RemindChoice) => void;
+  /** Copia o link da mensagem; ausente = não mostra o botão (resposta de tópico). Devolve false se o navegador não deixou. */
+  onCopyLink?: () => Promise<boolean>;
+  /** O campo de mensagem pediu para editar esta (↑ no campo vazio). */
+  editRequested: boolean;
+  onEditRequestHandled: () => void;
+  /** A edição terminou (salvou ou cancelou): o campo de mensagem volta a ter o foco. */
+  onEditClosed: () => void;
 }) {
+  const [linkCopied, setLinkCopied] = useState(false);
+  // Os nomes de quem reagiu só são pedidos ao servidor na primeira vez que o mouse chega numa reação (e ficam guardados um minuto).
+  const [namesWanted, setNamesWanted] = useState(false);
+  const reactorNames = useMentionCandidates(group?.id, selfId, namesWanted);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  // Deslizar para a esquerda (celular) responde: a mensagem acompanha o dedo e, se foi longe o bastante, vira uma resposta.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const [swipeX, setSwipeX] = useState(0);
+  function onTouchStart(e: ReactTouchEvent<HTMLLIElement>) {
+    const t = e.touches[0];
+    swipeStart.current = t && canStartSwipe(e.touches.length, editing, e.target as Element) ? { x: t.clientX, y: t.clientY } : null;
+  }
+  function onTouchMove(e: ReactTouchEvent<HTMLLIElement>) {
+    const start = swipeStart.current;
+    const t = e.touches[0];
+    if (!start || !t || e.touches.length !== 1) return;
+    setSwipeX(swipeOffset(t.clientX - start.x, t.clientY - start.y));
+  }
+  function onTouchEnd(e: ReactTouchEvent<HTMLLIElement>) {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    setSwipeX(0);
+    const t = e.changedTouches[0];
+    if (start && t && shouldReply(t.clientX - start.x, t.clientY - start.y)) onReply();
+  }
+  function onTouchCancel() {
+    swipeStart.current = null;
+    setSwipeX(0);
+  }
   const [pickerOpen, setPickerOpen] = useState(false);
   const [more, setMore] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -150,7 +223,7 @@ function Row({
   const editBox = useRef<HTMLTextAreaElement>(null);
   const poll = message.poll ?? null;
   const event = message.event ?? null;
-  const canEdit = mine && !message.sticker && !poll && !event;
+  const canEdit = mine && canEditMessage(message, selfId);
 
   useEffect(() => {
     if (!editing) return;
@@ -158,6 +231,7 @@ function Row({
     if (!el) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollIntoView?.({ block: "nearest" });
   }, [editing]);
 
   function startEdit() {
@@ -166,6 +240,22 @@ function Row({
     setPickerOpen(false);
     setEditing(true);
   }
+
+  // ↑ no campo vazio: abre a edição desta mensagem (uma vez por pedido).
+  useEffect(() => {
+    if (!editRequested) return;
+    if (canEdit && !editing) startEdit();
+    onEditRequestHandled();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editRequested]);
+
+  // Terminou a edição (salvou ou Esc): devolve o foco ao campo de mensagem.
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) onEditClosed();
+    wasEditing.current = editing;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
 
   async function saveEdit() {
     const body = editText.trim();
@@ -219,7 +309,45 @@ function Row({
   }
 
   const side = mine ? "items-end" : "items-start";
+  const menuItems = messageMenuItems({
+    hasText: message.body.length > 0 && !poll && !event,
+    canCopyLink: !!onCopyLink,
+    canPin,
+    pinned: !!message.pinnedAt,
+    canSave: !!onToggleSaved,
+    saved,
+    canRemind: !!onRemind,
+    canThread,
+    hasThread: !!message.thread,
+    canEdit: canEdit && !editing,
+    canDelete,
+  });
+
+  function openMenu(e: ReactMouseEvent<HTMLLIElement>) {
+    // O menu é um portal: o clique direito DENTRO dele sobe pelo React até aqui, mas não está dentro da linha.
+    if (editing || e.shiftKey || !e.currentTarget.contains(e.target as Node)) return;
+    const selected = typeof window.getSelection === "function" ? (window.getSelection()?.toString() ?? "") : "";
+    if (keepNativeMenu(e.target as Element, selected)) return;
+    e.preventDefault();
+    setPickerOpen(false);
+    setMenuAt({ x: e.clientX, y: e.clientY });
+  }
+
+  function chooseAction(action: MessageAction) {
+    setMenuAt(null);
+    if (action === "reply") onReply();
+    else if (action === "copy-text") void copyText(message.body);
+    else if (action === "copy-link") void onCopyLink?.();
+    else if (action === "pin") onPin(!message.pinnedAt);
+    else if (action === "save") onToggleSaved?.();
+    else if (action === "thread") onThread();
+    else if (action === "remind-1h" || action === "remind-3h" || action === "remind-tomorrow") onRemind?.(action.slice("remind-".length) as RemindChoice);
+    else if (action === "edit") startEdit();
+    else onDelete();
+  }
+
   const hasBubble = message.body.length > 0 && !poll && !event;
+  const long = isLongMessage(message.body);
   const pinned = !!message.pinnedAt;
   const mentionsMe = (message.mentions ?? []).some((m) => m.id === selfId);
   const quote = message.replyTo ? <ReplyQuote reply={message.replyTo} mine={mine} onJump={onJump} /> : null;
@@ -228,7 +356,13 @@ function Row({
   return (
     <li
       data-mid={message.id}
-      className={`msg-row ${grouped ? "msg-grouped" : ""} group relative flex gap-2 rounded-lg px-2 transition-colors ${mine ? "flex-row-reverse" : ""} ${grouped ? "py-0.5" : "mt-3 py-1"} ${highlighted ? "bg-accent/15" : "hover:bg-surface-700/40"}`}
+      onContextMenu={openMenu}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchCancel}
+      style={swipeX !== 0 ? { transform: `translateX(${swipeX}px)` } : undefined}
+      className={`msg-row touch-pan-y touch-pinch-zoom ${grouped ? "msg-grouped" : ""} group relative flex gap-2 rounded-lg px-2 transition-colors ${mine ? "flex-row-reverse" : ""} ${grouped ? "py-0.5" : "mt-3 py-1"} ${highlighted ? "bg-accent/15" : "hover:bg-surface-700/40"}`}
     >
       {!mine &&
         (grouped ? (
@@ -313,7 +447,19 @@ function Row({
           hasBubble && (
             <div className={`msg-bubble min-w-0 max-w-full px-3 py-1.5 ${bubble} ${mentionsMe ? "ring-1 ring-accent/60" : ""}`}>
               {quote}
-              <MessageText text={message.body} mentions={message.mentions} tags={message.mentionTags} group={group} selfId={selfId} />
+              <div data-collapsed={long && !expanded ? "true" : undefined} className={long && !expanded ? "max-h-56 overflow-hidden" : undefined}>
+                <MessageText text={message.body} mentions={message.mentions} tags={message.mentionTags} group={group} selfId={selfId} />
+              </div>
+              {long && (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((open) => !open)}
+                  className="mt-1 block rounded text-xs font-semibold text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {collapseLabel(expanded)}
+                </button>
+              )}
               {message.editedAt && (
                 <span title={`Editada ${formatMessageTime(message.editedAt)}`} className="select-none text-[10px] text-gray-500">
                   (editado)
@@ -322,7 +468,7 @@ function Row({
             </div>
           )
         )}
-        <MessageReactions reactions={message.reactions ?? []} selfId={selfId} align={mine ? "end" : "start"} onToggle={(emoji, on) => onReact(emoji, on)} />
+        <MessageReactions reactions={message.reactions ?? []} selfId={selfId} align={mine ? "end" : "start"} onToggle={(emoji, on) => onReact(emoji, on)} nameOf={(id) => reactorNames.find((p) => p.id === id)?.name ?? (id === message.authorId ? message.authorName : null)} onInspect={() => setNamesWanted(true)} />
         {message.thread && !inThread && (
           <button
             type="button"
@@ -393,6 +539,35 @@ function Row({
               <ThreadIcon className="h-4 w-4" />
             </button>
           )}
+          {onToggleSaved && (
+            <button
+              type="button"
+              onClick={onToggleSaved}
+              aria-label={saved ? "Tirar das salvas" : "Salvar mensagem"}
+              aria-pressed={saved}
+              title={saved ? "Tirar das salvas" : "Salvar mensagem"}
+              className={`rounded px-1.5 py-1 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent ${saved ? "text-accent" : "text-gray-400 hover:text-ink"}`}
+            >
+              <BookmarkIcon className="h-4 w-4" />
+            </button>
+          )}
+          {onCopyLink && (
+            <button
+              type="button"
+              onClick={() => {
+                void onCopyLink().then((ok) => {
+                  if (!ok) return;
+                  setLinkCopied(true);
+                  window.setTimeout(() => setLinkCopied(false), 1800);
+                });
+              }}
+              aria-label={linkCopied ? "Link copiado" : "Copiar link da mensagem"}
+              title={linkCopied ? "Link copiado!" : "Copiar link da mensagem"}
+              className={`rounded px-1.5 py-1 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent ${linkCopied ? "text-accent" : "text-gray-400 hover:text-ink"}`}
+            >
+              <CopyIcon className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onReply}
@@ -437,21 +612,30 @@ function Row({
           </div>
         </Presence>
       </div>
+      {menuAt && (
+        <Suspense fallback={null}>
+          <MessageContextMenu items={menuItems} x={menuAt.x} y={menuAt.y} onChoose={chooseAction} onClose={() => setMenuAt(null)} />
+        </Suspense>
+      )}
     </li>
   );
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
 export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, canPin = false, groupId, group = null, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra, onOpenThread, threadId, threadHeader, topSlot, overlay }: ChatPanelProps) {
-  const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react, edit, pin } = useChat();
+  // O tópico curto do canal (definido em "Editar canal"), mostrado sob o nome. Conversa direta e tópicos não têm.
+  const channelTopic = group?.channels.find((c) => c.id === channelId)?.chatTopic ?? null;
+  const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react, edit, pin, openChat } = useChat();
   const limits = useMediaLimits();
   const { devices } = useSettings();
   // Num tópico, as respostas dele ficam guardadas numa chave própria; o servidor recebe o canal e o `threadId` (ChatProvider).
   const key = threadId ? threadKey(channelId, threadId) : channelId;
   const chat = useChannelChat(key);
   const connection = useChatConnection();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft(selfId, key);
   const [commandDismissed, setCommandDismissed] = useState("");
+  // Id da mensagem que o ↑ do campo vazio pediu para editar (a linha abre a edição e zera o pedido).
+  const [editRequestId, setEditRequestId] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Aviso que não é erro (mensagem retida para revisão do AutoMod).
@@ -492,11 +676,20 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   // Fixadas (painel do cabeçalho), @menções e o aviso "escrevendo...".
   const [pinsOpen, setPinsOpen] = useState(false);
   const [threadsOpen, setThreadsOpen] = useState(false);
+  // Mensagens salvas (lista pessoal, só contas): o botão de cada mensagem e o painel do cabeçalho.
+  const auth = useAuth();
+  const canSave = auth.state.status === "authenticated" && auth.state.user.kind === "user";
+  const saved = useSaved(canSave, auth.state.status === "authenticated" ? auth.state.user.id : null);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [mentionsOpen, setMentionsOpen] = useState(false);
+  const mentionsSeenAt = useMentionsSeen();
+  const sendMode = useSendMode();
   const typing = useTyping(key);
   const lastTypingPing = useRef(0);
   const [caret, setCaret] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
+  const [emojiDismissed, setEmojiDismissed] = useState("");
   // O que o cargo permite neste canal (conversas diretas não têm cargos: tudo liberado). O servidor confere de novo.
   const maySend = !group || can(group, "chat.send");
   const mayAttach = !group || can(group, "chat.attach");
@@ -651,6 +844,36 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const commandList: SlashCommand[] = staged || commandDismissed === `${caret}:${draft}` ? [] : matchCommands(commandQuery(draft, caret));
   const commandActive = Math.min(mentionIndex, Math.max(0, commandList.length - 1));
 
+  // ":palavra" vira emoji: só quando não há menção nem comando aberto (os três usam as mesmas setas e o mesmo Enter).
+  const shortcode = staged || mentionList.length > 0 || commandList.length > 0 || emojiDismissed === `${caret}:${draft}` ? null : shortcodeAt(draft, caret);
+  const emojiList = shortcode ? suggestEmojis(shortcode.query) : [];
+  const emojiActive = Math.min(mentionIndex, Math.max(0, emojiList.length - 1));
+
+  function pickEmoji(emoji: string) {
+    const next = applyShortcode(draft, caret, emoji);
+    if (!next) return;
+    setDraft(next.text);
+    setMentionIndex(0);
+    setCaret(next.caret);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(next.caret, next.caret);
+    });
+  }
+
+  /** Ctrl+B / Ctrl+I / Ctrl+Shift+X: liga ou desliga a formatação na seleção (ou abre o par de marcadores no cursor). */
+  function formatSelection(el: HTMLTextAreaElement, marker: Marker) {
+    const edit = toggleMarker(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, marker);
+    if (edit.text.length > MAX_CHARS) return;
+    setDraft(edit.text);
+    setMentionIndex(0);
+    setCaret(edit.end);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(edit.start, edit.end);
+    });
+  }
+
   function pickCommand(command: SlashCommand) {
     const inserted = `/${command.name} `;
     const rest = draft.slice(caret);
@@ -697,8 +920,15 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         : typing.length === 2
           ? `${typing[0].name} e ${typing[1].name} estão escrevendo...`
           : "Várias pessoas estão escrevendo...";
+  // As fotos do chat, na ordem da tela: a foto ampliada usa ← e → para passar por elas.
+  const photos = useMemo(() => galleryOf(messages), [messages]);
   const lastId = messages.length > 0 ? messages[messages.length - 1].id : null;
   const firstMessageId = messages.length > 0 ? messages[0].id : null;
+  // "Novas mensagens": a marca de leitura é fixada quando o canal abre e a linha fica onde estava até sair (tópicos não têm).
+  const [openMarker] = useState<number | null>(() => (threadId ? null : getReadMarker(selfId, channelId)));
+  const dividerId = threadId ? null : unreadDividerId(messages, openMarker, selfId);
+  const dividerRef = useRef<number | null>(null);
+  dividerRef.current = dividerId;
 
   // Posição da rolagem: cola no fim quando entra mensagem nova (se já estava no fim ou fui eu que escrevi);
   // ao carregar histórico antigo, mantém o que a pessoa estava lendo no mesmo lugar.
@@ -711,7 +941,13 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       heightBeforeOlder.current = null;
     } else if (lastId !== lastSeenId.current) {
       const mine = messages.length > 0 && messages[messages.length - 1].authorId === selfId;
-      if (stickToBottom.current || mine || lastSeenId.current === null) {
+      const divider = lastSeenId.current === null && dividerRef.current !== null ? el.querySelector<HTMLElement>("[data-unread-divider]") : null;
+      if (divider) {
+        // Voltando a um canal com novidade: abre na linha "Novas mensagens", não no fim.
+        el.scrollTop = Math.max(0, divider.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 48);
+        stickToBottom.current = false;
+        setNewBelow(true);
+      } else if (stickToBottom.current || mine || lastSeenId.current === null) {
         el.scrollTop = el.scrollHeight;
         setNewBelow(false);
       } else {
@@ -727,8 +963,25 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     stickToBottom.current = nearBottom;
-    if (nearBottom) setNewBelow(false);
+    if (nearBottom) {
+      setNewBelow(false);
+      markRead();
+    }
   }
+
+  // Marca como lida a última mensagem quando a pessoa está no fim da conversa com a aba à vista.
+  const markRead = () => {
+    if (threadId || lastId === null || document.visibilityState !== "visible") return;
+    if (stickToBottom.current) setReadMarker(selfId, channelId, lastId);
+  };
+  const markReadRef = useRef(markRead);
+  markReadRef.current = markRead;
+  useEffect(() => markReadRef.current(), [lastId, channelId, threadId]);
+  useEffect(() => {
+    const onVisible = () => markReadRef.current();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   function showOlder() {
     const el = scroller.current;
@@ -975,7 +1228,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         {threadHeader ?? (
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
-            <p className="truncate text-xs text-gray-400">{groupName}</p>
+            <p className="truncate text-xs text-gray-400" title={channelTopic ?? undefined}>{channelTopic ? `${groupName} · ${channelTopic}` : groupName}</p>
           </div>
         )}
         {headerExtra}
@@ -1013,6 +1266,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           onClick={() => {
             setPinsOpen((open) => !open);
             setThreadsOpen(false);
+            setSavedOpen(false);
           }}
           aria-label="Mensagens fixadas"
           aria-expanded={pinsOpen}
@@ -1022,6 +1276,67 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           <PinIcon className="h-4 w-4" />
         </button>
         )}
+        {!threadId && group && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!mentionsOpen) markMentionsSeen();
+              setMentionsOpen((open) => !open);
+              setSavedOpen(false);
+              setPinsOpen(false);
+              setThreadsOpen(false);
+            }}
+            aria-label="Menções"
+            aria-expanded={mentionsOpen}
+            title="Menções: mensagens que citam você"
+            className={`relative shrink-0 rounded-lg px-2 py-1.5 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${mentionsOpen ? "text-accent" : "text-gray-300"}`}
+          >
+            <AtSignIcon className="h-4 w-4" />
+            {!mentionsOpen && hasNewMention(messages, selfId, mentionsSeenAt) && <span aria-label="Menções novas" className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
+          </button>
+        )}
+        <Presence show={mentionsOpen && !threadId && !!group}>
+          <Suspense fallback={null}>
+            <MentionsInbox
+              onClose={() => setMentionsOpen(false)}
+              onOpen={(hit) => {
+                setMentionsOpen(false);
+                const target = mentionTarget(hit);
+                if (target.channelId !== channelId) openChat(target.channelId);
+                store.requestJump(target.channelId, target.jumpTo);
+              }}
+            />
+          </Suspense>
+        </Presence>
+        {!threadId && canSave && (
+          <button
+            type="button"
+            onClick={() => {
+              setSavedOpen((open) => !open);
+              setPinsOpen(false);
+              setThreadsOpen(false);
+            }}
+            aria-label="Mensagens salvas"
+            aria-expanded={savedOpen}
+            title="Mensagens salvas"
+            className={`relative shrink-0 rounded-lg px-2 py-1.5 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${savedOpen ? "text-accent" : "text-gray-300"}`}
+          >
+            <BookmarkIcon className="h-4 w-4" />
+          </button>
+        )}
+        <Presence show={savedOpen && !threadId && canSave}>
+          <Suspense fallback={null}>
+            <SavedMessages
+              onClose={() => setSavedOpen(false)}
+              onOpen={(item) => {
+                setSavedOpen(false);
+                // Abre o canal da mensagem (ou a origem do tópico, se for resposta de tópico) e rola até ela.
+                if (item.channelId !== channelId) openChat(item.channelId);
+                store.requestJump(item.channelId, item.message.threadId ?? item.message.id);
+              }}
+            />
+          </Suspense>
+        </Presence>
         <Presence show={pinsOpen && !threadId}>
           <PinnedPanel
             channelId={channelId}
@@ -1081,12 +1396,27 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           ) : messages.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-400">{threadId ? (restriction === "blocked" ? "Este tópico não teve respostas." : "Ainda não tem resposta neste tópico. Escreva a primeira!") : "Ainda não tem conversa aqui. Mande a primeira mensagem!"}</p>
           ) : (
+            <GalleryContext.Provider value={photos}>
             <ol role="log" aria-live="polite" aria-label={`Mensagens de ${channelName}`}>
               {messages.map((message, i) => (
+                <Fragment key={message.id}>
+                {startsNewDay(messages[i - 1], message) && (
+                  <li role="separator" aria-label={dayLabel(message.createdAt)} data-day-divider className="mt-3 flex items-center gap-2 px-2 text-[11px] font-semibold text-gray-400">
+                    <span className="h-px flex-1 bg-surface-600" />
+                    {dayLabel(message.createdAt)}
+                    <span className="h-px flex-1 bg-surface-600" />
+                  </li>
+                )}
+                {message.id === dividerId && (
+                  <li data-unread-divider role="separator" aria-label="Novas mensagens" className="mt-3 flex items-center gap-2 px-2 text-[11px] font-semibold uppercase text-accent">
+                    <span className="h-px flex-1 bg-accent/50" />
+                    Novas mensagens
+                    <span className="h-px flex-1 bg-accent/50" />
+                  </li>
+                )}
                 <Row
-                  key={message.id}
                   message={message}
-                  grouped={continuesGroup(messages[i - 1], message)}
+                  grouped={message.id !== dividerId && continuesGroup(messages[i - 1], message)}
                   mine={message.authorId === selfId}
                   selfId={selfId}
                   group={group}
@@ -1095,7 +1425,18 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   inThread={!!threadId}
                   canThread={!!onOpenThread && !threadId && (!!message.thread || (maySend && restriction !== "blocked"))}
                   onThread={() => void openThreadFor(message)}
+                  saved={saved.keys.has(savedKey(channelId, message.id))}
+                  onRemind={threadId || restriction === "blocked" ? undefined : (choice) => {
+                    void createReminder(channelId, remindText(message), remindDelay(choice))
+                      .then(() => setInfo(remindConfirmation(choice)))
+                      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível criar o lembrete."));
+                  }}
+                  onToggleSaved={canSave && restriction !== "blocked" ? () => void toggleSaved(channelId, message.id, !saved.keys.has(savedKey(channelId, message.id))).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível salvar.")) : undefined}
+                  onCopyLink={threadId ? undefined : () => copyText(buildMessageLink(`${window.location.origin}${window.location.pathname}`, channelId, message.id))}
                   onEdit={(body) => edit(key, message.id, body)}
+                  editRequested={editRequestId === message.id}
+                  onEditRequestHandled={() => setEditRequestId(null)}
+                  onEditClosed={() => input.current?.focus()}
                   onPin={(on) => void pin(channelId, message.id, on).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível fixar."))}
                   highlighted={highlightId === message.id}
                   onReply={() => startReply(message)}
@@ -1104,8 +1445,10 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   canDelete={message.authorId === selfId || (canModerate?.(message.authorId) ?? false)}
                   onDelete={() => void remove(key, message.id).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível apagar."))}
                 />
+                </Fragment>
               ))}
             </ol>
+            </GalleryContext.Provider>
           )}
         </div>
 
@@ -1156,6 +1499,11 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         {mentionList.length === 0 && commandList.length > 0 && (
           <div className="absolute bottom-full left-2 z-20 mb-1">
             <CommandPicker commands={commandList} active={commandActive} onPick={pickCommand} onHover={setMentionIndex} />
+          </div>
+        )}
+        {emojiList.length > 0 && shortcode && (
+          <div className="absolute bottom-full left-2 z-20 mb-1">
+            <EmojiSuggest emojis={emojiList} query={shortcode.query} active={emojiActive} onPick={pickEmoji} onHover={setMentionIndex} />
           </div>
         )}
         {notice && <div className="mb-2">{notice}</div>}
@@ -1302,8 +1650,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               }
             }}
             role={groupId ? "combobox" : undefined}
-            aria-expanded={groupId ? mentionList.length > 0 || commandList.length > 0 : undefined}
-            aria-controls={mentionList.length > 0 ? "mention-list" : commandList.length > 0 ? "command-list" : undefined}
+            aria-expanded={groupId ? mentionList.length > 0 || commandList.length > 0 || emojiList.length > 0 : undefined}
+            aria-controls={mentionList.length > 0 ? "mention-list" : commandList.length > 0 ? "command-list" : emojiList.length > 0 ? "emoji-list" : undefined}
             aria-autocomplete={groupId ? "list" : undefined}
             onChange={(e) => {
               setDraft(e.target.value);
@@ -1315,6 +1663,29 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={(e) => {
+              const marker = markerForKey(e.nativeEvent);
+              if (marker) {
+                e.preventDefault();
+                formatSelection(e.currentTarget, marker);
+                return;
+              }
+              if (emojiList.length > 0 && !e.nativeEvent.isComposing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex((emojiActive + (e.key === "ArrowDown" ? 1 : emojiList.length - 1)) % emojiList.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pickEmoji(emojiList[emojiActive]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setEmojiDismissed(`${caret}:${draft}`);
+                  return;
+                }
+              }
               if (mentionList.length === 0 && commandList.length > 0 && !e.nativeEvent.isComposing) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
@@ -1349,8 +1720,17 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   return;
                 }
               }
-              // Enter envia; Shift+Enter quebra a linha. Durante a composição (acentos, japonês...) Enter só confirma o texto.
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              // ↑ com o campo vazio: edita a sua última mensagem.
+              if (opensLastEdit(e.nativeEvent, draft, mentionList.length > 0 || commandList.length > 0 || emojiList.length > 0)) {
+                const id = lastEditableId(messages, selfId);
+                if (id !== null) {
+                  e.preventDefault();
+                  setEditRequestId(id);
+                }
+                return;
+              }
+              // Enter envia (ou Ctrl/Cmd+Enter, na outra opção); Shift+Enter quebra a linha. Durante a composição (acentos, japonês...) Enter só confirma o texto.
+              if (sendsMessage(e.nativeEvent, sendMode)) {
                 e.preventDefault();
                 void submit();
               } else if (e.key === "Escape" && replyTo) {
@@ -1374,7 +1754,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             type="submit"
             disabled={sending || slowActive || (draft.trim().length === 0 && !staged) || remaining < 0}
             aria-label="Enviar mensagem"
-            title="Enviar (Enter)"
+            title={sendHint(sendMode, /Mac|iPhone|iPad/.test(navigator.platform))}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <SendIcon className="h-4 w-4" />

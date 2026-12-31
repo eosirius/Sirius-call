@@ -8,6 +8,8 @@ import {
 import { Track } from "livekit-client";
 import { useMemo, useRef } from "react";
 import { useCallSignals } from "../hooks/useCallSignals";
+import { useConnectionQuality } from "../hooks/useConnectionQuality";
+import { qualityView } from "../lib/call/quality";
 import { useMetadataRevision } from "../hooks/useMetadataRevision";
 import { useStage } from "../hooks/useStage";
 import { avatarFromMetadata } from "../lib/avatars/descriptor";
@@ -42,6 +44,7 @@ export default function ParticipantTile({ trackRef, fill = false }: ParticipantT
   const avatar = avatarFromMetadata(participant.metadata);
   const frame = frameFromMetadata(participant.metadata);
 
+  const quality = qualityView(useConnectionQuality(participant));
   const { hands, reactions } = useCallSignals();
   const stage = useStage();
   // Num palco: o selo de moderador ou de speaker ao lado do nome.
@@ -157,6 +160,18 @@ export default function ParticipantTile({ trackRef, fill = false }: ParticipantT
           {participant.isLocal && <span className="ml-1 text-xs text-gray-300">(você)</span>}
         </span>
         <ParticipantElapsed participant={participant} className="shrink-0 text-xs text-gray-300" />
+        {quality && (
+          <span
+            role="img"
+            aria-label={quality.label}
+            title={quality.label}
+            className={`shrink-0 items-end gap-px ${quality.tone} ${quality.alert ? "flex" : "hidden group-hover/tile:flex group-focus-within/tile:flex"}`}
+          >
+            {[1, 2, 3].map((n) => (
+              <span key={n} aria-hidden="true" className={`w-[3px] rounded-sm bg-current ${n <= quality.bars ? "" : "opacity-25"}`} style={{ height: 4 + n * 3 }} />
+            ))}
+          </span>
+        )}
       </div>
     </div>
   );

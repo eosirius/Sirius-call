@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fetchGroups, type Group } from "../lib/api";
+import { applyGroupOrder, groupOrderSnapshot, loadGroupOrder, subscribeGroupOrder } from "../lib/groups/order";
 import { samePayload } from "../lib/samePayload";
 
 export interface GroupsState {
@@ -11,7 +12,10 @@ export interface GroupsState {
 
 /** Lista os grupos da pessoa com quem está em cada canal, atualizando a cada poucos segundos. */
 export function useGroups(intervalMs = 5000): GroupsState {
-  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [fetched, setGroups] = useState<Group[] | null>(null);
+  // A ordem que a pessoa escolheu para as constelações neste aparelho (muda sem nova consulta ao servidor).
+  const orderSnapshot = useSyncExternalStore(subscribeGroupOrder, groupOrderSnapshot, () => "");
+  const groups = useMemo(() => (fetched ? applyGroupOrder(fetched, loadGroupOrder()) : null), [fetched, orderSnapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   const mounted = useRef(true);
 
   const refresh = useCallback(async () => {

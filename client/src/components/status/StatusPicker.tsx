@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useFriends } from "../../hooks/useFriends";
 import type { Presence as PresenceMode } from "../../lib/api";
+import { CUSTOM_STATUS_EMOJIS, CUSTOM_STATUS_DURATIONS, CUSTOM_STATUS_MAX } from "../../lib/customStatus";
 import { DotShape, PRESENCE_LABEL } from "../friends/StatusDot";
 import { CheckIcon, ChevronDownIcon } from "../icons";
 import Presence from "../Presence";
@@ -49,6 +50,10 @@ export default function StatusPicker({ placement = "up", align = "left", variant
   const [expanded, setExpanded] = useState<PresenceMode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [statusText, setStatusText] = useState("");
+  const [statusEmoji, setStatusEmoji] = useState<string | null>(null);
+  const [statusMinutes, setStatusMinutes] = useState<number | undefined>(undefined);
+  const savedStatus = friends.overview?.customStatus ?? null;
   const current: PresenceMode = friends.overview?.presence ?? "online";
   const until = friends.overview?.presenceUntil ?? null;
 
@@ -66,7 +71,33 @@ export default function StatusPicker({ placement = "up", align = "left", variant
   function toggle() {
     setError(null);
     setExpanded(null);
+    // Ao abrir, o campo começa com o status que já vale.
+    if (!open) {
+      setStatusText(savedStatus?.text ?? "");
+      setStatusEmoji(savedStatus?.emoji ?? null);
+      setStatusMinutes(undefined);
+    }
     setOpen((o) => !o);
+  }
+
+  async function saveStatus(clear: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (clear) {
+        await friends.setCustomStatus("", null);
+        setStatusText("");
+        setStatusEmoji(null);
+      } else {
+        await friends.setCustomStatus(statusText, statusEmoji, statusMinutes);
+      }
+      setOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível salvar o status.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function choose(mode: PresenceMode, minutes?: number) {
@@ -111,7 +142,7 @@ export default function StatusPicker({ placement = "up", align = "left", variant
       <Presence show={open}>
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div role="menu" aria-label="Mudar status" className={`ui-pop-up absolute z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-surface-700 p-1.5 panel ${menuPosition}`}>
+          <div role="menu" aria-label="Mudar status" className={`ui-pop-up absolute z-40 max-h-[80vh] w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl bg-surface-700 p-1.5 panel ${menuPosition}`}>
             {MODES.map(({ mode, hint }) => {
               const active = current === mode;
               const hasDurations = mode !== "online";
@@ -156,6 +187,73 @@ export default function StatusPicker({ placement = "up", align = "left", variant
                 </div>
               );
             })}
+            <div role="group" aria-label="Status personalizado" className="mt-1 space-y-2 border-t border-surface-600/60 px-2 pb-1.5 pt-2.5">
+              <label htmlFor="custom-status-text" className="block px-1 text-xs font-semibold text-gray-300">
+                Status personalizado
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-900/60 text-lg">
+                  {statusEmoji ?? "💬"}
+                </span>
+                <input
+                  id="custom-status-text"
+                  type="text"
+                  value={statusText}
+                  maxLength={CUSTOM_STATUS_MAX}
+                  onChange={(e) => setStatusText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void saveStatus(false);
+                    }
+                  }}
+                  placeholder="O que você está fazendo?"
+                  autoComplete="off"
+                  className="h-9 min-w-0 flex-1 rounded-lg bg-surface-900/60 px-2.5 text-sm text-ink outline-none placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-accent"
+                />
+              </div>
+              <div role="radiogroup" aria-label="Emoji do status" className="flex flex-wrap gap-1 px-0.5">
+                {CUSTOM_STATUS_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    role="radio"
+                    aria-checked={statusEmoji === emoji}
+                    onClick={() => setStatusEmoji(statusEmoji === emoji ? null : emoji)}
+                    className={`h-8 w-8 rounded-lg text-base outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent ${statusEmoji === emoji ? "bg-surface-600 ring-1 ring-accent" : ""}`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Apagar o status depois de"
+                  value={statusMinutes ?? ""}
+                  onChange={(e) => setStatusMinutes(e.target.value === "" ? undefined : Number(e.target.value))}
+                  className="h-9 min-w-0 flex-1 rounded-lg bg-surface-900/60 px-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {CUSTOM_STATUS_DURATIONS.map((d) => (
+                    <option key={d.label} value={d.minutes ?? ""}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={busy || (statusText.trim() === "" && statusEmoji === null)}
+                  onClick={() => void saveStatus(false)}
+                  className="h-9 rounded-lg bg-accent px-3 text-sm font-semibold text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50"
+                >
+                  Salvar
+                </button>
+              </div>
+              {savedStatus && (
+                <button type="button" disabled={busy} onClick={() => void saveStatus(true)} className="w-full rounded-lg px-2 py-1.5 text-left text-xs text-gray-300 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink">
+                  Limpar status
+                </button>
+              )}
+            </div>
             {error && (
               <p role="alert" className="px-3 py-2 text-xs text-red-400">
                 {error}

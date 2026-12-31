@@ -1,10 +1,12 @@
+import { listSaved, SAVED_LIMIT, saveMessage, unsaveMessage } from "../chat/saved.js";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
 import { accessFor, CHAT_LIMITS, editMessage, MAX_PINS, parseId, pinMessage, postMedia, postMessage, postSticker, reactToMessage, readMessages, readPins, removeMessage, stickerLockedBy, typingTargets, type ChatError } from "../chat/chat.js";
 import { createThread, listThreads, readThread, updateThread } from "../chat/threads.js";
 import { closePoll, readPoll, voteInPoll } from "../chat/pollActions.js";
-import { isEventsListCommand, reminderArgs } from "../chat/commands.js";
+import { isBirthdaysCommand, isEventsListCommand, reminderArgs } from "../chat/commands.js";
+import { birthdaysNotice, upcomingBirthdays } from "../profile/birthday.js";
 import { answerEvent, cancelEvent, listUpcomingEvents, readEvent } from "../chat/eventActions.js";
 import { sendEventNotices } from "../chat/eventSweeper.js";
 import { cancelReminders, createReminder, listReminders, runReminderCommand } from "../chat/reminders.js";
@@ -164,6 +166,12 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
       res.json({ command: { ok: true, kind: "events", events, notice: events.length === 0 ? "Nenhum evento marcado. Crie um com /evento sexta 20h Noite de jogos." : `${events.length} evento${events.length === 1 ? "" : "s"} marcado${events.length === 1 ? "" : "s"}.` } });
       return;
     }
+    // "/aniversarios" (os próximos aniversários das minhas constelações) também é pessoal.
+    if (sticker === undefined && typeof req.body?.body === "string" && isBirthdaysCommand(req.body.body)) {
+      if (!accessFor(getDb(), auth.subjectId, req.params.channelId)) return sendError(res, "not-found");
+      res.json({ command: { ok: true, kind: "info", notice: birthdaysNotice(upcomingBirthdays(getDb(), auth.subjectId)) } });
+      return;
+    }
     const result =
       sticker !== undefined
         ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker, req.body?.replyTo, req.body?.threadId)
@@ -228,6 +236,50 @@ chatRouter.patch("/:channelId/messages/:id", async (req, res, next) => {
     next(err);
   }
 });
+
+// ---- Mensagens salvas (lista pessoal, só contas) -------------------------------------------------------
+// GET /api/chat/saved -> { items, limit } · PUT | DELETE /api/chat/:channelId/messages/:id/saved
+const savedLimiter = createRateLimiter({ max: 60, windowMs: 60 * 1000 });
+const SAVED_ERRORS: Record<string, { status: number; message: string }> = {
+  "not-found": { status: 404, message: "Mensagem não encontrada." },
+  limit: { status: 409, message: `Você já tem ${SAVED_LIMIT} mensagens salvas. Tire alguma para salvar outra.` },
+  "account-only": { status: 403, message: "Mensagens salvas são só para contas." },
+};
+chatRouter.get("/saved", async (req, res, next) => {
+  try {
+    if (req.auth!.kind === "guest") {
+      res.json({ items: [], limit: SAVED_LIMIT });
+      return;
+    }
+    res.json({ items: await listSaved(getDb(), getMessageStore(), req.auth!.subjectId), limit: SAVED_LIMIT });
+  } catch (err) {
+    next(err);
+  }
+});
+function savedHandler(on: boolean) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const auth = req.auth!;
+      const id = parseId(req.params.id);
+      if (id === undefined) return sendError(res, "not-found");
+      if (!savedLimiter.consume(auth.subjectId)) {
+        res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+        return;
+      }
+      const result = on ? await saveMessage(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id) : await unsaveMessage(getDb(), auth.subjectId, req.params.channelId, id);
+      if (!result.ok) {
+        const e = SAVED_ERRORS[result.error];
+        res.status(e.status).json({ error: e.message });
+        return;
+      }
+      res.json({ saved: on, count: result.value.count });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+chatRouter.put("/:channelId/messages/:id/saved", savedHandler(true));
+chatRouter.delete("/:channelId/messages/:id/saved", savedHandler(false));
 
 // PUT | DELETE /api/chat/:channelId/messages/:id/pin  -> fixa / desafixa (quem modera, ou os dois numa conversa direta)
 function pinHandler(on: boolean) {

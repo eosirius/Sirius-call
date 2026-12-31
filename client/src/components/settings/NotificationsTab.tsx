@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useGroups } from "../../hooks/useGroups";
 import { fetchNotifications, saveNotifyPrefs, type Group } from "../../lib/api";
 import { NOTIFY_LEVELS, isLevel, type NotifyLevel } from "../../lib/notify/levels";
 import { setNotifyPrefs, useNotifyPrefs } from "../../lib/notify/prefsStore";
 import { getAndroidBridge } from "../../lib/android";
 import { currentPushState, disablePush, enablePush, pushChannelLabel, pushNeedsIosInstall, pushSupport, type PushState } from "../../lib/push/subscribe";
+import { isAutoAwayEnabled, setAutoAwayEnabled, subscribeAutoAway } from "../../lib/presence/autoAway";
+import Toggle from "../roles/Toggle";
+import { formatClock, parseClock } from "../../lib/notify/quiet";
 import { FormError } from "../auth/Field";
 import { Notice, PrimaryButton, SecondaryButton } from "../account/controls";
 
@@ -71,6 +74,7 @@ function GroupRow({ group, save }: { group: Group; save: (patch: { groups?: Reco
 /** Configurações → Notificações: quanto avisar (por constelação, canal e conversas diretas) e o aviso com o app fechado. */
 export default function NotificationsTab() {
   const prefs = useNotifyPrefs();
+  const autoAwayOn = useSyncExternalStore(subscribeAutoAway, isAutoAwayEnabled, () => true);
   const { groups } = useGroups(30000);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -176,6 +180,66 @@ export default function NotificationsTab() {
         ) : (
           <p className="rounded-lg bg-surface-800 px-3 py-2 text-sm text-gray-300">{pushNote[push]}</p>
         )}
+      </section>
+
+      <section aria-labelledby="notify-away" className="space-y-2">
+        <h3 id="notify-away" className="text-xs font-semibold uppercase text-gray-300">
+          Status
+        </h3>
+        <div className="flex items-center gap-3 rounded-xl bg-surface-800 px-3 py-2.5">
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">Ficar Ausente sozinho</span>
+            <span className="block text-xs text-gray-400">Depois de 10 minutos sem usar o app (nunca durante uma chamada). Volta a Disponível assim que você mexer. Não muda Não perturbar nem Invisível.</span>
+          </span>
+          <Toggle checked={autoAwayOn} onChange={setAutoAwayEnabled} label="Ficar Ausente sozinho" />
+        </div>
+      </section>
+
+      <section aria-labelledby="notify-quiet" className="space-y-2">
+        <h3 id="notify-quiet" className="text-xs font-semibold uppercase text-gray-300">
+          Horário silencioso
+        </h3>
+        <div className="space-y-2 rounded-xl bg-surface-800 px-3 py-2.5">
+          <div className="flex items-center gap-3">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">Sem avisos nesse horário</span>
+              <span className="block text-xs text-gray-400">Sem som e sem aviso com o app fechado, nem de menção (horário de Brasília). As mensagens continuam chegando nos canais.</span>
+            </span>
+            <Toggle checked={!!prefs.quiet} onChange={(on) => void save({ quiet: on ? { from: 23 * 60, to: 7 * 60 } : null })} label="Horário silencioso" />
+          </div>
+          {prefs.quiet && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <label className="flex items-center gap-2">
+                <span className="text-gray-300">Das</span>
+                <input
+                  type="time"
+                  value={formatClock(prefs.quiet.from)}
+                  onChange={(e) => {
+                    const from = parseClock(e.target.value);
+                    if (from === null || !prefs.quiet) return;
+                    if (from === prefs.quiet.to) return setError("O início e o fim do horário silencioso não podem ser iguais.");
+                    void save({ quiet: { from, to: prefs.quiet.to } });
+                  }}
+                  className="rounded-lg bg-surface-700 px-2 py-1 text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                />
+              </label>
+              <label className="flex items-center gap-2">
+                <span className="text-gray-300">até</span>
+                <input
+                  type="time"
+                  value={formatClock(prefs.quiet.to)}
+                  onChange={(e) => {
+                    const to = parseClock(e.target.value);
+                    if (to === null || !prefs.quiet) return;
+                    if (to === prefs.quiet.from) return setError("O início e o fim do horário silencioso não podem ser iguais.");
+                    void save({ quiet: { from: prefs.quiet.from, to } });
+                  }}
+                  className="rounded-lg bg-surface-700 px-2 py-1 text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                />
+              </label>
+            </div>
+          )}
+        </div>
       </section>
 
       <section aria-labelledby="notify-dm" className="space-y-2">

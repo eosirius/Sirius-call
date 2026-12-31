@@ -1,5 +1,6 @@
 import { isGuestId } from "../auth/sessions.js";
 import { DM_REQUEST_LIMIT, dmAccess, recordDmMessage, recordDmRemoval, type DmMode } from "../friends/dm.js";
+import { viewerIds } from "../groups/channelAccess.js";
 import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js";
 import { mentionsIn, mentionTagsIn, type MentionTag } from "./mentions.js";
 import { groupOfChannel, nameInGroup } from "../groups/nicknames.js";
@@ -10,6 +11,7 @@ import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js"
 import type { MessageAttachment } from "./media.js";
 import { parseReactionEmoji, replyOf, type MessageReply, type ReplyKind } from "./social.js";
 import { applySlashCommand } from "./commands.js";
+import { pickBody, pickCandidates, pickOne } from "./pick.js";
 import { createEvent, eventBody, eventView, getEvent, removeEvent, type EventView, type NewEvent } from "./events.js";
 import { createPoll, getPoll, pollBody, pollView, removePoll, type NewPoll, type PollView } from "./polls.js";
 import { canUseSticker, missingForSticker, parseSticker } from "./stickers.js";
@@ -246,7 +248,7 @@ export function accessFor(db: DbStore, subjectId: string, channelId: string): Ch
   const { group } = found;
   const role = standingOf(group, subjectId);
   return {
-    recipients: group.memberIds,
+    recipients: viewerIds(group, found.channel),
     canSend: can(role, "chat.send"),
     canAttach: can(role, "chat.attach"),
     canReact: can(role, "chat.react"),
@@ -422,9 +424,14 @@ export async function postMessage(
   // Enquete: a mensagem leva "📊 pergunta"; só em canais de constelação (a conversa direta não tem votação).
   if (command.kind === "poll" && access.peerId) return fail("bad-command", { message: "Enquetes só existem nos canais das constelações." });
   if (command.kind === "event" && access.peerId) return fail("bad-command", { message: "Eventos só existem nos canais das constelações." });
+  // "/quem": sorteia entre quem enxerga o canal (a conversa direta: os dois).
+  const picked = command.kind === "pick" ? pickOne(pickCandidates(db, access.groupId, access.recipients)) : null;
+  if (command.kind === "pick" && picked === null) return fail("bad-command", { message: "Não há ninguém para sortear aqui." });
   const body =
     command.kind === "replace"
       ? normalizeBody(command.body)
+      : command.kind === "pick" && picked !== null
+        ? normalizeBody(pickBody(command.question, picked.name))
       : command.kind === "poll"
         ? normalizeBody(pollBody(command.poll.question))
         : command.kind === "event"

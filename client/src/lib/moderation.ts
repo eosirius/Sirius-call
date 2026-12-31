@@ -45,3 +45,15 @@ export function formatSpan(ms: number): string {
   if (sec < 172_800) return `${Math.round(sec / 3600)} h`;
   return `${Math.round(sec / 86_400)} d`;
 }
+
+/** Limites de pessoas que o menu do canal de voz oferece (null = sem limite). O servidor aceita qualquer inteiro de 2 a 99. */
+export const USER_LIMIT_CHOICES: readonly { limit: number | null; label: string }[] = [
+  { limit: null, label: "Sem limite" },
+  { limit: 2, label: "2 pessoas" },
+  { limit: 3, label: "3 pessoas" },
+  { limit: 4, label: "4 pessoas" },
+  { limit: 5, label: "5 pessoas" },
+  { limit: 6, label: "6 pessoas" },
+  { limit: 8, label: "8 pessoas" },
+  { limit: 10, label: "10 pessoas" },
+];

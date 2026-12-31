@@ -15,6 +15,7 @@ import {
   type Outcome,
   type SecurityDeps,
 } from "../auth/accountSecurity.js";
+import { exportAccount } from "../auth/accountExport.js";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { hashToken, listSessions, revokeOtherSessions, revokeSession } from "../auth/sessions.js";
 import { confirmTwoFactor, disableTwoFactor, regenerateBackupCodes, startTwoFactor, type TwoFactorDeps } from "../auth/twoFactor.js";
@@ -196,6 +197,25 @@ export function createAccountRouter(deps: SecurityDeps) {
       } else {
         res.json({ ok: true });
       }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/account/export  { password }  -> baixa um JSON com os dados da conta (sem senha nem chaves). Pede a senha de novo.
+  router.post("/export", async (req, res, next) => {
+    try {
+      if (!guess.consume(me(req))) return limited(res);
+      const now = (deps.now ?? Date.now)();
+      const outcome = await exportAccount(deps.db, me(req), req.body?.password, req.auth!.token, now);
+      if (!outcome.ok) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      guess.reset(me(req));
+      const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+      res.setHeader("Content-Disposition", `attachment; filename="sirius-call-meus-dados-${day}.json"`);
+      res.json(outcome.data);
     } catch (err) {
       next(err);
     }

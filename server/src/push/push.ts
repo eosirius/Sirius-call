@@ -1,6 +1,7 @@
 import { friendIdsOf, presenceOf } from "../friends/friends.js";
 import { groupOfChannel } from "../groups/nicknames.js";
 import { levelFor, prefsOf, shouldNotify } from "../notify/prefs.js";
+import { isQuietAt } from "../notify/quiet.js";
 import type { DbStore } from "../storage/database.js";
 import type { PushSubscriptionRecord } from "../storage/types.js";
 import { dropNativeTokens, sendNative, type UnifiedPayload } from "./native.js";
@@ -29,6 +30,8 @@ export interface PushDeps {
   send?: (target: PushTarget, payload: unknown, keys: VapidKeys) => Promise<PushOutcome>;
   /** App nativo (FCM/APNs). Padrão: `sendNative` de push/native.ts. */
   sendNative?: (device: NativePushRecord, payload: UnifiedPayload) => Promise<PushOutcome>;
+  /** Relógio (testes). Padrão: `Date.now`. */
+  now?: () => number;
 }
 
 export const MAX_SUBSCRIPTIONS = 5;
@@ -81,6 +84,8 @@ export async function pushNewMessage(deps: PushDeps, message: PushableMessage, r
       if (!user || ((user.pushSubs?.length ?? 0) === 0 && (user.nativePush?.length ?? 0) === 0)) continue;
       // Não perturbar: nenhum aviso, nem de menção (como no Discord).
       if (presenceOf(db, id) === "dnd") continue;
+      // Horário silencioso (a faixa que a pessoa escolheu): também nenhum aviso.
+      if (isQuietAt(prefsOf(user).quiet, (deps.now ?? Date.now)())) continue;
       // Conversa direta: só entre amigos (uma solicitação de mensagem de desconhecido não acorda o celular de ninguém).
       if (direct && !friendIdsOf(db, message.authorId).includes(id)) continue;
       const level = levelFor(prefsOf(user), { channelId: message.channelId, groupId: group?.id ?? null });

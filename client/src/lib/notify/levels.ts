@@ -16,6 +16,13 @@ export interface NotifyPrefs {
   groups: Record<string, NotifyLevel>;
   /** Por canal (id do canal); vale mais que o da constelação. */
   channels: Record<string, NotifyLevel>;
+  /** Horário silencioso (ausente = desligado). Minutos desde a meia-noite, horário de Brasília (espelha o servidor). */
+  quiet?: QuietHours;
+}
+
+export interface QuietHours {
+  from: number;
+  to: number;
 }
 
 export const DEFAULT_PREFS: NotifyPrefs = { dm: "all", groups: {}, channels: {} };

@@ -4,6 +4,8 @@ import { createRateLimiter } from "../auth/rateLimit.js";
 import { answerDmRequest, dmAccess, dmChannelId, markDmRead } from "../friends/dm.js";
 import {
   acceptRequest,
+  autoAway,
+  isAutoAway,
   blockUser,
   findUserByUsername,
   removeRelation,
@@ -16,6 +18,8 @@ import {
   USER_ID,
   type FriendError,
 } from "../friends/friends.js";
+import { CUSTOM_STATUS_LIMITS, parseCustomStatus, setCustomStatus } from "../friends/customStatus.js";
+import { listNotes, NOTE_LIMITS, parseNote, setNote } from "../friends/notes.js";
 import { notifyFriendsChanged, notifyFriendsOfPresence } from "../friends/notify.js";
 import { buildFriendsOverview } from "../friends/view.js";
 import { getChatHub } from "../chat/hub.js";
@@ -102,8 +106,25 @@ friendsRouter.post("/requests", async (req, res, next) => {
 
 // PUT /api/friends/status  { status: "online" | "idle" | "dnd" | "invisible", minutes?: 1..10080 }
 // `minutes` = por quanto tempo vale antes de voltar a "online" (o menu oferece 15, 60, 180, 480 e 1440); sem ele vale até a pessoa mudar.
+const autoAwayLimiter = createRateLimiter({ max: 30, windowMs: 60 * 1000 });
 friendsRouter.put("/status", async (req, res, next) => {
   try {
+    // { auto: "away" | "back" }: o app avisa que a pessoa ficou parada ou voltou (nunca passa por cima de uma escolha dela).
+    const auto: unknown = req.body?.auto;
+    if (auto !== undefined) {
+      if (auto !== "away" && auto !== "back") {
+        res.status(400).json({ error: 'Use auto: "away" ou "back".' });
+        return;
+      }
+      if (!autoAwayLimiter.consume(req.auth!.subjectId)) {
+        res.status(429).json({ error: "Muitas mudanças de status. Espere um minuto." });
+        return;
+      }
+      const changed = await autoAway(getDb(), req.auth!.subjectId, auto);
+      if (changed.applied) notifyFriendsOfPresence(req.auth!.subjectId);
+      res.json({ presence: changed.presence, presenceUntil: null, applied: changed.applied, presenceAuto: isAutoAway(getDb(), req.auth!.subjectId) });
+      return;
+    }
     const status = req.body?.status;
     if (!isPresence(status)) {
       res.status(400).json({ error: 'Status inválido (use "online", "idle", "dnd" ou "invisible").' });
@@ -117,6 +138,59 @@ friendsRouter.put("/status", async (req, res, next) => {
     const until = await setPresence(getDb(), req.auth!.subjectId, status, minutes ?? undefined);
     notifyFriendsOfPresence(req.auth!.subjectId);
     res.json({ presence: status, presenceUntil: until });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/friends/custom-status  { text: string | null, emoji?: string | null, minutes?: 1..10080 | null }
+// Status personalizado (até 60 caracteres, um emoji opcional, prazo opcional). Texto e emoji vazios apagam. 20 mudanças por minuto.
+const customStatusLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
+friendsRouter.put("/custom-status", async (req, res, next) => {
+  try {
+    const parsed = parseCustomStatus(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    if (!customStatusLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças de status. Espere um minuto." });
+      return;
+    }
+    const until = await setCustomStatus(getDb(), req.auth!.subjectId, parsed.value);
+    notifyFriendsOfPresence(req.auth!.subjectId);
+    res.json({ customStatus: parsed.value ? { text: parsed.value.text, emoji: parsed.value.emoji } : null, customStatusUntil: until, limit: CUSTOM_STATUS_LIMITS.text });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/friends/notes -> { notes: { [userId]: texto }, limit }   Minhas notas privadas sobre outras pessoas.
+friendsRouter.get("/notes", (req, res) => {
+  res.json({ notes: listNotes(getDb(), req.auth!.subjectId), limit: NOTE_LIMITS.text });
+});
+
+// PUT /api/friends/notes/:userId  { text: string | null }  Escreve (ou apaga, com texto vazio) a nota sobre uma conta. 60 por minuto.
+const noteLimiter = createRateLimiter({ max: 60, windowMs: 60 * 1000 });
+friendsRouter.put("/notes/:userId", async (req, res, next) => {
+  try {
+    const id = userIdParam(req.params.userId);
+    if (!id) return sendError(res, "not-found");
+    const parsed = parseNote(req.body?.text);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    if (!noteLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas notas seguidas. Espere um minuto." });
+      return;
+    }
+    const result = await setNote(getDb(), req.auth!.subjectId, id, parsed.text);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ text: result.text });
   } catch (err) {
     next(err);
   }

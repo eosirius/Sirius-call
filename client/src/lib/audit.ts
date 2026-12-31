@@ -35,8 +35,16 @@ export function describeAudit(entry: AuditEntry): string {
       return `${actor} criou o canal ${channel}`;
     case "channel.delete":
       return `${actor} apagou o canal ${channel}`;
+    case "channel.privacy":
+      return `${actor} mudou a privacidade do canal ${entry.detail ?? ""}`.trim();
     case "channel.rename":
+      // O tópico do chat usa a mesma ação ("Canal: tópico ..."): a frase muda para não dizer que renomeou.
+      if ((entry.detail ?? "").includes(": tópico")) return `${actor} mudou o tópico do canal ${entry.detail ?? ""}`.trim();
       return `${actor} renomeou o canal ${entry.detail ?? ""}`.trim();
+    case "channel.reorder":
+      return `${actor} reorganizou os canais`;
+    case "category.edit":
+      return `${actor} mexeu nas categorias: ${entry.detail ?? ""}`.trim();
     case "role.create":
       return `${actor} criou o cargo ${entry.detail ?? ""}`.trim();
     case "role.edit":

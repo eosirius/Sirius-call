@@ -15,9 +15,22 @@ const SECTIONS: { title: string; items: Shortcut[] }[] = [
     title: "Em qualquer tela",
     items: [
       { keys: [MOD, "K"], what: "Abrir ou fechar a busca e os comandos" },
+      { keys: [MOD, "Shift", "F"], what: "Buscar só no canal que está aberto" },
       { keys: ["Shift", "?"], what: "Mostrar esta lista de atalhos" },
+      { keys: ["Alt", "↑", "↓"], what: "Ir para o canal anterior ou o próximo (no Mac, fora dos campos de texto)" },
+      { keys: ["Alt", "Shift", "↑", "↓"], what: "Ir para o canal anterior ou o próximo que tenha mensagens não lidas" },
       { keys: ["Esc"], what: "Fechar a janela, o menu ou o painel aberto" },
+      { keys: ["Shift", "Esc"], what: "Marcar todas as mensagens como lidas" },
       { keys: ["Tab"], what: "Passar para o próximo botão ou campo" },
+    ],
+  },
+  {
+    title: "Na chamada",
+    items: [
+      { keys: [MOD, "Shift", "M"], what: "Mutar ou desmutar o microfone" },
+      { keys: [MOD, "Shift", "D"], what: "Ensurdecer ou voltar a ouvir" },
+      { keys: [MOD, "Shift", "V"], what: "Ligar ou desligar a câmera" },
+      { keys: ["V"], what: "Falar (só no modo Apertar para falar; a tecla muda em Áudio e vídeo)" },
     ],
   },
   {
@@ -25,6 +38,7 @@ const SECTIONS: { title: string; items: Shortcut[] }[] = [
     items: [
       { keys: ["↑", "↓"], what: "Escolher um resultado" },
       { keys: ["Enter"], what: "Abrir o resultado escolhido" },
+      { keys: ["de:", "em:", "depois:", "antes:", "tem:"], what: "Filtros: de:nome em:canal depois:2026-12-01 tem:link (ou codigo, fixada)" },
     ],
   },
   {
@@ -32,8 +46,12 @@ const SECTIONS: { title: string; items: Shortcut[] }[] = [
     items: [
       { keys: ["Enter"], what: "Enviar a mensagem" },
       { keys: ["Shift", "Enter"], what: "Quebrar a linha sem enviar" },
+      { keys: [MOD, "B"], what: "Negrito na seleção (ou abre o par ** ** no cursor)" },
+      { keys: [MOD, "I"], what: "Itálico na seleção" },
+      { keys: [MOD, "Shift", "X"], what: "Riscado na seleção" },
       { keys: ["@"], what: "Mencionar alguém, um cargo ou todos" },
       { keys: ["↑", "↓", "Enter"], what: "Escolher na lista de menções (Tab também escolhe)" },
+      { keys: ["↑"], what: "Com o campo vazio, editar a sua última mensagem" },
       { keys: ["Esc"], what: "Cancelar a resposta ou a edição em andamento" },
     ],
   },

@@ -1,7 +1,9 @@
 import { isGuestId } from "../auth/sessions.js";
 import { presenceOf, visibleMode } from "../friends/friends.js";
+import { customStatusOf, type CustomStatusView } from "../friends/customStatus.js";
 import type { CallRoom } from "../friends/view.js";
 import { subjectOfIdentity } from "../profile/activity.js";
+import { birthdayOf } from "../profile/birthday.js";
 import { getPublicProfile } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import { channelRoomName } from "./groups.js";
@@ -40,7 +42,13 @@ export interface MemberView {
   banner: string | null;
   frame: string | null;
   badge: string | null;
+  /** "Sobre mim" da conta (null = vazio; convidado não tem). */
+  bio: string | null;
+  /** Aniversário da conta (só dia e mês; null = não informou ou convidado). */
+  birthday: { day: number; month: number } | null;
   status: MemberStatus;
+  /** Status personalizado (null se não tem, venceu ou a pessoa está invisível para quem pede). */
+  customStatus: CustomStatusView | null;
   /** Quando entrou na constelação (ms), ou null se é um membro antigo e a data não foi registrada. */
   joinedAt: number | null;
   /** SÓ para quem tem "members.manage" (o Comandante), senão null: o @usuário, a criação da conta e como a pessoa entrou. */
@@ -120,7 +128,10 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
       roleIds: standing.roleIds,
       canSetRoles: actorRole?.role === "owner" && !guest,
       ...profile,
+      bio: account?.bio ?? null,
+      birthday: account ? birthdayOf(db, id) : null,
       status,
+      customStatus: hidden || guest ? null : customStatusOf(db, id),
       joinedAt,
       username: manage && account ? account.usernameKey : null,
       accountCreatedAt: manage && account ? account.createdAt : null,

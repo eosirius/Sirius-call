@@ -17,8 +17,10 @@ import RoomArea from "../components/call/RoomArea";
 import type { ChatSlot } from "../components/shell/AppFrame";
 import SettingsDialog from "../components/settings/LazySettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
+import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useSettings } from "../hooks/useSettings";
 import type { AuthUser, JoinTarget, Session } from "../lib/api";
+import { joinMutedSnapshot, opensMicOnJoin } from "../lib/call/joinPrefs";
 import { buildRoomOptions } from "../lib/roomOptions";
 
 interface RoomPageProps {
@@ -33,11 +35,15 @@ interface RoomPageProps {
 }
 
 export default function RoomPage({ session, user, onLeave, onDisconnected, onSwitch }: RoomPageProps) {
+  // Fechar ou recarregar a aba no meio da chamada pede confirmação (opção em Configurações → Áudio e vídeo).
+  useLeaveGuard();
   const [error, setError] = useState<string | null>(null);
   const [deafened, setDeafened] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("audio-video");
   const { devices, screenShare } = useSettings();
+  // Entrar mudo: lido uma vez por conexão (mudar a opção no meio da chamada não mexe no microfone de quem já está nela).
+  const [micOnJoin] = useState(() => opensMicOnJoin(session.stageRole, joinMutedSnapshot()));
   // Calculado uma única vez por conexão: um objeto novo a cada render recriaria a conexão com a sala.
   const [roomOptions] = useState(() => buildRoomOptions(devices));
   // Em "exigir clique", a sala abre sem assinatura automática: a tela de ninguém é baixada antes do clique.
@@ -70,7 +76,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       connectOptions={connection.connectOptions}
       connect
       // Num canal de palco ninguém abre o microfone sozinho: a plateia nem pode, e quem fala liga quando for a hora.
-      audio={session.stageRole === undefined}
+      audio={micOnJoin}
       video={false}
       onDisconnected={(reason) => onDisconnected(session.room, reason === DisconnectReason.PARTICIPANT_REMOVED)}
       onError={(err) => setError(err.message)}

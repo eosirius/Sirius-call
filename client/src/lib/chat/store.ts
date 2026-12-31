@@ -259,6 +259,16 @@ export class ChatStore {
     this.emit();
   }
 
+  /** Zera as não lidas de todos os canais de uma vez. Devolve quantas mensagens saíram da conta. */
+  markAllRead(): number {
+    const cleared = this.totalUnread;
+    if (this.unread.size === 0 && cleared === 0) return 0;
+    this.unread.clear();
+    this.totalUnread = 0;
+    this.emit();
+    return cleared;
+  }
+
   beginLoad(channelId: string): void {
     this.set(channelId, { ...this.getChannel(channelId), status: "loading", error: null });
   }

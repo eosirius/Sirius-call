@@ -1,4 +1,8 @@
+import { birthdayNote } from "../../lib/birthday";
+import CallInviteButton from "./CallInviteButton";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useAuth } from "../../hooks/useAuth";
+import { useNotes, writeNote } from "../../lib/notes";
 import { createPortal } from "react-dom";
 import type { Role } from "../../lib/api";
 import ProfileCard from "../profile/ProfileCard";
@@ -14,11 +18,17 @@ export interface HoverTarget {
   role: Role | null;
   subtitle: string;
   joined: string;
+  /** "Sobre mim" da pessoa (null = vazio). */
+  bio: string | null;
+  /** Aniversário da pessoa (só dia e mês; null = não informou). */
+  birthday: { day: number; month: number } | null;
   /** A linha do membro na lista (a posição do cartão sai daqui). */
   rect: { top: number; left: number; bottom: number };
   /** Dá para mandar mensagem a esta pessoa (conta, não é você, amigos ligados). */
   canMessage: boolean;
   isFriend: boolean;
+  /** Estou numa chamada desta constelação e esta pessoa não está nela: dá para chamá-la para o canal. */
+  callInvite: { groupId: string; channel: { id: string; name: string } } | null;
 }
 
 const WIDTH = 288;
@@ -47,6 +57,26 @@ export default function MemberHoverCard({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { state } = useAuth();
+  const { notes, limit } = useNotes(target.canMessage && state.status === "authenticated" && state.user.kind === "user" ? state.user.id : null);
+  const savedNote = notes[target.id] ?? "";
+  const [note, setNote] = useState<string | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  // Enquanto escrevo a nota o cartão não pode fechar só porque o mouse saiu dele.
+  const editing = useRef(false);
+
+  async function commitNote() {
+    editing.current = false;
+    const value = note;
+    setNote(null);
+    if (value === null || value.trim() === savedNote) return;
+    try {
+      await writeNote(target.id, value);
+      setNoteError(null);
+    } catch (err) {
+      setNoteError(err instanceof Error ? err.message : "Não foi possível guardar a nota.");
+    }
+  }
 
   // Posiciona à esquerda da linha (ou à direita se não couber) e mantém dentro da janela.
   useLayoutEffect(() => {
@@ -78,13 +108,52 @@ export default function MemberHoverCard({
       role="dialog"
       aria-label={`Cartão de ${target.name}`}
       onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
+      onMouseLeave={() => {
+        if (!editing.current) onLeave();
+      }}
       style={{ top: pos?.top ?? target.rect.top, left: pos?.left ?? target.rect.left - WIDTH - GAP, width: WIDTH, visibility: pos ? "visible" : "hidden" }}
       className="ui-pop fixed z-40 max-w-[calc(100vw-1rem)] origin-right overflow-hidden rounded-2xl bg-surface-700 panel"
     >
       <ProfileCard name={target.name} avatar={target.avatar} banner={target.banner} frame={target.frame} badge={target.badge} role={target.role} subtitle={target.subtitle} className="rounded-none bg-surface-700" />
       <div className="space-y-2 px-3 pb-3">
+        {birthdayNote(target.birthday) && <p className="rounded-lg bg-surface-900/50 px-3 py-2 text-xs text-gray-200">{birthdayNote(target.birthday)}</p>}
+        {target.bio && (
+          <div>
+            <p className="mb-1 text-[11px] font-semibold uppercase text-gray-400">Sobre mim</p>
+            <p className="whitespace-pre-line break-words rounded-lg bg-surface-900/50 px-3 py-2 text-xs text-gray-200">{target.bio}</p>
+          </div>
+        )}
         <p className="rounded-lg bg-surface-900/50 px-3 py-2 text-xs text-gray-300">{target.joined}</p>
+        {target.callInvite && <CallInviteButton groupId={target.callInvite.groupId} channel={target.callInvite.channel} person={{ id: target.id, name: target.name }} />}
+        {target.canMessage && (
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-semibold uppercase text-gray-400">Nota (só você vê)</span>
+            <textarea
+              value={note ?? savedNote}
+              rows={2}
+              maxLength={limit}
+              placeholder="Clique para adicionar uma nota"
+              onFocus={() => {
+                editing.current = true;
+                onEnter();
+              }}
+              onChange={(e) => setNote(e.target.value)}
+              onBlur={() => void commitNote()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="w-full resize-none rounded-lg bg-surface-800 px-3 py-2 text-xs text-gray-100 outline-none placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-accent"
+            />
+            {noteError && (
+              <span role="alert" className="mt-1 block rounded bg-red-500/10 px-2 py-1 text-xs text-red-400">
+                {noteError}
+              </span>
+            )}
+          </label>
+        )}
         {target.canMessage && (
           <form onSubmit={(e) => void submit(e)} className="space-y-1.5">
             <label className="relative block">

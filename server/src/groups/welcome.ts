@@ -1,3 +1,4 @@
+import { isPrivateChannel } from "./channelAccess.js";
 import { randomUUID } from "node:crypto";
 import { isGuestId } from "../auth/sessions.js";
 import type { DbStore } from "../storage/database.js";
@@ -239,7 +240,7 @@ export async function submitWelcomeAnswers(
           if (text) record.answers[q.id] = text;
           else if (q.required) return { ok: false, error: "invalid", message: `Responda: ${q.text}` };
         } else {
-          if (typeof value !== "string" || !group.channels.some((c) => c.id === value)) return fail("bad-input");
+          if (typeof value !== "string" || !group.channels.some((c) => c.id === value && !isPrivateChannel(c))) return fail("bad-input");
           record.answers[q.id] = value;
           result.channelId ??= value;
         }

@@ -1,3 +1,4 @@
+import { parseUserLimit } from "../groups/capacity.js";
 import type { NextFunction, Request, Response } from "express";
 import express, { Router } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
@@ -26,10 +27,16 @@ import {
   authorizedGroup,
   listGroupsFor,
   renameChannel,
+  updateChannelAccess,
+  setChannelChatTopic,
+  setChannelUserLimit,
+  reorderChannels,
+  CHANNEL_TOPIC_MAX,
   setMemberRole,
   updateGroup,
   type GroupError,
 } from "../groups/groups.js";
+import { CHANNEL_ACCESS_LIMITS, channelKindOf, isPrivateChannel, visibleChannels } from "../groups/channelAccess.js";
 import { parseGalleryIcon, photoIcon } from "../groups/icons.js";
 import {
   createInvite,
@@ -51,8 +58,11 @@ import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
 import { listWelcomeAnswers, memberWelcomeView, saveWelcomeScreen, submitWelcomeAnswers, welcomePending, type WelcomeResult } from "../groups/welcome.js";
 import { can, standingOf } from "../groups/roles.js";
+import { checkPing, notePing } from "../calls/ping.js";
+import { announceCallPing } from "../push/announce.js";
 import { THREAD_LIMITS } from "../chat/threadState.js";
 import { applyGroupCallAccess, applyStageAccess } from "../services/groupAccess.js";
+import { CATEGORY_LIMITS, createCategory, deleteCategory, parseCategoryName, renameCategory, setChannelCategory } from "../groups/categories.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { WEBHOOK_LIMITS, createWebhook, deleteWebhook, listWebhooks, regenerateWebhook } from "../groups/webhooks.js";
 import { requireAccount } from "../middleware/requireSession.js";
@@ -65,6 +75,8 @@ import { getDb } from "../storage/database.js";
 export const groupsRouter = Router();
 
 // Cada troca de foto de constelação grava um arquivo: limite por pessoa para ninguém encher o disco.
+// Chamar gente para a chamada: no máximo 10 chamados por minuto por pessoa (além do intervalo de 1 min por par).
+const pingLimiter = createRateLimiter({ max: 10, windowMs: 60 * 1000 });
 const iconPhotoLimiter = createRateLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
 const readIconImage = express.raw({ type: ["image/jpeg", "image/webp"], limit: PHOTO_MAX_BYTES });
 
@@ -101,6 +113,9 @@ const ERRORS: Record<GroupError, { status: number; message: string }> = {
   "stage-full": { status: 409, message: "A fila do palco está cheia." },
   "cannot-join": { status: 409, message: "Esta pessoa não pode entrar em chamadas agora (cargo ou timeout)." },
   "webhook-limit": { status: 409, message: `Limite de webhooks atingido (${WEBHOOK_LIMITS.perChannel} por canal e ${WEBHOOK_LIMITS.perGroup} por constelação).` },
+  "not-in-call": { status: 409, message: "Entre na chamada do canal antes de chamar alguém." },
+  "already-there": { status: 409, message: "Essa pessoa já está nessa chamada." },
+  "too-soon": { status: 429, message: "Você acabou de chamar essa pessoa. Espere um minuto para chamar de novo." },
   "target-limit": { status: 409, message: `Essa pessoa já comanda o máximo de constelações (${GROUP_LIMITS.groupsPerOwner}) e não pode assumir outra.` },
 };
 
@@ -128,7 +143,7 @@ export async function viewsFor(subjectId: string) {
   // Tópicos ativos por canal (só um enfeite da lista: se falhar, os grupos continuam funcionando sem o número).
   let threadCounts: Record<string, number> = {};
   try {
-    const channelIds = groups.flatMap((g) => g.channels.map((c) => c.id));
+    const channelIds = groups.flatMap((g) => visibleChannels(g, subjectId).map((c) => c.id));
     threadCounts = await getMessageStore().countActiveThreads(channelIds, Date.now() - THREAD_LIMITS.autoArchiveMs);
   } catch (err) {
     console.error("Não consegui contar os tópicos ativos:", err);
@@ -265,8 +280,38 @@ groupsRouter.put("/:groupId/icon/photo", requireAccount, iconImageBody, async (r
   }
 });
 
-// POST /api/groups/:groupId/channels  { name, type?: "voice" | "stage", topic?, description? }   (quem tem "channels.create")
+/**
+ * Lê `linkedChannelId`, `private` e `allowedRoles` do corpo (só os tipos certos; o conteúdo é conferido contra o grupo em groups/channelAccess.ts).
+ * No PATCH (`patch`), `linkedChannelId: null` desvincula e campo ausente fica fora.
+ */
+function parseAccessFields(
+  body: unknown,
+  patch = false
+): { ok: true; value: { linkedChannelId?: string | null; private?: boolean; allowedRoles?: string[] } } | { ok: false; error: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const value: { linkedChannelId?: string | null; private?: boolean; allowedRoles?: string[] } = {};
+  if (b.linkedChannelId !== undefined) {
+    if (b.linkedChannelId === null && patch) value.linkedChannelId = null;
+    else if (typeof b.linkedChannelId === "string" && b.linkedChannelId.length > 0 && b.linkedChannelId.length <= 64) value.linkedChannelId = b.linkedChannelId;
+    else if (b.linkedChannelId !== null) return { ok: false, error: "Canal de voz do vínculo inválido." };
+  }
+  if (b.private !== undefined) {
+    if (typeof b.private !== "boolean") return { ok: false, error: "Privacidade inválida." };
+    value.private = b.private;
+  }
+  if (b.allowedRoles !== undefined) {
+    if (!Array.isArray(b.allowedRoles) || b.allowedRoles.length > CHANNEL_ACCESS_LIMITS.allowedRoles || !b.allowedRoles.every((r) => typeof r === "string" && r.length > 0 && r.length <= 64)) {
+      return { ok: false, error: "Lista de cargos inválida." };
+    }
+    value.allowedRoles = b.allowedRoles as string[];
+  }
+  return { ok: true, value };
+}
+
+// POST /api/groups/:groupId/channels  { name, type?: "voice" | "stage" | "text", topic?, description?, linkedChannelId?, private?, allowedRoles? }   (quem tem "channels.create")
 // Canal de palco: poucos falam, muitos ouvem (groups/stage.ts). `topic` e `description` só valem nele.
+// Canal de texto (sem chamada, chat próprio): `linkedChannelId` vincula a um canal de voz/palco (fica público); `private` + `allowedRoles` o
+// tornam privado (só a equipe e os cargos listados enxergam). Voz e palco são sempre públicos (groups/channelAccess.ts).
 groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) => {
   try {
     const name = sanitizeLabel(req.body?.name);
@@ -275,11 +320,27 @@ groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) =
       return;
     }
     const type = req.body?.type;
-    if (type !== undefined && type !== "voice" && type !== "stage") {
+    if (type !== undefined && type !== "voice" && type !== "stage" && type !== "text") {
       res.status(400).json({ error: "Tipo de canal inválido." });
       return;
     }
+    const access = parseAccessFields(req.body);
+    if (!access.ok) {
+      res.status(400).json({ error: access.error });
+      return;
+    }
+    if (type !== "text" && (access.value.linkedChannelId !== undefined || access.value.private === true || (access.value.allowedRoles?.length ?? 0) > 0)) {
+      res.status(400).json({ error: "Só canal de texto pode ser vinculado ou privado (voz e palco são sempre públicos)." });
+      return;
+    }
     let extra: Parameters<typeof createChannel>[5] = {};
+    if (type === "text") {
+      extra = {
+        type: "text",
+        ...(typeof access.value.linkedChannelId === "string" ? { linkedChannelId: access.value.linkedChannelId } : {}),
+        ...(access.value.private === true ? { private: true, allowedRoles: access.value.allowedRoles ?? [] } : {}),
+      };
+    }
     if (type === "stage") {
       const topic = parseStageText(req.body?.topic, STAGE_LIMITS.topicMax, false);
       const description = parseStageText(req.body?.description, STAGE_LIMITS.descriptionMax, true);
@@ -296,17 +357,39 @@ groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) =
     const result = await createChannel(getDb(), req.auth!.subjectId, req.params.groupId, name, Date.now(), extra);
     if (!result.ok) return sendGroupError(res, result.error);
 
-    res.status(201).json({ channel: { id: result.value.id, name: result.value.name, type: result.value.type === "stage" ? "stage" : "voice" } });
+    res.status(201).json({
+      channel: {
+        id: result.value.id,
+        name: result.value.name,
+        type: channelKindOf(result.value),
+        linkedChannelId: result.value.linkedChannelId ?? null,
+        private: isPrivateChannel(result.value),
+      },
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// PATCH /api/groups/:groupId/channels/:channelId  { name?, slowmodeMs?, topic?, description?, autoPromoteMin? }
+// PATCH /api/groups/:groupId/channels/:channelId  { name?, slowmodeMs?, userLimit? (2..99 ou null; só voz), chatTopic? (texto até 120 ou null), private?, allowedRoles?, linkedChannelId?, topic?, description?, autoPromoteMin? }
 // Nome e modo lento: quem tem "channels.edit" (o Comandante e cargos com a permissão). Tópico, descrição e promoção automática
 // (só canal de palco): quem tem "stage.moderate". Nome do canal (chat e chamada de voz são o mesmo canal); modo lento 0 = desligado,
 // só os valores de SLOWMODE_OPTIONS; `topic`/`description` null apagam.
+/** Erros das categorias: o texto padrão de "duplicado" fala de cargo, aqui é de categoria. */
+function sendCategoryError(res: Response, error: GroupError): void {
+  if (error === "duplicate") {
+    res.status(409).json({ error: "Já existe uma categoria com esse nome." });
+    return;
+  }
+  if (error === "limit") {
+    res.status(409).json({ error: `Limite de ${CATEGORY_LIMITS.perGroup} categorias por constelação.` });
+    return;
+  }
+  sendGroupError(res, error);
+}
+
 const slowmodeLimiter = createRateLimiter({ max: 10, windowMs: 60 * 1000 });
+const accessLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
 // Moderar o palco (convidar, tirar, fechar, abrir, editar) e levantar/baixar a mão: limites por pessoa.
 const stageLimiter = createRateLimiter({ max: 60, windowMs: 60 * 1000 });
 const handLimiter = createRateLimiter({ max: 30, windowMs: 60 * 1000 });
@@ -315,8 +398,16 @@ groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, 
     const wantsName = req.body?.name !== undefined;
     const wantsSlowmode = req.body?.slowmodeMs !== undefined;
     const wantsStage = req.body?.topic !== undefined || req.body?.description !== undefined || req.body?.autoPromoteMin !== undefined;
-    if (!wantsName && !wantsSlowmode && !wantsStage) {
-      res.status(400).json({ error: "Nada para mudar: mande o nome, o modo lento ou os dados do palco." });
+    const wantsAccess = req.body?.private !== undefined || req.body?.allowedRoles !== undefined || req.body?.linkedChannelId !== undefined;
+    const wantsChatTopic = req.body?.chatTopic !== undefined;
+    const wantsUserLimit = req.body?.userLimit !== undefined;
+    if (!wantsName && !wantsSlowmode && !wantsStage && !wantsAccess && !wantsChatTopic && !wantsUserLimit) {
+      res.status(400).json({ error: "Nada para mudar: mande o nome, o modo lento, a privacidade ou os dados do palco." });
+      return;
+    }
+    const access = parseAccessFields(req.body, true);
+    if (!access.ok) {
+      res.status(400).json({ error: access.error });
       return;
     }
     const name = wantsName ? sanitizeLabel(req.body?.name) : null;
@@ -327,6 +418,21 @@ groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, 
     if (wantsSlowmode && !SLOWMODE_OPTIONS.includes(req.body?.slowmodeMs)) {
       res.status(400).json({ error: "Modo lento inválido." });
       return;
+    }
+    const userLimit = wantsUserLimit ? parseUserLimit(req.body.userLimit) : null;
+    if (userLimit && !userLimit.ok) {
+      res.status(400).json({ error: "Limite inválido (de 2 a 99 pessoas, ou null para tirar)." });
+      return;
+    }
+    let chatTopic: string | null | undefined;
+    if (wantsChatTopic) {
+      const raw: unknown = req.body.chatTopic;
+      if (raw === null) chatTopic = null;
+      else if (typeof raw === "string") chatTopic = raw.replace(/\s+/g, " ").trim() || null;
+      if (chatTopic === undefined || (chatTopic !== null && chatTopic.length > CHANNEL_TOPIC_MAX)) {
+        res.status(400).json({ error: `Tópico inválido (até ${CHANNEL_TOPIC_MAX} caracteres).` });
+        return;
+      }
     }
     const topic = parseStageText(req.body?.topic, STAGE_LIMITS.topicMax, false);
     const description = parseStageText(req.body?.description, STAGE_LIMITS.descriptionMax, true);
@@ -351,7 +457,16 @@ groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, 
       res.status(429).json({ error: "Muitas mudanças no palco. Espere um minuto." });
       return;
     }
+    if ((wantsAccess || wantsChatTopic || wantsUserLimit) && !accessLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças de privacidade. Espere um minuto." });
+      return;
+    }
     let channel;
+    if (wantsAccess) {
+      const changed = await updateChannelAccess(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, access.value);
+      if (!changed.ok) return sendGroupError(res, changed.error);
+      channel = changed.value;
+    }
     if (name) {
       const renamed = await renameChannel(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, name);
       if (!renamed.ok) return sendGroupError(res, renamed.error);
@@ -361,6 +476,16 @@ groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, 
       const slowed = await setChannelSlowmode(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, req.body.slowmodeMs);
       if (!slowed.ok) return sendGroupError(res, slowed.error);
       channel = slowed.value;
+    }
+    if (userLimit && userLimit.ok) {
+      const limited = await setChannelUserLimit(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, userLimit.value);
+      if (!limited.ok) return sendGroupError(res, limited.error);
+      channel = limited.value;
+    }
+    if (wantsChatTopic) {
+      const topicked = await setChannelChatTopic(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, chatTopic ?? null);
+      if (!topicked.ok) return sendGroupError(res, topicked.error);
+      channel = topicked.value;
     }
     if (wantsStage) {
       const edited = await updateStage(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, {
@@ -377,7 +502,103 @@ groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, 
       const found = findChannelForMember(getDb(), req.auth!.subjectId, req.params.channelId);
       channel = found?.channel;
     }
-    res.json({ channel: { id: channel!.id, name: channel!.name, slowmodeMs: channel!.slowmodeMs ?? 0 } });
+    res.json({
+      channel: { id: channel!.id, name: channel!.name, slowmodeMs: channel!.slowmodeMs ?? 0, chatTopic: channel!.chatTopic ?? null, userLimit: channel!.userLimit ?? null, linkedChannelId: channel!.linkedChannelId ?? null, private: isPrivateChannel(channel!) },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/groups/:groupId/channels-order  { ids: [todos os ids de canal, na nova ordem] }   (quem tem "channels.edit")
+const reorderLimiter = createRateLimiter({ max: 30, windowMs: 60 * 1000 });
+groupsRouter.put("/:groupId/channels-order", requireAccount, async (req, res, next) => {
+  try {
+    const ids: unknown = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200 || !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 64)) {
+      res.status(400).json({ error: "Mande a lista com todos os canais, na nova ordem." });
+      return;
+    }
+    if (!reorderLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças de ordem. Espere um minuto." });
+      return;
+    }
+    const result = await reorderChannels(getDb(), req.auth!.subjectId, req.params.groupId, ids as string[]);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ ok: true, changed: result.value.changed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Categorias de canais (quem tem "channels.edit"): criar, renomear, apagar e pôr um canal dentro (ou tirar, com null). 60 por minuto (organizar vários canais de uma vez é normal).
+const categoryLimiter = createRateLimiter({ max: 60, windowMs: 60 * 1000 });
+groupsRouter.post("/:groupId/categories", requireAccount, async (req, res, next) => {
+  try {
+    const name = parseCategoryName(req.body?.name);
+    if (!name) {
+      res.status(400).json({ error: `Nome da categoria inválido (de 1 a ${CATEGORY_LIMITS.nameMax} caracteres).` });
+      return;
+    }
+    if (!categoryLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças seguidas. Espere um minuto." });
+      return;
+    }
+    const result = await createCategory(getDb(), req.auth!.subjectId, req.params.groupId, name);
+    if (!result.ok) return sendCategoryError(res, result.error);
+    res.status(201).json({ category: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+groupsRouter.patch("/:groupId/categories/:categoryId", requireAccount, async (req, res, next) => {
+  try {
+    const name = parseCategoryName(req.body?.name);
+    if (!name) {
+      res.status(400).json({ error: `Nome da categoria inválido (de 1 a ${CATEGORY_LIMITS.nameMax} caracteres).` });
+      return;
+    }
+    if (!categoryLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças seguidas. Espere um minuto." });
+      return;
+    }
+    const result = await renameCategory(getDb(), req.auth!.subjectId, req.params.groupId, req.params.categoryId, name);
+    if (!result.ok) return sendCategoryError(res, result.error);
+    res.json({ category: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+groupsRouter.delete("/:groupId/categories/:categoryId", requireAccount, async (req, res, next) => {
+  try {
+    if (!categoryLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças seguidas. Espere um minuto." });
+      return;
+    }
+    const result = await deleteCategory(getDb(), req.auth!.subjectId, req.params.groupId, req.params.categoryId);
+    if (!result.ok) return sendCategoryError(res, result.error);
+    res.json({ ok: true, freed: result.value.freed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+groupsRouter.put("/:groupId/channels/:channelId/category", requireAccount, async (req, res, next) => {
+  try {
+    const raw: unknown = req.body?.categoryId;
+    if (raw !== null && (typeof raw !== "string" || raw.length === 0 || raw.length > 64)) {
+      res.status(400).json({ error: "Mande o id da categoria, ou null para tirar o canal dela." });
+      return;
+    }
+    if (!categoryLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças seguidas. Espere um minuto." });
+      return;
+    }
+    const result = await setChannelCategory(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, raw as string | null);
+    if (!result.ok) return sendCategoryError(res, result.error);
+    res.json({ ok: true, changed: result.value.changed });
   } catch (err) {
     next(err);
   }
@@ -751,6 +972,38 @@ groupsRouter.post("/:groupId/members/:userId/disconnect", requireAccount, async 
     }
     await recordCallDisconnect(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId); // só se mesmo desconectou
     res.json({ ok: true, disconnected: removed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/channels/:channelId/ping  { userId }   (só conta; quem chama precisa estar na chamada do canal)
+// CHAMAR PARA A CHAMADA: avisa um membro da constelação ("fulano te chamou para #canal"). Só avisa: não dá acesso a nada.
+// Responde `delivered`: "live" (app aberto), "push" (aviso com o app fechado) ou "none" (não foi possível avisar agora).
+groupsRouter.post("/:groupId/channels/:channelId/ping", requireAccount, async (req, res, next) => {
+  try {
+    const actorId = req.auth!.subjectId;
+    const targetId: unknown = req.body?.userId;
+    if (typeof targetId !== "string" || targetId.length === 0 || targetId.length > 64) {
+      res.status(400).json({ error: "Escolha quem chamar." });
+      return;
+    }
+    if (!pingLimiter.consume(actorId)) {
+      res.status(429).json({ error: "Você chamou gente demais em pouco tempo. Aguarde um instante." });
+      return;
+    }
+    let rooms: Awaited<ReturnType<typeof getRoomSnapshot>>;
+    try {
+      rooms = await getRoomSnapshot();
+    } catch {
+      res.status(502).json({ error: "Não consegui falar com o servidor de chamadas. Tente de novo." });
+      return;
+    }
+    const checked = checkPing(getDb(), rooms, actorId, req.params.groupId, req.params.channelId, targetId);
+    if (!checked.ok) return sendGroupError(res, checked.error);
+    const delivered = await announceCallPing(checked.value);
+    notePing(actorId, targetId); // também quando o alvo bloqueou quem chamou: o intervalo é igual, o bloqueio não aparece
+    res.json({ ok: true, delivered });
   } catch (err) {
     next(err);
   }

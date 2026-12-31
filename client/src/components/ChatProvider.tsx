@@ -7,6 +7,8 @@ import { ChatStore } from "../lib/chat/store";
 import { refreshSoundUnlocks } from "../lib/soundboard/unlocks";
 import { isDirectChannel } from "../lib/chat/direct";
 import { parseThreadKey, threadKey } from "../lib/chat/threads";
+import { readMessageLink, stripMessageLink } from "../lib/chat/messageLink";
+import { clearCallPings, receiveCallPing, useCallPings } from "../lib/call/pings";
 import { levelFor } from "../lib/notify/levels";
 import { getNotifyPrefs, onNotifyPrefsChange, resetNotifyPrefs, setNotifyPrefs } from "../lib/notify/prefsStore";
 import { runChatStream } from "../lib/chat/stream";
@@ -19,6 +21,8 @@ const PAGE_SIZE = 50;
 
 // O cartão de lembrete só é baixado na primeira vez que um lembrete dispara.
 const ReminderAlerts = lazy(() => import("./chat/ReminderAlerts"));
+// O convite "fulano te chamou para #canal" também só é baixado quando o primeiro chega.
+const CallPingAlerts = lazy(() => import("./call/CallPingAlerts"));
 
 /** A mesma conta do servidor, para mostrar a reação antes de ele responder. */
 function applyLocalReaction(list: ChatReaction[], emoji: string, userId: string, on: boolean): ChatReaction[] {
@@ -118,6 +122,7 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
   const store = useMemo(() => new ChatStore(), []);
   const [openChannelId, setOpenChannelId] = useState<string | null>(null);
   const hasFiredReminders = useSyncExternalStore(store.subscribe, () => store.getFiredReminders().length > 0);
+  const hasCallPings = useCallPings().length > 0;
 
   useEffect(() => {
     store.setSelf(user.id);
@@ -126,7 +131,10 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
   // A Central de notificações guarda o histórico por conta, neste navegador.
   useEffect(() => {
     setNotificationOwner(user.id);
-    return () => setNotificationOwner(null);
+    return () => {
+      setNotificationOwner(null);
+      clearCallPings(); // ao sair da conta, nenhum convite fica para a próxima pessoa
+    };
   }, [user.id]);
 
   // Som de notificação (só toca se a pessoa ligou em Configurações → Sons). No app desktop (Tauri), com a janela
@@ -173,13 +181,12 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
   // Clicar num aviso (com o app fechado ou em segundo plano) abre o canal dele: o service worker manda o canal por mensagem,
   // ou, se o app estava fechado, pela URL (?canal=).
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const fromUrl = params.get("canal");
+    const fromUrl = readMessageLink(window.location.search);
     if (fromUrl) {
-      setOpenChannelId(fromUrl);
-      params.delete("canal");
-      const query = params.toString();
-      window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+      setOpenChannelId(fromUrl.channelId);
+      // Link de mensagem (?canal=...&msg=...): depois de abrir o canal, rola até ela.
+      if (fromUrl.messageId !== null) store.requestJump(fromUrl.channelId, fromUrl.messageId);
+      window.history.replaceState(null, "", `${window.location.pathname}${stripMessageLink(window.location.search)}${window.location.hash}`);
     }
     // App Android: tocar num aviso com o app já aberto chega como evento da ponte.
     const onAndroidOpen = (event: Event) => {
@@ -197,7 +204,7 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       window.removeEventListener(ANDROID_OPEN_CHANNEL_EVENT, onAndroidOpen);
       navigator.serviceWorker.removeEventListener("message", onMessage);
     };
-  }, []);
+  }, [store]);
 
   // App Android com aviso ligado: mantém o token do FCM em dia (o Firebase o renova de vez em quando).
   useEffect(() => (user.kind === "user" ? watchNativePush() : undefined), [user.kind]);
@@ -228,6 +235,10 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         onReminder: (reminder) => {
           store.receiveReminder(reminder);
           announceReminder(reminder);
+        },
+        onCallPing: (ping) => {
+          receiveCallPing(ping);
+          playSound("notify"); // respeita Não perturbar, Horário silencioso e a chave do som de aviso
         },
         onDisconnected: () => store.setConnection("offline"),
       },
@@ -388,6 +399,11 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       {hasFiredReminders && (
         <Suspense fallback={null}>
           <ReminderAlerts />
+        </Suspense>
+      )}
+      {hasCallPings && (
+        <Suspense fallback={null}>
+          <CallPingAlerts />
         </Suspense>
       )}
     </ChatContext.Provider>

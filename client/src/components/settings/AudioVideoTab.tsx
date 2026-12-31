@@ -3,6 +3,10 @@ import { useMaybeRoomContext } from "@livekit/components-react";
 import { supportsOutputSelection, useMediaDevices } from "../../hooks/useMediaDevices";
 import { useSettings } from "../../hooks/useSettings";
 import { useNoiseFilterState, type NoiseFilterState } from "../../lib/audio/noiseFilterStatus";
+import CameraTest from "./CameraTest";
+import MicTest from "./MicTest";
+import JoinMutedSection from "./JoinMutedSection";
+import PushToTalkSection from "./PushToTalkSection";
 import SoundsSection from "./SoundsSection";
 import {
   toAudioProcessing,
@@ -80,14 +84,17 @@ export default function AudioVideoTab() {
       )}
 
       <section className="space-y-4">
-        <DeviceSelect
-          id="setting-microphone"
-          label="Microfone"
-          fallbackName="Microfone"
-          devices={microphone.devices}
-          value={microphone.selectedId}
-          onChange={(id) => void chooseDevice("audioinput", id)}
-        />
+        <div>
+          <DeviceSelect
+            id="setting-microphone"
+            label="Microfone"
+            fallbackName="Microfone"
+            devices={microphone.devices}
+            value={microphone.selectedId}
+            onChange={(id) => void chooseDevice("audioinput", id)}
+          />
+          <MicTest deviceId={microphone.selectedId || null} />
+        </div>
 
         <div>
           <DeviceSelect
@@ -116,6 +123,7 @@ export default function AudioVideoTab() {
             value={camera.selectedId}
             onChange={(id) => void chooseDevice("videoinput", id)}
           />
+          <CameraTest deviceId={camera.selectedId || null} />
           {camera.devices.length > 0 && !camera.hasLabels && (
             <button
               type="button"
@@ -177,6 +185,10 @@ export default function AudioVideoTab() {
           cortada, desligue a supressão de ruído do navegador (a de cima) e deixe só a avançada.
         </p>
       </section>
+
+      <PushToTalkSection />
+
+      <JoinMutedSection />
 
       <SoundsSection />
     </div>

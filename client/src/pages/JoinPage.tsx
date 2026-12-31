@@ -23,13 +23,16 @@ interface JoinPageProps {
   notice?: string | null;
   /** Chamado depois de mostrar o aviso, para ele não voltar a aparecer. */
   onNoticeShown?: () => void;
+  /** Aviso neutro (ex.: quanto tempo durou a chamada que acabou de terminar). */
+  info?: string | null;
+  onInfoShown?: () => void;
 }
 
 /**
  * Lobby em tela cheia: o horizonte no alto (constelações e canais), a tela de boas-vindas no meio
  * (com os canais da constelação em cartões) e o dock flutuante embaixo.
  */
-export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPageProps) {
+export default function JoinPage({ user, onJoin, notice, onNoticeShown, info, onInfoShown }: JoinPageProps) {
   const { logout } = useAuth();
   // Vindo de uma chamada, o app estava esmaecido (fadeOutApp); o lobby entra com fade.
   useEffect(() => clearLeaving(), []);
@@ -69,6 +72,12 @@ export default function JoinPage({ user, onJoin, notice, onNoticeShown }: JoinPa
     show(notice, "error");
     onNoticeShown?.();
   }, [notice, onNoticeShown, show]);
+
+  useEffect(() => {
+    if (!info) return;
+    show(info, "info");
+    onInfoShown?.();
+  }, [info, onInfoShown, show]);
 
   // Erros de entrada na sala aparecem como aviso passageiro.
   useEffect(() => {

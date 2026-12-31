@@ -24,6 +24,10 @@ export interface ConstellationMenuActions {
 
 interface Props extends ConstellationMenuActions {
   group: Group;
+  /** Lugar da constelação na coluna (0 = primeira) e quantas há; `onMove` troca de lugar (-1 sobe, +1 desce). */
+  index: number;
+  total: number;
+  onMove: (delta: number) => void;
   /** Onde abrir (posição do clique, em pixels da janela). */
   x: number;
   y: number;
@@ -70,7 +74,7 @@ function Item({
  * ali: quem manda vê convidar, editar, membros e criar canal; quem só participa vê apelido e sair. As ações perigosas pedem
  * um segundo clique. Fecha com Esc, clicando fora ou ao escolher; as setas percorrem os itens.
  */
-export default function ConstellationContextMenu({ group, x, y, user, onInvite, onEdit, onManageMembers, onNickname, onCreateChannel, onRoles, onChanged, onClose }: Props) {
+export default function ConstellationContextMenu({ group, index, total, onMove, x, y, user, onInvite, onEdit, onManageMembers, onNickname, onCreateChannel, onRoles, onChanged, onClose }: Props) {
   const { store } = useChat();
   const muted = useMutedGroups();
   const mutedUntil = group.id in muted ? muted[group.id] : null;
@@ -195,6 +199,17 @@ export default function ConstellationContextMenu({ group, x, y, user, onInvite, 
               <p className="px-2.5 pb-1 pt-0.5 text-[11px] leading-snug text-gray-400">As mensagens novas não contam como não lidas neste aparelho.</p>
             </div>
           )}
+        </>
+      )}
+
+      {total > 1 && (
+        <>
+          <Item disabled={index <= 0} icon={<ChevronDownIcon className="h-4 w-4 rotate-180" />} onClick={() => choose(() => onMove(-1))}>
+            Mover para cima
+          </Item>
+          <Item disabled={index < 0 || index >= total - 1} icon={<ChevronDownIcon className="h-4 w-4" />} onClick={() => choose(() => onMove(1))}>
+            Mover para baixo
+          </Item>
         </>
       )}
 

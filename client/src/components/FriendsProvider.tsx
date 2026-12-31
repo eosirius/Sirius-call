@@ -9,7 +9,9 @@ import {
   markDirectRead,
   removeFriendRelation,
   sendFriendRequest,
+  setAutoAway,
   setFriendPresence,
+  setCustomStatus as setFriendCustomStatus,
   unblockPerson,
   type AuthUser,
   type FriendsOverview,
@@ -111,7 +113,17 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
   const setPresence = useCallback(async (presence: Presence, minutes?: number) => {
     const saved = await setFriendPresence(presence, minutes);
     setSelfPresence(saved.presence);
-    setOverview((current) => (current ? { ...current, presence: saved.presence, presenceUntil: saved.presenceUntil } : current));
+    setOverview((current) => (current ? { ...current, presence: saved.presence, presenceUntil: saved.presenceUntil, presenceAuto: false } : current));
+  }, []);
+
+  const autoAway = useCallback(async (kind: "away" | "back") => {
+    const saved = await setAutoAway(kind);
+    setOverview((current) => (current ? { ...current, presence: saved.presence, presenceAuto: saved.presenceAuto, presenceUntil: null } : current));
+  }, []);
+
+  const saveCustomStatus = useCallback(async (text: string, emoji: string | null, minutes?: number) => {
+    const saved = await setFriendCustomStatus(text, emoji, minutes);
+    setOverview((current) => (current ? { ...current, customStatus: saved.customStatus, customStatusUntil: saved.customStatusUntil } : current));
   }, []);
 
   // O servidor é quem manda: o modo vigente (já sem o que venceu) vai para o "não perturbe" que silencia som e aviso.
@@ -183,11 +195,13 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
       block,
       unblock,
       setPresence,
+      autoAway,
+      setCustomStatus: saveCustomStatus,
       markRead,
       answerMessageRequest: answerRequest,
       friendOfChannel: (channelId) => overview?.friends.find((f) => f.dm.channelId === channelId) ?? null,
     }),
-    [enabled, overview, refresh, request, accept, remove, block, unblock, setPresence, markRead, answerRequest]
+    [enabled, overview, refresh, request, accept, remove, block, unblock, setPresence, autoAway, saveCustomStatus, markRead, answerRequest]
   );
 
   return <FriendsContext.Provider value={value}>{children}</FriendsContext.Provider>;

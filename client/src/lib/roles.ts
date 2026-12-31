@@ -1,6 +1,6 @@
 // Cargos de uma constelação, do lado do app. O servidor é quem decide (server/src/groups/roles.ts):
 // aqui só ficam os nomes, o nível (para esconder botões que não fariam nada) e atalhos para ler `group.permissions`.
-import type { CustomRole, Group, Permission, Role } from "./api";
+import type { Channel, CustomRole, Group, Permission, Role } from "./api";
 
 /** Como cada cargo aparece na tela. */
 export const ROLE_LABEL: Record<Role, string> = {
@@ -18,6 +18,23 @@ export function roleRank(role: Role | null): number {
 /** O cargo atual pode fazer isto? (A lista vem pronta do servidor.) */
 export function can(group: Group | null | undefined, permission: Permission): boolean {
   return !!group && group.permissions.includes(permission);
+}
+
+/**
+ * Canais: o servidor só manda os canais que a pessoa enxerga (server/src/groups/channelAccess.ts), então estar na lista já é "ver" e "entrar".
+ * Escrever também exige "chat.send"; gerir (editar, privacidade, apagar) exige "channels.edit". O servidor confere tudo de novo.
+ */
+export function canViewChannel(group: Group | null | undefined, channel: Pick<Channel, "id">): boolean {
+  return !!group && group.channels.some((c) => c.id === channel.id);
+}
+export function canJoinChannel(group: Group | null | undefined, channel: Pick<Channel, "id">): boolean {
+  return canViewChannel(group, channel);
+}
+export function canSendInChannel(group: Group | null | undefined, channel: Pick<Channel, "id">): boolean {
+  return canViewChannel(group, channel) && can(group, "chat.send");
+}
+export function canManageChannel(group: Group | null | undefined, channel: Pick<Channel, "id">): boolean {
+  return canViewChannel(group, channel) && can(group, "channels.edit");
 }
 
 /** O cargo de alguém que o servidor listou como Comandante ou Oficial; quem não está na lista é Tripulante. */

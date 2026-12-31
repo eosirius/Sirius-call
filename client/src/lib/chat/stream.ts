@@ -1,3 +1,4 @@
+import { parseCallPing, type CallPing } from "../call/pings";
 import { ApiError, openChatStream, type AchievementUnlock, type ChatMessage, type ChatReaction, type DirectCallEnd, type DirectCallEvent, type DirectCallView, type EventView, type PollView, type ReminderView } from "../api";
 import { createSseParser, type SseEvent } from "./sse";
 
@@ -13,7 +14,8 @@ export type ChatEvent =
   | { type: "unlock"; unlock: AchievementUnlock }
   | { type: "poll"; channelId: string; messageId: number; poll: PollView }
   | { type: "event"; channelId: string; messageId: number; event: EventView }
-  | { type: "reminder"; reminder: ReminderView };
+  | { type: "reminder"; reminder: ReminderView }
+  | { type: "call-ping"; ping: CallPing };
 
 function isPoll(value: unknown): value is PollView {
   if (typeof value !== "object" || value === null) return false;
@@ -83,6 +85,10 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
     const d = data as { channelId?: unknown; messageId?: unknown; event?: unknown } | null;
     return typeof d?.channelId === "string" && typeof d.messageId === "number" && isEvent(d.event) ? { type: "event", channelId: d.channelId, messageId: d.messageId, event: d.event } : null;
   }
+  if (event.event === "call-ping") {
+    const ping = parseCallPing(data);
+    return ping ? { type: "call-ping", ping } : null;
+  }
   if (event.event === "reminder") {
     const reminder = (data as { reminder?: unknown } | null)?.reminder;
     return isReminder(reminder) ? { type: "reminder", reminder: { ...reminder, text: reminder.text.slice(0, 300) } } : null;
@@ -146,6 +152,8 @@ export interface StreamHandlers {
   onEvent: (channelId: string, messageId: number, event: EventView) => void;
   /** Um lembrete seu venceu. */
   onReminder: (reminder: ReminderView) => void;
+  /** Alguém te chamou para uma chamada. */
+  onCallPing: (ping: CallPing) => void;
   onDisconnected: () => void;
 }
 
@@ -197,6 +205,7 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
         else if (event.type === "poll") handlers.onPoll(event.channelId, event.messageId, event.poll);
         else if (event.type === "event") handlers.onEvent(event.channelId, event.messageId, event.event);
         else if (event.type === "reminder") handlers.onReminder(event.reminder);
+        else if (event.type === "call-ping") handlers.onCallPing(event.ping);
         else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions, event.threadId);
         else handlers.onRemoved(event.channelId, event.id, event.threadId);
       });

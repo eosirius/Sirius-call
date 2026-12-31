@@ -6,7 +6,8 @@ import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js"
 import type { DbStore } from "../storage/database.js";
 import type { Presence } from "../storage/types.js";
 import { dmAccess, dmChannelId, dmState, parseDmChannel } from "./dm.js";
-import { areFriends, blocksOf, FRIEND_LIMITS, incomingOf, outgoingOf, presenceOf, presenceUntilOf, visibleMode } from "./friends.js";
+import { customStatusOf, customStatusUntil, type CustomStatusView } from "./customStatus.js";
+import { areFriends, blocksOf, FRIEND_LIMITS, incomingOf, isAutoAway, outgoingOf, presenceOf, presenceUntilOf, visibleMode } from "./friends.js";
 
 /** O recorte do que o LiveKit devolve que interessa aqui: as salas e as identidades conectadas. */
 export interface CallRoom {
@@ -41,6 +42,8 @@ export interface FriendView {
   frame: string | null;
   badge: string | null;
   status: FriendStatus;
+  /** Status personalizado (null se não tem, venceu ou a pessoa está invisível). */
+  customStatus: CustomStatusView | null;
   call: FriendCall | null;
   /** Desde quando são amigos. */
   since: number;
@@ -82,6 +85,11 @@ export interface FriendsOverview {
   presence: Presence;
   /** Quando esse modo vence e eu volto a "online" (ms), ou null se vale até eu mudar. */
   presenceUntil: number | null;
+  /** O "Ausente" atual veio da inatividade (o app volta a Disponível sozinho quando eu mexo). */
+  presenceAuto: boolean;
+  /** O MEU status personalizado e quando vence (ms) ou null. */
+  customStatus: CustomStatusView | null;
+  customStatusUntil: number | null;
   friends: FriendView[];
   /** O máximo de amigos por pessoa (o app mostra "n/100" e bloqueia os botões ao chegar nele). */
   friendLimit: number;
@@ -154,6 +162,7 @@ export function buildFriendsOverview(
         frame: getFrame(db, who),
         badge: getBadge(db, who),
         status,
+        customStatus: hidden ? null : customStatusOf(db, id),
         call: room ? callFor(db, me, room) : null,
         since: f.acceptedAt ?? f.createdAt,
         dm: {
@@ -207,6 +216,9 @@ export function buildFriendsOverview(
   return {
     presence: presenceOf(db, me),
     presenceUntil: presenceUntilOf(db, me),
+    presenceAuto: isAutoAway(db, me),
+    customStatus: customStatusOf(db, me),
+    customStatusUntil: customStatusUntil(db, me),
     friends,
     friendLimit: FRIEND_LIMITS.friends,
     incoming: incoming.sort((x, y) => y.at - x.at),

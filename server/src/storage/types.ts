@@ -29,6 +29,12 @@ export interface UserRecord {
   presence?: Presence;
   /** Quando o modo acima vence e a pessoa volta a "online" (ms desde 1970). Sem o campo = até ela mudar. */
   presenceUntil?: number;
+  /** O "idle" (Ausente) veio da inatividade, não de uma escolha da pessoa: só então o app volta a "online" sozinho quando ela mexe. Qualquer troca manual apaga. */
+  presenceAuto?: boolean;
+  /** Mensagens salvas (lista pessoal, chat/saved.ts): só o endereço; o texto é lido na hora. Sem o campo = nenhuma. */
+  savedMessages?: SavedMessageRecord[];
+  /** Status personalizado (texto curto + emoji, com prazo opcional): friends/customStatus.ts. Sem o campo = sem status. */
+  customStatus?: CustomStatusRecord;
   /** E-mail de recuperação, sempre em minúsculas e único entre as contas. Só entra aqui depois de confirmado por código. Opcional: sem ele a conta entra só com usuário e senha. */
   email?: string | null;
   /** Quando o e-mail foi confirmado. Presente sempre que `email` está. */
@@ -47,6 +53,12 @@ export interface UserRecord {
   nameChangedAt?: number | null;
   /** Verificação em duas etapas (app autenticador). Sem o campo ou null = desligada. */
   totp?: TotpRecord | null;
+  /** "Sobre mim": texto curto do perfil (até 190 caracteres), visível a quem divide uma constelação com a pessoa. Veja profile/bio.ts. */
+  bio?: string;
+  /** Aniversário (só dia e mês, sem ano), visível a quem divide uma constelação com a pessoa. Opcional, sem migração. Veja profile/birthday.ts. */
+  birthday?: { day: number; month: number };
+  /** Notas privadas sobre outras contas (id -> texto até 256). Só o dono lê; opcional, sem migração. Veja friends/notes.ts. */
+  notes?: Record<string, string>;
   /** Quanto a pessoa quer ser avisada (por conversa direta, constelação e canal). Sem o campo = tudo. */
   notify?: NotifyPrefs;
   /** Aparelhos que receberão aviso mesmo com o app fechado (Web Push). */
@@ -64,6 +76,14 @@ export interface NotifyPrefs {
   groups: Record<string, NotifyLevel>;
   /** Por canal (id do canal); vale mais que o da constelação. */
   channels: Record<string, NotifyLevel>;
+  /** Horário silencioso (opcional: ausente = desligado). */
+  quiet?: QuietHours;
+}
+
+/** Faixa do dia sem avisos, em minutos desde a meia-noite (horário de Brasília). `from` > `to` passa da meia-noite. */
+export interface QuietHours {
+  from: number;
+  to: number;
 }
 
 /** Um app nativo inscrito para aviso: o token que o FCM (Android) ou o APNs (iOS) deu ao aparelho. */
@@ -204,16 +224,51 @@ export interface SessionRecord {
 }
 
 /** Um canal de voz dentro de um grupo. Cada canal é uma sala de chamada. */
+/** Uma mensagem que a pessoa salvou para ler depois. */
+export interface SavedMessageRecord {
+  channelId: string;
+  messageId: number;
+  savedAt: number;
+}
+
+/** Status personalizado de uma conta. `until` (ms) = quando some sozinho; sem ele vale até a pessoa mudar ou apagar. */
+export interface CustomStatusRecord {
+  text: string;
+  emoji: string | null;
+  until?: number;
+}
+
 export interface ChannelRecord {
   id: string;
   name: string;
   createdAt: number;
   /** Modo lento: intervalo mínimo (ms) entre mensagens de cada pessoa neste canal. Sem o campo ou 0 = desligado. */
   slowmodeMs?: number;
-  /** Tipo do canal: sem o campo = canal comum (chamada de voz + chat); "stage" = canal de palco (groups/stage.ts). */
-  type?: "stage";
+  /**
+   * Tipo do canal: sem o campo = canal de voz (chamada + o chat embutido dele); "stage" = canal de palco (groups/stage.ts);
+   * "text" = canal SÓ de texto (sem chamada), com chat próprio (groups/channelAccess.ts).
+   */
+  type?: "stage" | "text";
+  /** Só em canal de texto: o canal de voz ou de palco a que ele é vinculado ("Chat do canal de voz"). Vinculado herda a privacidade pública. */
+  linkedChannelId?: string;
+  /** Só em canal de texto sem vínculo: privado = só o Comandante, os Oficiais, quem pode gerir canais e quem tem um cargo de `allowedRoles`. */
+  private?: boolean;
+  /** Ids de cargos personalizados que enxergam o canal privado (vazio = só a equipe). Cargos apagados saem daqui. */
+  allowedRoles?: string[];
   /** Só nos canais de palco: tópico, fila de "levantar mão" e quem fala. */
   stage?: StageRecord;
+  /** Só em canal de voz: máximo de PESSOAS na chamada (2 a 99). Sem o campo = sem limite. Quem pode tirar gente da chamada entra mesmo cheio. */
+  userLimit?: number;
+  /** Tópico curto do chat (até `CHANNEL_TOPIC_MAX` caracteres), mostrado no alto do chat. Canais de palco usam o tópico do palco. */
+  chatTopic?: string;
+  /** Categoria (pasta) do canal na barra lateral: id em `GroupRecord.categories`. Sem o campo = fora de categoria. Só organização, não muda acesso. */
+  categoryId?: string;
+}
+
+/** Uma categoria de canais. A ordem do array `GroupRecord.categories` é a ordem na barra lateral. */
+export interface CategoryRecord {
+  id: string;
+  name: string;
 }
 
 /**
@@ -289,6 +344,8 @@ export interface AutomodRecord {
 export interface GroupRecord {
   id: string;
   name: string;
+  /** Categorias de canais (groups/categories.ts), na ordem da barra lateral. Sem o campo = nenhuma; sem migração. */
+  categories?: CategoryRecord[];
   /** Webhooks de entrada dos canais (groups/webhooks.ts). Sem o campo = nenhum; sem migração. */
   webhooks?: WebhookRecord[];
   /** Id da conta que criou e administra o grupo. */
@@ -428,6 +485,9 @@ export type AuditAction =
   | "channel.create"
   | "channel.delete"
   | "channel.rename"
+  | "channel.privacy"
+  | "channel.reorder"
+  | "category.edit"
   | "role.create"
   | "role.edit"
   | "role.delete"

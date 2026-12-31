@@ -1,8 +1,10 @@
 import Presence from "../Presence";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { createChannel, type Channel, type Group, type Participant } from "../../lib/api";
+import { categorySections, isTextOnly, textRowTitle } from "../../lib/channels";
 import { can } from "../../lib/roles";
+import ChannelGlyph from "./ChannelGlyph";
 import { useChannelMenu } from "./ChannelContextMenu";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
@@ -78,6 +80,33 @@ function ChatButton({ channelId, name, threads, onMenu }: { channelId: string; n
   );
 }
 
+/** Canal só de texto na faixa do celular: não tem chamada, então a pílula abre o chat (cadeado = privado, elo = vinculado a uma voz). */
+function TextPill({ group, channel, onMenu }: { group: Group; channel: Channel; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
+  const { openChannelId, openChat, closeChat } = useChat();
+  const unread = useUnread(channel.id);
+  const open = openChannelId === channel.id;
+  return (
+    <button
+      type="button"
+      onClick={() => (open ? closeChat() : openChat(channel.id))}
+      onContextMenu={onMenu}
+      aria-haspopup="menu"
+      aria-pressed={open}
+      aria-label={`Chat de ${channel.name}${channel.private ? " (canal privado)" : ""}${unread > 0 ? ` (${unread} ${unread === 1 ? "nova" : "novas"})` : ""}`}
+      title={textRowTitle(group, channel)}
+      className={`${pillBase} ${open ? pillCurrent : pillIdle}`}
+    >
+      <ChannelGlyph channel={channel} chat />
+      <span className="max-w-[10rem] truncate font-medium">{channel.name}</span>
+      {unread > 0 && (
+        <span aria-hidden="true" className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </button>
+  );
+}
+
 /** A dica da pílula: quem está no canal; num palco, o tópico vem na frente. */
 function stripTitle(channel: Channel): string | undefined {
   const who = channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : null;
@@ -125,7 +154,22 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
           </li>
         )}
 
-        {group?.channels.map((channel) => {
+        {group && categorySections(group, group.channels, false).map((section) => (
+          <Fragment key={section.category?.id ?? "soltos"}>
+            {section.category && (
+              // No celular a categoria é só um rótulo na faixa (sem recolher): separa os grupos de canais.
+              <li role="presentation" className="shrink-0 pl-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400" title={`Categoria ${section.category.name}`}>
+                <span className="inline-block max-w-[7rem] truncate align-bottom">{section.category.name}</span>
+              </li>
+            )}
+            {section.channels.map((channel) => {
+          if (isTextOnly(channel)) {
+            return (
+              <li key={channel.id} className="shrink-0">
+                <TextPill group={group} channel={channel} onMenu={(e) => channelMenu.open(e, channel)} />
+              </li>
+            );
+          }
           const current = currentRoom !== undefined && channel.room === currentRoom;
           return (
             <li key={channel.id} className="flex shrink-0 items-center gap-1">
@@ -152,7 +196,9 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
               <ChatButton channelId={channel.id} name={channel.name} threads={channel.activeThreads ?? 0} onMenu={(e) => channelMenu.open(e, channel)} />
             </li>
           );
-        })}
+            })}
+          </Fragment>
+        ))}
       </ul>
 
       {group && can(group, "channels.create") && (

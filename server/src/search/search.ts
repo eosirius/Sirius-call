@@ -2,6 +2,7 @@
 // os canais das constelações de que ela participa e as conversas diretas a que ela tem acesso. O texto é comparado sem
 // maiúsculas e sem acentos (search/fold.ts).
 
+import { visibleChannels } from "../groups/channelAccess.js";
 import { isGuestId } from "../auth/sessions.js";
 import { friendIdsOf } from "../friends/friends.js";
 import { dmAccess, dmChannelId } from "../friends/dm.js";
@@ -12,9 +13,11 @@ import type { MessageStore } from "../chat/store.js";
 import type { DbStore } from "../storage/database.js";
 import type { GroupRecord } from "../storage/types.js";
 import { summarizeThread } from "../chat/threadState.js";
-import { foldText, parseQuery, snippetAround } from "./fold.js";
+import { foldText, matchesHas, parseSearch, snippetAround, type SearchFilters } from "./fold.js";
 
 export const SEARCH_LIMITS = { messages: 20, people: 6, channels: 6, roles: 6, threads: 6 } as const;
+/** Com filtro (de:, em:, depois:, antes:, tem:) a busca olha mais mensagens do texto antes de aplicar o filtro. */
+const FILTERED_SCAN = 400;
 
 export interface MessageHit {
   id: number;
@@ -81,6 +84,8 @@ export interface SearchResult {
   channels: ChannelHit[];
   roles: RoleHit[];
   threads: ThreadHit[];
+  /** Os filtros entendidos na busca (some quando não há filtro). Com filtro só vêm mensagens. */
+  filters?: SearchFilters;
 }
 
 const EMPTY = (query: string): SearchResult => ({ query, messages: [], people: [], channels: [], roles: [], threads: [] });
@@ -98,17 +103,19 @@ function memberName(db: DbStore, group: GroupRecord, id: string): { name: string
  * Texto curto demais (menos de 2 letras) devolve tudo vazio.
  */
 export async function searchAll(db: DbStore, store: MessageStore, subjectId: string, rawQuery: unknown, groupId?: string): Promise<SearchResult> {
-  const query = parseQuery(rawQuery);
-  if (!query) return EMPTY(typeof rawQuery === "string" ? rawQuery.trim().slice(0, 64) : "");
+  const parsed = parseSearch(rawQuery);
+  if (!parsed) return EMPTY(typeof rawQuery === "string" ? rawQuery.trim().slice(0, 64) : "");
+  const { text: query, filters, filtered } = parsed;
   const needle = foldText(query);
   const data = db.get();
   const result = EMPTY(query);
+  if (filtered) result.filters = filters;
 
   const groups = listGroupsFor(db, subjectId).filter((g) => !groupId || g.id === groupId);
 
-  // Canais e cargos (nomes).
-  for (const group of groups) {
-    for (const channel of group.channels) {
+  // Canais e cargos (nomes). Com filtro a busca é só de mensagens.
+  for (const group of filtered ? [] : groups) {
+    for (const channel of visibleChannels(group, subjectId)) {
       if (foldText(channel.name).includes(needle) && result.channels.length < SEARCH_LIMITS.channels) {
         result.channels.push({ channelId: channel.id, name: channel.name, groupId: group.id, groupName: group.name });
       }
@@ -123,7 +130,7 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
   // Pessoas: membros das minhas constelações (pelo nome mostrado ou pelo nome da conta) e amigos. Cada pessoa aparece uma vez.
   const seen = new Set<string>([subjectId]);
   const friends = new Set(isGuestId(subjectId) ? [] : friendIdsOf(db, subjectId));
-  for (const group of groups) {
+  for (const group of filtered ? [] : groups) {
     for (const id of group.memberIds) {
       if (seen.has(id) || result.people.length >= SEARCH_LIMITS.people) continue;
       const names = memberName(db, group, id);
@@ -140,7 +147,7 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
       });
     }
   }
-  if (!groupId) {
+  if (!groupId && !filtered) {
     for (const id of friends) {
       if (seen.has(id) || result.people.length >= SEARCH_LIMITS.people) continue;
       const username = data.users.find((u) => u.id === id)?.username;
@@ -152,7 +159,7 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
 
   // Mensagens: canais das minhas constelações e conversas diretas a que tenho acesso (com conversa de verdade).
   const channelInfo = new Map<string, { name: string; group: GroupRecord | null; peerId: string | null }>();
-  for (const group of groups) for (const channel of group.channels) channelInfo.set(channel.id, { name: channel.name, group, peerId: null });
+  for (const group of groups) for (const channel of visibleChannels(group, subjectId)) channelInfo.set(channel.id, { name: channel.name, group, peerId: null });
   if (!groupId && !isGuestId(subjectId)) {
     const candidates = new Set<string>(friendIdsOf(db, subjectId).map((id) => dmChannelId(subjectId, id)));
     for (const id of Object.keys(data.dms)) candidates.add(id);
@@ -164,10 +171,14 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
     }
   }
 
-  const stored = await store.search([...channelInfo.keys()], needle, SEARCH_LIMITS.messages);
+  // em:canal escolhe os canais antes de procurar (mais barato do que filtrar depois).
+  if (filters.channel !== null) {
+    for (const [id, info] of channelInfo) if (!foldText(info.name).includes(filters.channel)) channelInfo.delete(id);
+  }
+  const stored = await store.search([...channelInfo.keys()], needle, filtered ? FILTERED_SCAN : SEARCH_LIMITS.messages);
   // Tópicos pelo título (só nas constelações: não há tópico em conversa direta).
-  const groupChannels = [...channelInfo.entries()].filter(([, info]) => info.group).map(([id]) => id);
-  for (const parent of await store.searchThreads(groupChannels, needle, SEARCH_LIMITS.threads)) {
+  const groupChannels = filtered ? [] : [...channelInfo.entries()].filter(([, info]) => info.group).map(([id]) => id);
+  for (const parent of filtered ? [] : await store.searchThreads(groupChannels, needle, SEARCH_LIMITS.threads)) {
     const info = channelInfo.get(parent.channelId);
     if (!info?.group || !parent.thread) continue;
     result.threads.push({ id: parent.id, channelId: parent.channelId, channelName: info.name, groupId: info.group.id, groupName: info.group.name, title: parent.thread.title, replies: parent.thread.replies, archived: summarizeThread(parent.thread).archived });
@@ -180,13 +191,16 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
     return titles.get(key) ?? null;
   }
   for (const message of stored) {
+    if (result.messages.length >= SEARCH_LIMITS.messages) break;
     const info = channelInfo.get(message.channelId);
     if (!info) continue;
-    const author = isGuestId(message.authorId)
-      ? message.authorName
-      : info.group
-        ? nameInGroup(info.group, message.authorId, data.users.find((u) => u.id === message.authorId)?.username ?? message.authorName)
-        : (data.users.find((u) => u.id === message.authorId)?.username ?? message.authorName);
+    if (filters.after !== null && message.createdAt < filters.after) continue;
+    if (filters.before !== null && message.createdAt >= filters.before) continue;
+    if (!matchesHas(filters.has, message.body, Boolean(message.pinnedAt))) continue;
+    const realName = isGuestId(message.authorId) ? message.authorName : (data.users.find((u) => u.id === message.authorId)?.username ?? message.authorName);
+    const author = isGuestId(message.authorId) ? message.authorName : info.group ? nameInGroup(info.group, message.authorId, realName) : realName;
+    // de:nome vale para o nome mostrado na constelação (apelido) e para o nome da conta.
+    if (filters.from !== null && !foldText(author).includes(filters.from) && !foldText(realName).includes(filters.from)) continue;
     result.messages.push({
       id: message.id,
       channelId: message.channelId,

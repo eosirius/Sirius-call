@@ -2,8 +2,9 @@ import { useRoomContext } from "@livekit/components-react";
 import { RoomEvent } from "livekit-client";
 import { useEffect, useMemo, useState } from "react";
 import { useCallSignals } from "../../hooks/useCallSignals";
-import { BASIC_SOUNDS, EARNED_SOUND_LIST, type BoardSound } from "../../lib/soundboard/catalog";
+import { BASIC_SOUNDS, EARNED_SOUND_LIST, boardSound, canUseSound, type BoardSound } from "../../lib/soundboard/catalog";
 import { lockedHint } from "../../lib/soundboard/hints";
+import { noteSoundPlayed, usableRecent, useRecentSounds } from "../../lib/soundboard/recent";
 import { setBoardSettings, useBoardSettings } from "../../lib/soundboard/settings";
 import { refreshSoundUnlocks, useSoundUnlocks } from "../../lib/soundboard/unlocks";
 
@@ -55,6 +56,7 @@ export default function Soundboard() {
   const settings = useBoardSettings();
   const canSpeak = useCanSpeak();
   const unlocks = useSoundUnlocks();
+  const recentIds = useRecentSounds();
   const [hint, setHint] = useState<string | null>(null);
   const [showEarned, setShowEarned] = useState(true);
 
@@ -64,6 +66,16 @@ export default function Soundboard() {
 
   const byId = useMemo(() => new Map(unlocks.states.map((state) => [state.id, state])), [unlocks.states]);
   const openCount = EARNED_SOUND_LIST.filter((sound) => unlocks.unlocked.has(sound.id)).length;
+
+  // Os últimos que soltei, só os que ainda posso tocar.
+  const recent = usableRecent(recentIds, (id) => canUseSound(id, unlocks.unlocked))
+    .map((id) => boardSound(id))
+    .filter((sound): sound is BoardSound => sound !== null);
+
+  function play(sound: BoardSound) {
+    playBoard(sound.id);
+    noteSoundPlayed(sound.id);
+  }
 
   function tapLocked(sound: BoardSound) {
     const state = byId.get(sound.id);
@@ -80,9 +92,19 @@ export default function Soundboard() {
       <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Efeitos sonoros</p>
       {canSpeak ? (
         <>
+          {recent.length > 0 && (
+            <div role="group" aria-label="Tocados por último" className="mb-1.5">
+              <p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Tocados por último</p>
+              <div className="grid grid-cols-4 gap-1">
+                {recent.map((sound) => (
+                  <SoundButton key={sound.id} sound={sound} locked={false} onPlay={() => play(sound)} onLockedTap={() => undefined} />
+                ))}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-4 gap-1">
             {BASIC_SOUNDS.map((sound) => (
-              <SoundButton key={sound.id} sound={sound} locked={false} onPlay={() => playBoard(sound.id)} onLockedTap={() => undefined} />
+              <SoundButton key={sound.id} sound={sound} locked={false} onPlay={() => play(sound)} onLockedTap={() => undefined} />
             ))}
           </div>
           <button
@@ -103,7 +125,7 @@ export default function Soundboard() {
                   key={sound.id}
                   sound={sound}
                   locked={!unlocks.unlocked.has(sound.id)}
-                  onPlay={() => playBoard(sound.id)}
+                  onPlay={() => play(sound)}
                   onLockedTap={() => tapLocked(sound)}
                 />
               ))}

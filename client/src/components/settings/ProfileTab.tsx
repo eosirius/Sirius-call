@@ -10,6 +10,8 @@ import { prepareAvatarPhoto, prepareBannerPhoto } from "../../lib/avatars/resize
 import { unlockHint } from "../../lib/collection";
 import AvatarPicker, { type HeroRewards } from "../profile/AvatarPicker";
 import BannerPicker from "../profile/BannerPicker";
+import BioSection from "../profile/BioSection";
+import BirthdaySection from "../profile/BirthdaySection";
 import ProfileCard from "../profile/ProfileCard";
 import PreviewDialog from "./PreviewDialog";
 
@@ -98,6 +100,9 @@ export default function ProfileTab() {
           }
         />
       </section>
+
+      {isAccount && <BioSection />}
+      {isAccount && <BirthdaySection />}
 
       <section aria-labelledby="orion-title" className="space-y-2">
         <h3 id="orion-title" className="text-xs font-semibold uppercase text-gray-400">

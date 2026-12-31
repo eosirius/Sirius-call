@@ -1,6 +1,7 @@
 import type { DbStore } from "../storage/database.js";
-import type { NotifyLevel, NotifyPrefs, UserRecord } from "../storage/types.js";
+import type { NotifyLevel, NotifyPrefs, QuietHours, UserRecord } from "../storage/types.js";
 import { findChannelForMember } from "../groups/groups.js";
+import { parseQuiet } from "./quiet.js";
 
 export const DEFAULT_NOTIFY: NotifyPrefs = { dm: "all", groups: {}, channels: {} };
 
@@ -30,6 +31,8 @@ export interface PrefsPatch {
   /** id -> nível; `null` volta ao padrão. */
   groups?: Record<string, NotifyLevel | null>;
   channels?: Record<string, NotifyLevel | null>;
+  /** Horário silencioso; `null` desliga. */
+  quiet?: QuietHours | null;
 }
 
 /**
@@ -38,8 +41,14 @@ export interface PrefsPatch {
  */
 export function parsePatch(db: DbStore, userId: string, body: unknown): PrefsPatch | string {
   if (typeof body !== "object" || body === null) return "Pedido inválido.";
-  const input = body as { dm?: unknown; groups?: unknown; channels?: unknown };
+  const input = body as { dm?: unknown; groups?: unknown; channels?: unknown; quiet?: unknown };
   const out: PrefsPatch = {};
+
+  if (input.quiet !== undefined) {
+    const quiet = parseQuiet(input.quiet);
+    if (typeof quiet === "string") return quiet;
+    out.quiet = quiet;
+  }
 
   if (input.dm !== undefined) {
     if (!isLevel(input.dm)) return "Nível inválido para as mensagens diretas.";
@@ -101,6 +110,8 @@ export async function applyPatch(db: DbStore, userId: string, patch: PrefsPatch)
     groups: merged(before.groups, patch.groups),
     channels: merged(before.channels, patch.channels),
   };
+  const quiet = patch.quiet === undefined ? before.quiet : (patch.quiet ?? undefined);
+  if (quiet) next.quiet = quiet;
   await db.update(() => {
     user.notify = next;
   });

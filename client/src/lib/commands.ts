@@ -1,3 +1,4 @@
+import { isTextOnly, voiceChannels } from "./channels";
 import type { Channel, Group } from "./api";
 import { can } from "./roles";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
@@ -41,13 +42,46 @@ export interface CommandContext {
   editGroup?: (group: Group) => void;
   /** Abre a tela detalhada de membros (só aparece para quem tem a permissão). */
   manageMembers?: () => void;
+  /** A pessoa tem conta (não é convidado): só então aparecem os atalhos das abas que são só de conta (Conta e segurança). */
+  isAccount?: boolean;
+  /** Troca o status (só contas). Sem isso os comandos de status não aparecem. */
+  setStatus?: (presence: StatusShortcutMode, minutes?: number) => void;
   /** Abre a lista de amigos (só contas). */
   openFriends?: () => void;
   /** Os amigos, para abrir a conversa direta pela busca. */
   friends?: { id: string; name: string; subtitle: string; open: () => void }[];
+  /** Marca todos os canais como lidos (Shift+Esc). Sem isso o comando não aparece. */
+  markAllRead?: () => void;
+  /** Baixa a conversa do canal de texto aberto em .txt. Só existe com um canal de constelação aberto; o `label` é o nome dele. */
+  exportChat?: { label: string; run: () => void };
   /** Sem isso o comando "Sair da conta" não aparece (dentro da chamada, quem sai é o botão de desligar). */
   logout?: () => void;
 }
+
+export type StatusShortcutMode = "online" | "dnd" | "invisible";
+
+/** Trocar o status direto pela paleta: o tempo (minutos) só vale para Não perturbar; os outros duram até você mudar. */
+export const STATUS_SHORTCUTS: readonly { id: string; presence: StatusShortcutMode; minutes?: number; title: string; subtitle: string; keywords: string }[] = [
+  { id: "dnd-1h", presence: "dnd", minutes: 60, title: "Não perturbar por 1 hora", subtitle: "Sem sons nem avisos até o tempo acabar", keywords: "status silenciar silencio foco concentrar nao perturbar dnd uma hora" },
+  { id: "dnd", presence: "dnd", title: "Não perturbar", subtitle: "Sem sons nem avisos até você mudar o status", keywords: "status silenciar silencio foco concentrar nao perturbar dnd" },
+  { id: "online", presence: "online", title: "Ficar disponível", subtitle: "Volta o status normal", keywords: "status disponivel online voltar normal" },
+  { id: "invisible", presence: "invisible", title: "Ficar invisível", subtitle: "Os outros te veem como offline", keywords: "status invisivel offline esconder" },
+];
+
+/** O aviso depois de trocar o status pela paleta. */
+export function statusNotice(presence: StatusShortcutMode, minutes?: number): string {
+  if (presence === "dnd") return minutes === 60 ? "Não perturbar por 1 hora." : minutes ? `Não perturbar por ${minutes} min.` : "Não perturbar ligado.";
+  return presence === "invisible" ? "Você está invisível." : "Você está disponível.";
+}
+
+/** Um atalho da paleta para cada aba das Configurações que ainda não tinha o seu (perfil, temas e áudio/vídeo já têm). */
+export const SETTINGS_SHORTCUTS: readonly { tab: SettingsTabId; title: string; subtitle: string; keywords: string; accountOnly?: boolean }[] = [
+  { tab: "account", title: "Conta e segurança", subtitle: "Senha, e-mail, celular, verificação em duas etapas e sessões", keywords: "senha trocar email e-mail celular telefone 2fa duas etapas autenticador sessoes dispositivos usuario nome conta seguranca", accountOnly: true },
+  { tab: "sounds", title: "Sons do app", subtitle: "Efeitos, volume, notificação sonora e soundboard", keywords: "sons efeitos volume notificacao som aviso pacote soundboard audio" },
+  { tab: "collection", title: "Coleção e conquistas", subtitle: "Conquistas, banners, molduras, avatares, selos e figurinhas", keywords: "colecao conquistas banners molduras avatares selos figurinhas premios progresso" },
+  { tab: "app", title: "Aplicativo", subtitle: "Instalar no celular, baixar para Windows, atualizações e tutorial", keywords: "instalar baixar app aplicativo windows android apk iniciar com o sistema atualizar tutorial rever" },
+  { tab: "screen", title: "Transmissão de tela", subtitle: "Qualidade, assistir automático e silenciar avisos ao transmitir", keywords: "tela compartilhar transmitir transmissao qualidade fps assistir automatico animacoes desempenho" },
+];
 
 /** Tira acentos e maiúsculas: "Constelação" e "constelacao" se encontram. */
 export function normalizeText(text: string): string {
@@ -65,8 +99,9 @@ function peopleText(count: number): string {
 export function buildCommands(ctx: CommandContext): Command[] {
   const commands: Command[] = [];
 
+  // Entrar numa chamada: só canais de voz e de palco (canal de texto não tem chamada).
   const channelCommands = (group: Group): Command[] =>
-    group.channels.map((channel) => {
+    voiceChannels(group).map((channel) => {
       const here = ctx.currentRoom !== undefined && channel.room === ctx.currentRoom;
       const online = channel.participants.length;
       return {
@@ -89,8 +124,8 @@ export function buildCommands(ctx: CommandContext): Command[] {
       ? group.channels.map((channel) => ({
           id: `chat:${channel.id}`,
           kind: "channel" as const,
-          title: `Chat de ${channel.name}`,
-          subtitle: `${group.name} · mensagens de texto`,
+          title: isTextOnly(channel) ? `#${channel.name}` : `Chat de ${channel.name}`,
+          subtitle: `${group.name} · ${isTextOnly(channel) ? (channel.private ? "canal de texto privado" : "canal de texto") : "mensagens de texto"}`,
           keywords: "chat mensagem mensagens texto conversa escrever",
           glyphSeed: group.id,
           glyphIcon: group.icon,
@@ -150,6 +185,14 @@ export function buildCommands(ctx: CommandContext): Command[] {
       keywords: "tema temas cores escuro azul nebulosa preto branco rosa basico visual aparencia",
       run: () => ctx.openSettings("appearance"),
     },
+    ...SETTINGS_SHORTCUTS.filter((shortcut) => !shortcut.accountOnly || ctx.isAccount).map((shortcut) => ({
+      id: `settings:${shortcut.tab}`,
+      kind: "action" as const,
+      title: shortcut.title,
+      subtitle: `Configurações · ${shortcut.subtitle}`,
+      keywords: shortcut.keywords,
+      run: () => ctx.openSettings(shortcut.tab),
+    })),
     {
       id: "action:add-group",
       kind: "action",
@@ -222,6 +265,42 @@ export function buildCommands(ctx: CommandContext): Command[] {
       subtitle: "Tabela com datas de entrada, convites usados e cargos",
       keywords: "membros gerenciar gestao tabela expulsar banir convite entrada cargo",
       run: ctx.manageMembers,
+    });
+  }
+
+  if (ctx.markAllRead) {
+    commands.push({
+      id: "action:mark-all-read",
+      kind: "action",
+      title: "Marcar tudo como lido",
+      subtitle: "Zera as mensagens não lidas de todos os canais (Shift+Esc)",
+      keywords: "lido lidas ler nao lidas notificacoes limpar zerar mensagens",
+      run: ctx.markAllRead,
+    });
+  }
+
+  const setStatus = ctx.setStatus;
+  if (setStatus) {
+    for (const status of STATUS_SHORTCUTS) {
+      commands.push({
+        id: `status:${status.id}`,
+        kind: "action",
+        title: status.title,
+        subtitle: `Status · ${status.subtitle}`,
+        keywords: status.keywords,
+        run: () => setStatus(status.presence, status.minutes),
+      });
+    }
+  }
+
+  if (ctx.exportChat) {
+    commands.push({
+      id: "action:export-chat",
+      kind: "action",
+      title: "Baixar a conversa deste canal (.txt)",
+      subtitle: `${ctx.exportChat.label} · só o que está carregado neste aparelho`,
+      keywords: "baixar exportar salvar conversa chat historico texto txt arquivo backup download",
+      run: ctx.exportChat.run,
     });
   }
 

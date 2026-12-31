@@ -26,11 +26,15 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: "lembrar", usage: "/lembrar 20min tirar a pizza", description: "Lembrete só seu: 20min, 2h30m, amanhã 9h, 25/12 20:00. Também: /lembrar lista e /lembrar cancelar." },
   { name: "evento", usage: "/evento sexta 20h Noite de jogos | traga o controle", description: "Marca um evento no canal com Vou / Talvez / Não vou. Horário como no /lembrar (sexta 20h, 25/12 20:00, amanhã 9h)." },
   { name: "eventos", usage: "/eventos", description: "Lista os próximos eventos das suas constelações." },
+  { name: "aniversarios", usage: "/aniversarios", description: "Mostra os próximos aniversários de quem está nas suas constelações." },
+  { name: "quem", usage: "/quem [pergunta]", description: "Sorteia uma pessoa deste canal. Ex.: /quem paga a pizza?" },
+  { name: "times", usage: "/times 2 Ana, Bia, Caio, Duda", description: "Sorteia times: o número de times e depois os nomes (separe com |, vírgula ou espaço)." },
+  { name: "ordem", usage: "/ordem Ana, Bia, Caio", description: "Sorteia a ordem em que cada um joga." },
 ];
 
-export const COMMAND_LIMITS = { maxDice: 20, maxSides: 1000, maxModifier: 1000, maxChoices: 20, maxChoiceChars: 100 } as const;
+export const COMMAND_LIMITS = { maxDice: 20, maxSides: 1000, maxModifier: 1000, maxChoices: 20, maxChoiceChars: 100, maxTeams: 8, maxPlayers: 30, maxNameChars: 30, maxQuestionChars: 100 } as const;
 
-export type CommandOutcome = { kind: "none" } | { kind: "replace"; body: string } | { kind: "poll"; poll: NewPoll } | { kind: "event"; event: NewEvent } | { kind: "error"; message: string };
+export type CommandOutcome = { kind: "none" } | { kind: "replace"; body: string } | { kind: "poll"; poll: NewPoll } | { kind: "event"; event: NewEvent } | { kind: "pick"; question: string } | { kind: "error"; message: string };
 
 /**
  * "/lembrar ..." é pessoal: não vira mensagem do canal. A rota o atende ANTES de chamar o envio de mensagens e responde só a quem
@@ -44,6 +48,11 @@ export function reminderArgs(body: string): string | null {
 /** "/eventos" (a lista) também é pessoal: a rota o atende antes do envio, como o /lembrar. */
 export function isEventsListCommand(body: string): boolean {
   return /^\/eventos[ \t]*$/iu.test(body.trim());
+}
+
+/** "/aniversarios" (a lista) também é pessoal: a rota o atende antes do envio. Aceita sem acento. */
+export function isBirthdaysCommand(body: string): boolean {
+  return /^\/anivers[aá]rios[ \t]*$/iu.test(body.trim());
 }
 
 /** Sorteio de 1 a `max`: injetável para o teste. */
@@ -90,6 +99,50 @@ function choose(args: string, rng: Rng): CommandOutcome {
   return { kind: "replace", body: `🎯 escolhi: ${picked} (entre ${options.length} opções)` };
 }
 
+/** Os nomes de "/times" e "/ordem": separados por | ou vírgula; sem nenhum dos dois, por espaço (primeiros nomes). */
+function parseNames(text: string): string[] {
+  const sep = text.includes("|") ? "|" : text.includes(",") ? "," : /\s+/;
+  return text.split(sep).map((s) => s.trim()).filter(Boolean);
+}
+
+/** Embaralha de um jeito justo (Fisher-Yates) com o sorteio do servidor. Não altera a lista de entrada. */
+function shuffled<T>(items: readonly T[], rng: Rng): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = rng(i + 1) - 1;
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function checkNames(names: string[]): string | null {
+  if (names.length > COMMAND_LIMITS.maxPlayers) return `No máximo ${COMMAND_LIMITS.maxPlayers} nomes.`;
+  if (names.some((n) => n.length > COMMAND_LIMITS.maxNameChars)) return `Cada nome tem no máximo ${COMMAND_LIMITS.maxNameChars} caracteres.`;
+  return null;
+}
+
+function teams(args: string, rng: Rng): CommandOutcome {
+  const m = /^(\d{1,2})[ \t]+([\s\S]+)$/.exec(args.trim());
+  if (!m) return { kind: "error", message: "Diga quantos times e os nomes. Exemplo: /times 2 Ana, Bia, Caio, Duda" };
+  const count = Number(m[1]);
+  if (count < 2 || count > COMMAND_LIMITS.maxTeams) return { kind: "error", message: `Dá para sortear de 2 a ${COMMAND_LIMITS.maxTeams} times.` };
+  const names = parseNames(m[2]);
+  const problem = checkNames(names);
+  if (problem) return { kind: "error", message: problem };
+  if (names.length < count) return { kind: "error", message: `Para ${count} times preciso de pelo menos ${count} nomes.` };
+  const groups: string[][] = Array.from({ length: count }, () => []);
+  shuffled(names, rng).forEach((name, i) => groups[i % count].push(name));
+  return { kind: "replace", body: `🏆 times sorteados:\n${groups.map((g, i) => `Time ${i + 1}: ${g.join(", ")}`).join("\n")}` };
+}
+
+function order(args: string, rng: Rng): CommandOutcome {
+  const names = parseNames(args);
+  if (names.length < 2) return { kind: "error", message: "Dê pelo menos dois nomes. Exemplo: /ordem Ana, Bia, Caio" };
+  const problem = checkNames(names);
+  if (problem) return { kind: "error", message: problem };
+  return { kind: "replace", body: `🔀 ordem sorteada:\n${shuffled(names, rng).map((n, i) => `${i + 1}. ${n}`).join("\n")}` };
+}
+
 /**
  * Transforma o texto de um comando de barra. `none` = não é comando (segue como texto), `replace` = este é o texto final,
  * `error` = comando conhecido usado errado (a pessoa vê a mensagem e nada é enviado).
@@ -108,6 +161,15 @@ export function applySlashCommand(body: string, rng: Rng = defaultRng, now: numb
       return { kind: "replace", body: `🪙 deu ${rng(2) === 1 ? "cara" : "coroa"}` };
     case "escolher":
       return choose(args, rng);
+    case "quem": {
+      const question = args.trim().replace(/\s+/g, " ");
+      if ([...question].length > COMMAND_LIMITS.maxQuestionChars) return { kind: "error", message: `A pergunta tem no máximo ${COMMAND_LIMITS.maxQuestionChars} caracteres.` };
+      return { kind: "pick", question };
+    }
+    case "times":
+      return teams(args, rng);
+    case "ordem":
+      return order(args, rng);
     case "me":
       return args ? { kind: "replace", body: `* ${args}` } : { kind: "error", message: "Diga o que você está fazendo. Exemplo: /me dança sem parar" };
     case "shrug":
@@ -126,6 +188,8 @@ export function applySlashCommand(body: string, rng: Rng = defaultRng, now: numb
     }
     case "eventos":
       return { kind: "error", message: "Use /eventos no campo de mensagem de um canal ou conversa." };
+    case "aniversarios":
+      return { kind: "error", message: "Use /aniversarios no campo de mensagem de um canal ou conversa." };
     case "lembrar":
       // A rota atende este comando antes (reminderArgs); chegar aqui é um envio que não passou por ela.
       return { kind: "error", message: "Use /lembrar no campo de mensagem de um canal ou conversa." };

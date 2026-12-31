@@ -30,3 +30,23 @@ export function continuesGroup(previous: ChatMessage | undefined, message: ChatM
     sameDay(new Date(previous.createdAt), new Date(message.createdAt))
   );
 }
+
+const WEEKDAYS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+/** O nome do dia para a linha que separa os dias no chat: "Hoje", "Ontem", "quarta-feira, 24 de dezembro" (com o ano se for de outro ano). */
+export function dayLabel(timestamp: number, now: number = Date.now()): string {
+  const date = new Date(timestamp);
+  const today = new Date(now);
+  if (sameDay(date, today)) return "Hoje";
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (sameDay(date, yesterday)) return "Ontem";
+  const text = `${date.getDate()} de ${MONTHS[date.getMonth()]}`;
+  return date.getFullYear() === today.getFullYear() ? `${WEEKDAYS[date.getDay()]}, ${text}` : `${text} de ${date.getFullYear()}`;
+}
+
+/** Esta mensagem é a primeira do seu dia na lista (então leva a linha com o nome do dia antes)? */
+export function startsNewDay(previous: ChatMessage | undefined, message: ChatMessage): boolean {
+  return !previous || !sameDay(new Date(previous.createdAt), new Date(message.createdAt));
+}

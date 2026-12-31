@@ -128,8 +128,20 @@ export interface Channel {
   activeThreads?: number;
   /** Modo lento do canal em ms (ausente ou 0 = desligado). */
   slowmodeMs?: number;
-  /** "stage" = canal de palco (poucos falam, muitos ouvem); ausente ou "voice" = canal comum. */
-  type?: "voice" | "stage";
+  /** Tópico curto do chat do canal (null/ausente = sem tópico). */
+  chatTopic?: string | null;
+  /** Categoria (pasta) do canal na barra lateral: id em `Group.categories` (null/ausente = fora de categoria). */
+  categoryId?: string | null;
+  /** Só canal de voz: máximo de pessoas na chamada (null/ausente = sem limite). */
+  userLimit?: number | null;
+  /** "stage" = canal de palco (poucos falam, muitos ouvem); "text" = canal só de texto (sem chamada); ausente ou "voice" = canal de voz comum. */
+  type?: "voice" | "stage" | "text";
+  /** Só em canal de texto: o canal de voz/palco a que ele é vinculado ("Chat do canal de voz"); null/ausente = texto comum. */
+  linkedChannelId?: string | null;
+  /** Canal de texto privado: só a equipe e os cargos liberados enxergam. */
+  private?: boolean;
+  /** Cargos liberados num canal privado. Só vem preenchido para quem pode gerir canais. */
+  allowedRoles?: string[];
   /** O palco (tópico, fila, quem fala). Só nos canais de palco. */
   stage?: StageView | null;
 }
@@ -163,6 +175,11 @@ export interface StageView {
   canRequest: boolean;
 }
 
+export interface ChannelCategory {
+  id: string;
+  name: string;
+}
+
 export interface Group {
   id: string;
   name: string;
@@ -189,6 +206,8 @@ export interface Group {
   myTimeoutUntil?: number | null;
   /** O Acolhimento desta constelação espera a sua resposta (o app abre a tela de boas-vindas). */
   welcomePending?: boolean;
+  /** Categorias de canais (pastas da barra lateral), na ordem. */
+  categories?: ChannelCategory[];
   channels: Channel[];
 }
 
@@ -213,6 +232,10 @@ export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string 
 /** Uma pessoa da tripulação (a lista completa, esteja ou não numa chamada). */
 export interface GroupMember {
   id: string;
+  /** "Sobre mim" da conta (null/ausente = vazio). */
+  bio?: string | null;
+  /** Aniversário da conta (só dia e mês; null/ausente = não informou). */
+  birthday?: { day: number; month: number } | null;
   /** O nome mostrado nesta constelação (o apelido da pessoa aqui, ou o nome da conta). */
   name: string;
   /** O nome da conta, quando a pessoa usa um apelido aqui; senão null. */
@@ -225,6 +248,8 @@ export interface GroupMember {
   badge: string | null;
   /** Em chamada (num canal desta constelação), online (app aberto) ou offline (ou invisível). */
   status: MemberStatus;
+  /** Status personalizado (null se não tem, venceu ou a pessoa está invisível). */
+  customStatus?: CustomStatus | null;
   /** Quando entrou na constelação, ou null em membros antigos (a data não foi registrada). */
   joinedAt: number | null;
   /** Só o Comandante recebe estes três (para os outros vêm null): o @usuário, quando a conta foi criada e como a pessoa entrou. */
@@ -634,7 +659,11 @@ export function deleteGroup(groupId: string): Promise<void> {
   return request<void>(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
 }
 
-export function createChannel(groupId: string, name: string, options: { type?: "voice" | "stage"; topic?: string; description?: string } = {}): Promise<void> {
+export function createChannel(
+  groupId: string,
+  name: string,
+  options: { type?: "voice" | "stage" | "text"; topic?: string; description?: string; linkedChannelId?: string; private?: boolean; allowedRoles?: string[] } = {}
+): Promise<void> {
   return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/channels`, { name, ...options });
 }
 
@@ -682,6 +711,68 @@ export async function renameChannel(groupId: string, channelId: string, name: st
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
+  });
+}
+
+/**
+ * Muda a privacidade e o vínculo de um canal de TEXTO (o tipo nunca muda). Exige "channels.edit".
+ * `linkedChannelId`: um canal de voz/palco, ou null para desvincular (vincular torna o canal público). `private` + `allowedRoles`: só a equipe e esses cargos.
+ */
+export async function updateChannelAccess(groupId: string, channelId: string, edit: { private?: boolean; allowedRoles?: string[]; linkedChannelId?: string | null; chatTopic?: string | null }): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(edit),
+  });
+}
+
+/** Define a nova ordem dos canais da constelação (todos os ids, sem faltar nem repetir). Exige "channels.edit". */
+export async function reorderChannels(groupId: string, ids: string[]): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/channels-order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+}
+
+/** Cria uma categoria de canais. Exige "channels.edit". */
+export async function createCategory(groupId: string, name: string): Promise<ChannelCategory> {
+  const r = await request<{ category: ChannelCategory }>(`/api/groups/${encodeURIComponent(groupId)}/categories`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  return r.category;
+}
+
+export async function renameCategory(groupId: string, categoryId: string, name: string): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/categories/${encodeURIComponent(categoryId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+/** Apaga a categoria; os canais dela continuam, só ficam sem categoria. */
+export async function deleteCategory(groupId: string, categoryId: string): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/categories/${encodeURIComponent(categoryId)}`, { method: "DELETE" });
+}
+
+/** Põe o canal numa categoria (ou tira, com null). */
+export async function setChannelCategory(groupId: string, channelId: string, categoryId: string | null): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/category`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ categoryId }),
+  });
+}
+
+/** Liga, muda ou tira (null) o limite de pessoas de um canal de voz. Exige "channels.edit". */
+export async function setChannelUserLimit(groupId: string, channelId: string, userLimit: number | null): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userLimit }),
   });
 }
 
@@ -836,6 +927,9 @@ export type AuditAction =
   | "channel.create"
   | "channel.delete"
   | "channel.rename"
+  | "channel.privacy"
+  | "channel.reorder"
+  | "category.edit"
   | "role.create"
   | "role.edit"
   | "role.delete"
@@ -899,6 +993,14 @@ export function fetchAudit(groupId: string, before?: number): Promise<{ entries:
 /** Tira a pessoa da chamada em que estiver (ela continua na constelação). Comandante e Oficiais, só em quem tem nível menor. */
 export function disconnectMember(groupId: string, userId: string): Promise<void> {
   return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/disconnect`, {});
+}
+
+/** Como o chamado chegou: `live` (app aberto), `push` (aviso com o app fechado) ou `none` (não foi possível avisar agora). */
+export type CallInviteDelivery = "live" | "push" | "none";
+
+/** "Chamar para a chamada": avisa um membro da constelação para entrar no canal de voz em que você está. */
+export function inviteToCall(groupId: string, channelId: string, userId: string): Promise<{ ok: true; delivered: CallInviteDelivery }> {
+  return postJson(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/ping`, { userId });
 }
 
 /** Muta o microfone da pessoa para todos na chamada em que estiver ("mutar para todos"). Mesma permissão de tirar da chamada; ela pode ligar de novo. */
@@ -1169,6 +1271,12 @@ export interface FriendPerson {
   at: number;
 }
 
+/** Status personalizado: texto curto (até 60) e um emoji opcional. Só texto: nunca vira HTML. */
+export interface CustomStatus {
+  text: string;
+  emoji: string | null;
+}
+
 export interface Friend {
   id: string;
   name: string;
@@ -1177,6 +1285,8 @@ export interface Friend {
   frame: string | null;
   badge: string | null;
   status: FriendStatus;
+  /** Status personalizado do amigo (null se não tem, venceu ou ele está invisível). */
+  customStatus?: CustomStatus | null;
   call: FriendCall | null;
   since: number;
   dm: {
@@ -1214,8 +1324,13 @@ export interface DirectConversation {
 
 export interface FriendsOverview {
   presence: Presence;
+  /** O "Ausente" atual veio da inatividade (volta a Disponível sozinho quando eu mexo). */
+  presenceAuto?: boolean;
   /** Quando o modo vence e eu volto a "online" (ms), ou null se vale até eu mudar. */
   presenceUntil: number | null;
+  /** O MEU status personalizado e quando vence (ms; null = até eu mudar). */
+  customStatus?: CustomStatus | null;
+  customStatusUntil?: number | null;
   friends: Friend[];
   /** O máximo de amigos por pessoa (o servidor é quem manda; o app só mostra e bloqueia os botões ao chegar nele). */
   friendLimit: number;
@@ -1261,6 +1376,28 @@ export async function setFriendPresence(presence: Presence, minutes?: number): P
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(minutes === undefined ? { status: presence } : { status: presence, minutes }),
+  });
+}
+
+/** O app avisa que fiquei parado ("away") ou voltei ("back"). O servidor só muda um Disponível (away) ou um Ausente automático (back). */
+export async function setAutoAway(kind: "away" | "back"): Promise<{ presence: Presence; applied: boolean; presenceAuto: boolean }> {
+  return request<{ presence: Presence; applied: boolean; presenceAuto: boolean }>("/api/friends/status", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ auto: kind }),
+  });
+}
+
+/** Define o status personalizado. Texto e emoji vazios apagam. `minutes` = quando some sozinho (sem ele vale até eu mudar). */
+export async function setCustomStatus(
+  text: string,
+  emoji: string | null,
+  minutes?: number
+): Promise<{ customStatus: CustomStatus | null; customStatusUntil: number | null }> {
+  return request<{ customStatus: CustomStatus | null; customStatusUntil: number | null }>("/api/friends/custom-status", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, emoji, ...(minutes === undefined ? {} : { minutes }) }),
   });
 }
 
@@ -1374,7 +1511,8 @@ export type ReminderCommandResponse =
   | { kind: "created"; reminder: ReminderView; notice: string }
   | { kind: "list"; reminders: ReminderView[]; notice: string }
   | { kind: "cancelled"; count: number; notice: string }
-  | { kind: "events"; events: UpcomingEvent[]; notice: string };
+  | { kind: "events"; events: UpcomingEvent[]; notice: string }
+  | { kind: "info"; notice: string };
 
 /** O que o envio de uma mensagem devolve: a mensagem criada, ou a resposta de um comando pessoal (/lembrar). */
 export type SendResult = { kind: "message"; message: ChatMessage } | { kind: "command"; command: ReminderCommandResponse };
@@ -1701,6 +1839,8 @@ export async function saveNotifyPrefs(patch: {
   dm?: NotifyLevel;
   groups?: Record<string, NotifyLevel | null>;
   channels?: Record<string, NotifyLevel | null>;
+  /** Horário silencioso; `null` desliga. */
+  quiet?: { from: number; to: number } | null;
 }): Promise<NotifyPrefs> {
   const data = await request<{ prefs: NotifyPrefs }>("/api/notifications", {
     method: "PUT",
@@ -1906,9 +2046,83 @@ export interface SearchResult {
   channels: SearchChannelHit[];
   roles: SearchRoleHit[];
   threads: SearchThreadHit[];
+  /** Filtros entendidos na busca (de:, em:, depois:, antes:, tem:); null = nenhum. Com filtro só vêm mensagens. */
+  filters?: { from: string | null; channel: string | null; after: number | null; before: number | null; has?: string[] } | null;
 }
 
 /** Procura mensagens, pessoas, canais, cargos e tópicos onde a pessoa pode ler. `signal` cancela a busca anterior quando ela digita mais. */
 export function searchEverything(query: string, signal?: AbortSignal): Promise<SearchResult> {
   return request<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`, { signal });
+}
+
+/** As últimas mensagens que citam a pessoa (nome, apelido, @todos ou cargo dela), da mais nova para a mais antiga. */
+export async function listMentions(): Promise<SearchMessageHit[]> {
+  return (await request<{ mentions: SearchMessageHit[] }>("/api/mentions")).mentions;
+}
+
+/** Uma mensagem salva (lista pessoal). */
+export interface SavedMessageItem {
+  savedAt: number;
+  channelId: string;
+  /** "# geral" ou "Conversa com Ana". */
+  channelLabel: string;
+  groupName: string | null;
+  message: ChatMessage;
+}
+
+/** As minhas mensagens salvas (a mais recente salva primeiro). Convidado recebe a lista vazia. */
+export async function listSavedMessages(): Promise<{ items: SavedMessageItem[]; limit: number }> {
+  return request<{ items: SavedMessageItem[]; limit: number }>("/api/chat/saved");
+}
+
+/** Salva (`on`) ou tira da lista de salvas uma mensagem que eu posso ler. */
+export async function setMessageSaved(channelId: string, messageId: number, on: boolean): Promise<void> {
+  await request<unknown>(`/api/chat/${encodeURIComponent(channelId)}/messages/${messageId}/saved`, { method: on ? "PUT" : "DELETE" });
+}
+
+/** Pede uma cópia dos dados da conta (JSON). Exige a senha; o servidor nunca manda senha, chaves nem mensagens. */
+export async function exportAccountData(password: string): Promise<Record<string, unknown>> {
+  return postJson<Record<string, unknown>>("/api/account/export", { password });
+}
+
+/** Minhas notas privadas sobre outras contas (só eu vejo). */
+export async function listNotes(): Promise<{ notes: Record<string, string>; limit: number }> {
+  return request<{ notes: Record<string, string>; limit: number }>("/api/friends/notes");
+}
+
+/** Escreve a nota sobre uma conta; texto vazio apaga. */
+export async function saveNote(userId: string, text: string): Promise<{ text: string | null }> {
+  return request<{ text: string | null }>(`/api/friends/notes/${encodeURIComponent(userId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+}
+
+/** Meu "Sobre mim" (só contas). */
+export async function getMyBio(): Promise<{ bio: string | null; max: number }> {
+  return request<{ bio: string | null; max: number }>("/api/profile/bio");
+}
+
+/** Meu aniversário (só dia e mês; só contas). */
+export async function getMyBirthday(): Promise<{ birthday: { day: number; month: number } | null }> {
+  return request<{ birthday: { day: number; month: number } | null }>("/api/profile/birthday");
+}
+
+/** Salva o aniversário; null apaga. */
+export async function saveMyBirthday(birthday: { day: number; month: number } | null): Promise<{ birthday: { day: number; month: number } | null }> {
+  return request<{ birthday: { day: number; month: number } | null }>("/api/profile/birthday", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ birthday }),
+  });
+}
+
+/** Salva o "Sobre mim"; texto vazio apaga. */
+export async function saveMyBio(bio: string): Promise<{ bio: string | null }> {
+  return request<{ bio: string | null }>("/api/profile/bio", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bio }),
+  });
 }

@@ -1,12 +1,45 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { copyText } from "../../lib/clipboard";
 import type { Group } from "../../lib/api";
-import { richParts } from "../../lib/chat/richText";
+import { richParts, type TextStyle } from "../../lib/chat/richText";
 import { roleTextClass } from "../../lib/roles";
 import { CheckIcon, CopyIcon } from "../icons";
 
 // Uma mensagem só de 1 a 3 emojis aparece grande, como nos outros chats.
 const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*️?\s*){1,3}$/u;
+
+/** ||spoiler||: o texto fica borrado até alguém clicar (ou usar Enter/Espaço); um clique mostra, outro esconde de novo. */
+function Spoiler({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-pressed={shown}
+      aria-label={shown ? "Esconder spoiler" : "Mostrar spoiler"}
+      onClick={() => setShown((v) => !v)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setShown((v) => !v);
+        }
+      }}
+      className={`cursor-pointer rounded px-0.5 outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${shown ? "bg-surface-600/60" : "select-none bg-surface-500 text-transparent [&_*]:text-transparent"}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Aplica a formatação (negrito, itálico, riscado, spoiler) em volta do texto. Sempre elementos do React, nunca HTML. */
+function styled(styles: TextStyle[] | undefined, content: ReactNode): ReactNode {
+  let out = content;
+  if (styles?.includes("bold")) out = <strong className="font-semibold">{out}</strong>;
+  if (styles?.includes("italic")) out = <em>{out}</em>;
+  if (styles?.includes("strike")) out = <s className="opacity-80">{out}</s>;
+  if (styles?.includes("spoiler")) out = <Spoiler>{out}</Spoiler>;
+  return out;
+}
 
 /** Bloco de código (```): fonte de largura fixa, rolagem na horizontal e botão de copiar. */
 function CodeBlock({ code, lang }: { code: string; lang: string }) {
@@ -105,13 +138,14 @@ export default function MessageText({
           </span>
         );
       }
-      return <span key={key}>{part.kind === "text" ? part.text : ""}</span>;
+      return <span key={key}>{part.kind === "text" ? styled(part.styles, part.text) : ""}</span>;
     });
 
   // Agrupa o que fica na mesma linha de texto entre um bloco de código e outro.
-  const groups: ({ block: { code: string; lang: string } } | { items: typeof parts })[] = [];
+  const groups: ({ block: { code: string; lang: string } } | { quote: typeof parts } | { items: typeof parts })[] = [];
   for (const part of parts) {
     if (part.kind === "block") groups.push({ block: part });
+    else if (part.kind === "quote") groups.push({ quote: part.parts });
     else {
       const prev = groups[groups.length - 1];
       if (prev && "items" in prev) prev.items.push(part);
@@ -124,6 +158,10 @@ export default function MessageText({
       {groups.map((group, g) =>
         "block" in group ? (
           <CodeBlock key={g} code={group.block.code} lang={group.block.lang} />
+        ) : "quote" in group ? (
+          <blockquote key={g} className="my-0.5 whitespace-pre-wrap break-words border-l-4 border-surface-500 pl-2.5 text-sm leading-relaxed text-gray-300">
+            {inlineParts(group.quote, g)}
+          </blockquote>
         ) : (
           <p key={g} className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-100">
             {inlineParts(group.items, g)}

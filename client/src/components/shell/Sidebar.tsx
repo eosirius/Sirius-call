@@ -1,9 +1,11 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useState, type MouseEvent, type ReactNode } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { useAchievements } from "../../hooks/useAchievements";
 import { useUnreadNotifications } from "../../hooks/useNotificationCenter";
 import { useFriends } from "../../hooks/useFriends";
 import { createChannel, type AuthUser, type Channel, type Group, type Participant } from "../../lib/api";
+import { categorySections, textRowTitle, voiceChannels } from "../../lib/channels";
+import { useCollapsedCategories } from "../../hooks/useCollapsedCategories";
 import { can } from "../../lib/roles";
 import { formatSpan } from "../../lib/moderation";
 import Avatar from "../Avatar";
@@ -11,10 +13,13 @@ import type { HomeView } from "../../lib/friends/home";
 import HomeNav from "../friends/HomeNav";
 import { PRESENCE_LABEL } from "../friends/StatusDot";
 import StatusPicker from "../status/StatusPicker";
+import CreateChannelDialog from "../groups/CreateChannelDialog";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BellIcon, BoltIcon, GearIcon, HandRaiseIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, StageIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BellIcon, BoltIcon, GearIcon, HandRaiseIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, StageIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
+import CategoryHeader from "./CategoryHeader";
+import ChannelGlyph from "./ChannelGlyph";
 import { useChannelMenu } from "./ChannelContextMenu";
 import { Faces } from "./ChannelStrip";
 import ConstellationMenu from "./ConstellationMenu";
@@ -97,11 +102,13 @@ const rowBase =
   "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent";
 
 /** Um canal de texto da lista: abre ou fecha o chat dele, com o número de mensagens novas. */
-function TextChannelRow({ channel, onMenu }: { channel: Channel; onMenu: (e: MouseEvent<HTMLElement>, channel: Channel) => void }) {
+function TextChannelRow({ group, channel, onMenu, collapsed = false }: { group: Group; channel: Channel; onMenu: (e: MouseEvent<HTMLElement>, channel: Channel) => void; collapsed?: boolean }) {
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useUnread(channel.id);
   const open = openChannelId === channel.id;
   const threads = channel.activeThreads ?? 0;
+  // Categoria recolhida: só ficam à vista o chat aberto e os que têm mensagem nova.
+  if (collapsed && !open && unread === 0) return null;
   return (
     <li>
       <button
@@ -110,10 +117,11 @@ function TextChannelRow({ channel, onMenu }: { channel: Channel; onMenu: (e: Mou
         onContextMenu={(e) => onMenu(e, channel)}
         aria-haspopup="menu"
         aria-pressed={open}
-        aria-label={unread > 0 ? `Chat de ${channel.name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${channel.name}`}
+        title={textRowTitle(group, channel)}
+        aria-label={unread > 0 ? `Chat de ${channel.name} (${unread} ${unread === 1 ? "nova" : "novas"})` : channel.private ? `Chat de ${channel.name} (canal privado)` : `Chat de ${channel.name}`}
         className={`${rowBase} ${open ? "bg-surface-700 font-semibold text-ink" : unread > 0 ? "font-semibold text-ink hover:bg-surface-700/70" : "text-gray-300 hover:bg-surface-700/70 hover:text-ink"}`}
       >
-        <HashIcon className="h-4 w-4 shrink-0 opacity-80" />
+        <ChannelGlyph channel={channel} chat />
         <span className="min-w-0 flex-1 truncate">{channel.name}</span>
         {(channel.slowmodeMs ?? 0) > 0 && (
           <span title={`Modo lento: ${formatSpan(channel.slowmodeMs ?? 0)} entre mensagens`} className="flex shrink-0 items-center gap-0.5 text-[11px] leading-none text-gray-400">
@@ -153,7 +161,9 @@ export default function Sidebar(props: SidebarProps) {
   const { unseen: unseenAchievements } = useAchievements();
   const unreadNotifications = useUnreadNotifications();
   const [creating, setCreating] = useState(false);
+  const [creatingText, setCreatingText] = useState(false);
   const channelMenu = useChannelMenu(viewed, props.onChanged);
+  const collapsedIds = useCollapsedCategories();
   const canCreate = viewed !== null && can(viewed, "channels.create");
   const inCall = currentRoom !== undefined;
 
@@ -311,7 +321,23 @@ export default function Sidebar(props: SidebarProps) {
                     </span>
                   </li>
                 )}
-                {viewed?.channels.map((channel) => {
+                {(viewed ? categorySections(viewed, voiceChannels(viewed), can(viewed, "channels.edit")) : []).map((section) => {
+                  const collapsed = section.category ? collapsedIds.has(section.category.id) : false;
+                  // Recolhida: só fica à vista o canal em que estou.
+                  const shown = collapsed ? section.channels.filter((c) => currentRoom !== undefined && c.room === currentRoom) : section.channels;
+                  return (
+                    <Fragment key={section.category?.id ?? "loose"}>
+                      {section.category && viewed && (
+                        <CategoryHeader
+                          group={viewed}
+                          category={section.category}
+                          collapsed={collapsed}
+                          hiddenCount={section.channels.length - shown.length}
+                          canManage={can(viewed, "channels.edit")}
+                          onChanged={props.onChanged}
+                        />
+                      )}
+                      {shown.map((channel) => {
                   const current = currentRoom !== undefined && channel.room === currentRoom;
                   return (
                     <li key={channel.id}>
@@ -353,25 +379,57 @@ export default function Sidebar(props: SidebarProps) {
                           </span>
                         )}
                         <Faces participants={channel.participants} />
-                        {channel.participants.length > 0 && (
-                          <span className="shrink-0 text-xs tabular-nums text-gray-300">{channel.participants.length}</span>
+                        {(channel.participants.length > 0 || channel.userLimit) && (
+                          <span className="shrink-0 text-xs tabular-nums text-gray-300" title={channel.userLimit ? `Limite de ${channel.userLimit} pessoas` : undefined}>
+                            {channel.userLimit ? `${channel.participants.length}/${channel.userLimit}` : channel.participants.length}
+                          </span>
                         )}
                       </button>
                     </li>
+                  );
+                      })}
+                    </Fragment>
                   );
                 })}
               </ul>
 
               {viewed && viewed.channels.length > 0 && (
                 <>
-                  <SectionTitle>Canais de Texto</SectionTitle>
+                  <SectionTitle
+                    action={
+                      canCreate ? (
+                        <button
+                          type="button"
+                          onClick={() => setCreatingText(true)}
+                          aria-label="Criar canal de texto"
+                          title="Criar canal de texto"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-gray-400 outline-none transition hover:bg-surface-700 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <PlusIcon className="h-4 w-4" />
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    Canais de Texto
+                  </SectionTitle>
                   <ul className="space-y-0.5">
-                    {viewed.channels.map((channel) => (
-                      <TextChannelRow key={channel.id} channel={channel} onMenu={channelMenu.open} />
-                    ))}
+                    {categorySections(viewed, viewed.channels, false).map((section) => {
+                      const collapsed = section.category ? collapsedIds.has(section.category.id) : false;
+                      return (
+                        <Fragment key={section.category?.id ?? "loose"}>
+                          {section.category && (
+                            <CategoryHeader group={viewed} category={section.category} collapsed={collapsed} hiddenCount={0} canManage={false} onChanged={props.onChanged} />
+                          )}
+                          {section.channels.map((channel) => (
+                            <TextChannelRow key={channel.id} group={viewed} channel={channel} onMenu={channelMenu.open} collapsed={collapsed} />
+                          ))}
+                        </Fragment>
+                      );
+                    })}
                   </ul>
                 </>
               )}
+              {creatingText && viewed && <CreateChannelDialog group={viewed} kind="text" onClose={() => setCreatingText(false)} onCreated={props.onChanged} />}
             </>
           )}
         </div>

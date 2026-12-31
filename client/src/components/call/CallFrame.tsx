@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useParticipants } from "@livekit/components-react";
+import { useCallWakeLock } from "../../hooks/useCallWakeLock";
 import { useGroups } from "../../hooks/useGroups";
 import { useGroupView } from "../../hooks/useGroupView";
 import { useMetadataRevision } from "../../hooks/useMetadataRevision";
@@ -12,9 +13,11 @@ import { frameFromMetadata } from "../../lib/frames/catalog";
 import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChat } from "../../hooks/useChat";
+import { callChatChannelIds } from "../../lib/channels";
 import AppFrame, { type ChatSlot, type FrameActions } from "../shell/AppFrame";
 import Toast from "../Toast";
 import { CallGroupContext } from "../../contexts/callGroupContext";
+import ReconnectNotice from "./ReconnectNotice";
 import StageProvider from "./StageProvider";
 
 /** O id do canal a partir do nome da sala ("ch:abc" -> "abc"); salas rápidas não têm canal (null). */
@@ -39,6 +42,8 @@ interface CallFrameProps {
  */
 export default function CallFrame({ session, user, onSwitch, onOpenSettings, dock, children }: CallFrameProps) {
   const { groups, refresh } = useGroups();
+  // A tela do aparelho não apaga sozinha durante a chamada.
+  useCallWakeLock();
   const liveParticipants = useParticipants();
   // Redesenha quando alguém troca de avatar durante a chamada.
   useMetadataRevision();
@@ -47,7 +52,9 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
   const [switching, setSwitching] = useState(false);
   const { openChannelId } = useChat();
   // O chat do canal em que estou aparece ao lado da chamada; o de outro canal toma o lugar dela (a chamada continua).
-  const chatIsHere = openChannelId !== null && channelIdOfRoom(session.room) === openChannelId;
+  // (com um texto vinculado ao canal de voz, o chat dele também fica ao lado da chamada)
+  const roomChannelId = channelIdOfRoom(session.room);
+  const chatIsHere = openChannelId !== null && roomChannelId !== null && callChatChannelIds(groups?.find((g) => g.channels.some((c) => c.id === roomChannelId)), roomChannelId).includes(openChannelId);
 
   // Na sala atual usamos a lista ao vivo do LiveKit, que é mais rápida que a consulta ao servidor.
   const live = liveParticipants.filter((p) => !isPhoneScreenIdentity(p.identity)).map((p) => ({
@@ -101,6 +108,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
         {(_actions: FrameActions, chat: ChatSlot) => (
           <>
             <h1 className="sr-only">{session.title}</h1>
+            <ReconnectNotice />
             {children(chat)}
           </>
         )}

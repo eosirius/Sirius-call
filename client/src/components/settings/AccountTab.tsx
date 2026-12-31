@@ -1,5 +1,6 @@
 import { useAccount } from "../../hooks/useAccount";
 import ContactSection from "../account/ContactSection";
+import ExportSection from "../account/ExportSection";
 import PasswordSection from "../account/PasswordSection";
 import SessionsSection from "../account/SessionsSection";
 import TwoFactorSection from "../account/TwoFactorSection";
@@ -29,6 +30,7 @@ export default function AccountTab() {
       <PasswordSection overview={overview} />
       <TwoFactorSection overview={overview} onChanged={reload} />
       <SessionsSection />
+      <ExportSection />
     </div>
   );
 }

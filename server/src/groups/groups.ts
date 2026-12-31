@@ -1,5 +1,7 @@
 import type { DbStore } from "../storage/database.js";
 import type { BanRecord, ChannelRecord, GroupRecord, MemberJoin } from "../storage/types.js";
+import { canHaveUserLimit } from "./capacity.js";
+import { canViewChannel, describeAccess, normalizeShape } from "./channelAccess.js";
 import { isGuestId, newId } from "../auth/sessions.js";
 import { displayNameOf, pushAudit } from "./audit.js";
 import { iconPhotoKey } from "./icons.js";
@@ -11,7 +13,7 @@ export type { GroupError, GroupResult } from "./result.js";
 /** Limites para o servidor de um grupo de amigos não crescer sem controle. */
 export const GROUP_LIMITS = {
   groupsPerOwner: 10,
-  channelsPerGroup: 20,
+  channelsPerGroup: 40,
   membersPerGroup: 25,
   bansPerGroup: 100,
 } as const;
@@ -47,7 +49,7 @@ export function listGroupsFor(db: DbStore, subjectId: string): GroupRecord[] {
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** Acha um canal, mas só se a pessoa for membro do grupo dele. Para quem não é, é como se não existisse. */
+/** Acha um canal, mas só se a pessoa for membro do grupo dele e enxergar o canal (canal de texto privado: groups/channelAccess.ts). Para quem não, é como se não existisse. */
 export function findChannelForMember(
   db: DbStore,
   subjectId: string,
@@ -56,7 +58,7 @@ export function findChannelForMember(
   for (const group of db.get().groups) {
     if (!group.memberIds.includes(subjectId)) continue;
     const channel = group.channels.find((c) => c.id === channelId);
-    if (channel) return { group, channel };
+    if (channel && canViewChannel(group, channel, subjectId)) return { group, channel };
   }
   return null;
 }
@@ -179,16 +181,69 @@ export async function createChannel(
   name: string,
   now: number = Date.now(),
   /** Canal de palco: `{ type: "stage", stage }` (veja groups/stage.ts `newStageRecord`). */
-  extra: Pick<ChannelRecord, "type" | "stage"> = {}
+  extra: Pick<ChannelRecord, "type" | "stage" | "linkedChannelId" | "private" | "allowedRoles"> = {}
 ): Promise<GroupResult<ChannelRecord>> {
   return db.update((data) => {
     const found = authorizedGroup(data.groups, actorId, groupId, "channels.create");
     if (!found.ok) return found;
     if (found.value.group.channels.length >= GROUP_LIMITS.channelsPerGroup) return fail("limit");
 
-    const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now, ...extra };
+    const shape = normalizeShape(found.value.group, extra);
+    if (!shape.ok) return shape;
+
+    const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now, ...(extra.type ? { type: extra.type } : {}), ...(extra.stage ? { stage: extra.stage } : {}), ...shape.value };
     found.value.group.channels.push(channel);
-    pushAudit(data, found.value.group, { at: now, action: "channel.create", actorId, detail: extra.type === "stage" ? `${name} (palco)` : name });
+    const detail = extra.type === "stage" ? `${name} (palco)` : extra.type === "text" ? `${name} (texto, ${describeAccess(found.value.group, channel)})` : name;
+    pushAudit(data, found.value.group, { at: now, action: "channel.create", actorId, detail: detail.slice(0, 120) });
+    return ok(channel);
+  });
+}
+
+/**
+ * Muda a privacidade e o vínculo de um canal de TEXTO (o tipo nunca muda depois de criado). Exige "channels.edit".
+ * `linkedChannelId`: um canal de voz/palco para vincular, ou null para desvincular. Vincular torna o canal público (herda do canal de voz).
+ * `private` + `allowedRoles`: torna privado (só a equipe e os cargos listados) ou público de novo.
+ */
+export async function updateChannelAccess(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  channelId: string,
+  patch: { private?: boolean; allowedRoles?: string[]; linkedChannelId?: string | null },
+  now: number = Date.now()
+): Promise<GroupResult<ChannelRecord>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.edit");
+    if (!found.ok) return found;
+    const { group } = found.value;
+    const channel = group.channels.find((c) => c.id === channelId);
+    if (!channel) return fail("not-found");
+    if (channel.type !== "text") return fail("bad-input");
+
+    const before = describeAccess(group, channel);
+    // O que a pessoa pediu, em cima do que o canal já é: pedir vínculo (com canal) tira da privacidade; pedir privacidade desvincula;
+    // pedir as duas coisas juntas é erro.
+    const settingLink = typeof patch.linkedChannelId === "string";
+    if (settingLink && patch.private === true) return fail("bad-input");
+    let linked: string | undefined = channel.linkedChannelId;
+    let priv = channel.private === true;
+    let roles = channel.allowedRoles ?? [];
+    if (patch.linkedChannelId !== undefined) linked = patch.linkedChannelId ?? undefined;
+    if (patch.private !== undefined) priv = patch.private;
+    if (settingLink) priv = false;
+    if (patch.private === true) linked = undefined;
+    if (patch.allowedRoles !== undefined) roles = patch.allowedRoles;
+    if (!priv) roles = [];
+
+    const shape = normalizeShape(group, { type: "text", ...(linked !== undefined ? { linkedChannelId: linked } : {}), private: priv, allowedRoles: roles });
+    if (!shape.ok) return shape;
+
+    delete channel.linkedChannelId;
+    delete channel.private;
+    delete channel.allowedRoles;
+    Object.assign(channel, shape.value);
+    const after = describeAccess(group, channel);
+    if (after !== before || patch.allowedRoles !== undefined) pushAudit(data, group, { at: now, action: "channel.privacy", actorId, detail: `${channel.name}: ${after}`.slice(0, 120) });
     return ok(channel);
   });
 }
@@ -215,6 +270,98 @@ export async function renameChannel(
   });
 }
 
+/**
+ * Define a ordem dos canais da constelação (a ordem do array é a que todo mundo vê). `ids` precisa ser os mesmos canais, sem faltar
+ * nem repetir; quem tem "channels.edit" enxerga todos (inclusive os privados), então a ordem completa é sempre conhecida por quem pede.
+ */
+export async function reorderChannels(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  ids: string[],
+  now: number = Date.now()
+): Promise<GroupResult<{ changed: boolean }>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.edit");
+    if (!found.ok) return found;
+    const group = found.value.group;
+    if (ids.length !== group.channels.length || new Set(ids).size !== ids.length) return fail("bad-input");
+    const byId = new Map(group.channels.map((c) => [c.id, c] as const));
+    const next: ChannelRecord[] = [];
+    for (const id of ids) {
+      const channel = byId.get(id);
+      if (!channel) return fail("bad-input");
+      next.push(channel);
+    }
+    if (next.every((c, i) => c === group.channels[i])) return ok({ changed: false });
+
+    pushAudit(data, group, { at: now, action: "channel.reorder", actorId, detail: `${next.length} canais` });
+    group.channels = next;
+    return ok({ changed: true });
+  });
+}
+
+/** Liga, muda ou tira (null) o limite de pessoas de um canal de VOZ. Quem tem "channels.edit". */
+export async function setChannelUserLimit(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  channelId: string,
+  limit: number | null,
+  now: number = Date.now()
+): Promise<GroupResult<ChannelRecord>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.edit");
+    if (!found.ok) return found;
+    const channel = found.value.group.channels.find((c) => c.id === channelId);
+    if (!channel) return fail("not-found");
+    if (!canHaveUserLimit(channel)) return fail("bad-input");
+    if ((channel.userLimit ?? null) === limit) return ok(channel);
+
+    pushAudit(data, found.value.group, {
+      at: now,
+      action: "channel.rename",
+      actorId,
+      detail: (limit === null ? `${channel.name}: limite removido` : `${channel.name}: limite de ${limit} pessoas`).slice(0, 120),
+    });
+    if (limit === null) delete channel.userLimit;
+    else channel.userLimit = limit;
+    return ok(channel);
+  });
+}
+
+/** Tamanho máximo do tópico do chat de um canal. */
+export const CHANNEL_TOPIC_MAX = 120;
+
+/** Troca (ou apaga, com null) o tópico do chat de um canal de voz ou de texto. Quem tem "channels.edit"; palco usa o tópico do palco. */
+export async function setChannelChatTopic(
+  db: DbStore,
+  actorId: string,
+  groupId: string,
+  channelId: string,
+  topic: string | null,
+  now: number = Date.now()
+): Promise<GroupResult<ChannelRecord>> {
+  return db.update((data) => {
+    const found = authorizedGroup(data.groups, actorId, groupId, "channels.edit");
+    if (!found.ok) return found;
+    const channel = found.value.group.channels.find((c) => c.id === channelId);
+    if (!channel) return fail("not-found");
+    if (channel.type === "stage") return fail("bad-input");
+    if ((channel.chatTopic ?? null) === topic) return ok(channel);
+
+    pushAudit(data, found.value.group, {
+      at: now,
+      action: "channel.rename",
+      actorId,
+      detail: (topic === null ? `${channel.name}: tópico removido` : `${channel.name}: tópico "${topic}"`).slice(0, 120),
+    });
+    if (topic === null) delete channel.chatTopic;
+    else channel.chatTopic = topic;
+    return ok(channel);
+  });
+}
+
 /** Remove um canal. Devolve o nome da sala dele, para o servidor poder desconectar quem estiver dentro. */
 export async function deleteChannel(
   db: DbStore,
@@ -233,6 +380,8 @@ export async function deleteChannel(
     if (group.channels.length <= 1) return fail("last-channel");
 
     group.channels = group.channels.filter((c) => c.id !== channelId);
+    // Os canais de texto vinculados a este canal de voz viram canais de texto comuns (desvinculados).
+    for (const other of group.channels) if (other.linkedChannelId === channelId) delete other.linkedChannelId;
     if (group.webhooks) group.webhooks = group.webhooks.filter((w) => w.channelId !== channelId); // os webhooks do canal morrem com ele
     pushAudit(data, group, { at: now, action: "channel.delete", actorId, detail: channel.name });
     return ok({ roomName: channelRoomName(channelId) });

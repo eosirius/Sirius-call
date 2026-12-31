@@ -1,3 +1,4 @@
+import { viewerIds } from "../groups/channelAccess.js";
 import { isWebhookAuthor, webhookAuthorId, cleanWebhookName, type FoundWebhook } from "../groups/webhooks.js";
 import type { DbStore } from "../storage/database.js";
 import { CHAT_LIMITS, normalizeBody, toMessageView, type ChatMessageView, type ChatResult } from "./chat.js";
@@ -39,5 +40,5 @@ export async function postWebhookMessage(
     },
     CHAT_LIMITS.keepPerChannel
   );
-  return { ok: true, value: { message: toMessageView(db, stored), recipients: found.group.memberIds } };
+  return { ok: true, value: { message: toMessageView(db, stored), recipients: viewerIds(found.group, found.channel) } };
 }

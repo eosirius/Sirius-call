@@ -3,6 +3,7 @@ import type { Group } from "../../lib/api";
 import CreateChannelDialog from "../groups/CreateChannelDialog";
 import NicknameDialog from "../groups/NicknameDialog";
 import RolesDialog from "../roles/RolesDialog";
+import { moveInOrder, saveGroupOrder } from "../../lib/groups/order";
 import ConstellationContextMenu, { type ConstellationMenuActions } from "./ConstellationContextMenu";
 import { PlusIcon } from "../icons";
 import GroupIcon, { hasGroupImage } from "../groups/GroupIcon";
@@ -116,6 +117,9 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
       <ConstellationContextMenu
         key={`${context.group.id}:${context.x}:${context.y}`}
         group={groups?.find((g) => g.id === context.group.id) ?? context.group}
+        index={(groups ?? []).findIndex((g) => g.id === context.group.id)}
+        total={(groups ?? []).length}
+        onMove={(delta) => saveGroupOrder(moveInOrder((groups ?? []).map((g) => g.id), context.group.id, delta))}
         x={context.x}
         y={context.y}
         user={menu.user}

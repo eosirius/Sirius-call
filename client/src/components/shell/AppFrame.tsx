@@ -1,6 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
+import { useChannelSwitchShortcut } from "../../hooks/useChannelSwitchShortcut";
+import { useToast } from "../../hooks/useToast";
+import Toast from "../Toast";
+import { useChannelSearchShortcut } from "../../hooks/useChannelSearchShortcut";
+import { channelSearchPrefix } from "../../lib/search/inChannel";
+import { useMarkAllReadShortcut } from "../../hooks/useMarkAllReadShortcut";
+import { markAllReadNotice } from "../../lib/chat/markAllRead";
+import { downloadTextFile, exportChatText, exportFileName, exportNotice } from "../../lib/chat/exportText";
+import { chatOrder, neighborChannel, neighborUnreadChannel } from "../../lib/channels";
 import { useFirstRun } from "../../hooks/useFirstRun";
 import { useShortcutsHelpKey } from "../../hooks/useShortcutsHelpKey";
 import { useFriends } from "../../hooks/useFriends";
@@ -9,7 +18,7 @@ import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
 import { threadKey } from "../../lib/chat/threads";
 import { useMutedGroups } from "../../hooks/useMutedGroups";
 import { can, canModerateMessage } from "../../lib/roles";
-import { buildCommands } from "../../lib/commands";
+import { buildCommands, statusNotice } from "../../lib/commands";
 import type { HomeView } from "../../lib/friends/home";
 import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
@@ -29,6 +38,7 @@ import AddGroupDialog from "../lobby/AddGroupDialog";
 import QuickRoomDialog from "../lobby/QuickRoomDialog";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import Presence from "../Presence";
+import { JOIN_CHANNEL_EVENT, type JoinChannelRequest } from "../../lib/call/pings";
 import CommandPalette, { type SearchHandlers } from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import Sidebar from "./Sidebar";
@@ -132,7 +142,12 @@ export default function AppFrame(props: AppFrameProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   useShortcutsHelpKey(useCallback(() => setShortcutsOpen(true), []));
 
-  const togglePalette = useCallback(() => setPaletteOpen((open) => !open), []);
+  // O que a busca já traz escrito: vazio no Ctrl+K, `em:canal ` no Ctrl+Shift+F.
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const togglePalette = useCallback(() => {
+    setPaletteQuery("");
+    setPaletteOpen((open) => !open);
+  }, []);
   useCommandShortcut(togglePalette);
 
   const toggleMembers = useCallback(() => {
@@ -189,7 +204,11 @@ export default function AppFrame(props: AppFrameProps) {
   const mutedGroups = useMutedGroups();
   useEffect(() => {
     const ids = new Set<string>();
-    for (const group of groups ?? []) if (group.id in mutedGroups) for (const channel of group.channels) ids.add(channel.id);
+    // Constelação silenciada = todos os canais dela; canal silenciado = só ele (a mesma lista guarda os dois tipos de id).
+    for (const group of groups ?? []) {
+      const all = group.id in mutedGroups;
+      for (const channel of group.channels) if (all || channel.id in mutedGroups) ids.add(channel.id);
+    }
     chatStore.setMuted(ids);
   }, [groups, mutedGroups, chatStore]);
   const chatLayout = props.chatLayout ?? "full";
@@ -208,6 +227,42 @@ export default function AppFrame(props: AppFrameProps) {
     }
     return null;
   }, [openChannelId, groups]);
+  // Alt+↑ / Alt+↓: canal anterior ou próximo, na ordem da lista "Canais de Texto" da constelação do chat aberto (ou da vista).
+  // Com Shift, só os que têm mensagens não lidas.
+  const { toast: readToast, show: showReadToast } = useToast(3500);
+  const markAllRead = useCallback(() => showReadToast(markAllReadNotice(chatStore.markAllRead()), "info"), [chatStore, showReadToast]);
+  useMarkAllReadShortcut(markAllRead);
+  // "Baixar a conversa deste canal": só do chat de canal aberto (conversa direta fica de fora).
+  const exportChat = useMemo(() => {
+    if (!chatChannel) return undefined;
+    const { group, channel } = chatChannel;
+    return {
+      label: `#${channel.name}`,
+      run: () => {
+        const { messages } = chatStore.getChannel(channel.id);
+        if (messages.length === 0) {
+          showReadToast(exportNotice(0), "info");
+          return;
+        }
+        const now = Date.now();
+        downloadTextFile(exportChatText({ channelName: channel.name, groupName: group.name, messages, now }), exportFileName(channel.name, now));
+        showReadToast(exportNotice(messages.length), "info");
+      },
+    };
+  }, [chatChannel, chatStore, showReadToast]);
+  // Ctrl+Shift+F: busca só no canal que está aberto (conversa direta ou sem canal: busca comum).
+  const searchHere = useCallback(() => {
+    const channel = (groups ?? []).flatMap((g) => g.channels).find((c) => c.id === openChannelId);
+    setPaletteQuery(channelSearchPrefix(channel?.name));
+    setPaletteOpen(true);
+  }, [groups, openChannelId]);
+  useChannelSearchShortcut(searchHere);
+  useChannelSwitchShortcut(({ direction, unreadOnly }) => {
+    const order = chatOrder(chatChannel?.group ?? viewed);
+    const current = chatChannel?.channel.id ?? null;
+    const target = unreadOnly ? neighborUnreadChannel(order, current, direction, (id) => chatStore.getUnread(id)) : neighborChannel(order, current, direction);
+    if (target) openChat(target.id);
+  });
   // Conversa direta: o amigo vem da lista de amigos. Se deixou de ser amigo (removido ou bloqueado), o chat fecha.
   const directId = openChannelId !== null && isDirectChannel(openChannelId) ? openChannelId : null;
   const directFriend = directId ? friends.friendOfChannel(directId) : null;
@@ -257,6 +312,23 @@ export default function AppFrame(props: AppFrameProps) {
     },
     [onView]
   );
+
+  // "Entrar" no convite "fulano te chamou para #canal" (components/call/CallPingAlerts): vai para a constelação e entra no canal.
+  useEffect(() => {
+    const onJoin = (event: Event) => {
+      const request = (event as CustomEvent<JoinChannelRequest>).detail;
+      const group = groups?.find((g) => g.id === request?.groupId);
+      const channel = group?.channels.find((c) => c.id === request.channelId);
+      if (!group || !channel || channel.room === props.currentRoom) return;
+      viewGroup(group.id);
+      onJoinChannel(channel);
+    };
+    window.addEventListener(JOIN_CHANNEL_EVENT, onJoin);
+    return () => window.removeEventListener(JOIN_CHANNEL_EVENT, onJoin);
+  }, [groups, viewGroup, onJoinChannel, props.currentRoom]);
+
+  // O canal de voz em que estou agora, se é da constelação vista: dele saem os convites "Chamar para #canal".
+  const callChannel = props.currentRoom !== undefined && viewed ? (viewed.channels.find((c) => c.room === props.currentRoom) ?? null) : null;
   const openHomeView = useCallback(
     (view: HomeView) => {
       setHomeView(view);
@@ -374,9 +446,20 @@ export default function AppFrame(props: AppFrameProps) {
           subtitle: `Mensagem direta · ${STATUS_LABEL[f.status]}${f.dm.unread > 0 ? ` · ${f.dm.unread} não lidas` : ""}`,
           open: () => openChat(f.dm.channelId),
         })),
+        markAllRead,
+        exportChat,
+        setStatus: friends.enabled
+          ? (presence, minutes) => {
+              friends
+                .setPresence(presence, minutes)
+                .then(() => showReadToast(statusNotice(presence, minutes), "info"))
+                .catch(() => showReadToast("Não foi possível trocar o status.", "error"));
+            }
+          : undefined,
+        isAccount: friends.enabled,
         logout: onLogout,
       }),
-    [groups, viewed, currentRoom, onJoinChannel, openChat, viewGroup, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers]
+    [groups, viewed, currentRoom, onJoinChannel, openChat, viewGroup, onOpenSettings, onLogout, friends.enabled, friends.overview, toggleMembers, markAllRead, exportChat, showReadToast]
   );
 
   // O que fazer com cada resultado da busca (Ctrl+K). A busca é do servidor, que só procura onde a pessoa já pode ler.
@@ -481,6 +564,7 @@ export default function AppFrame(props: AppFrameProps) {
             onOpenCrew={() => setCrewOpen(true)}
             onManage={() => setManaging(true)}
             onMessage={messageMember}
+            callChannel={callChannel}
           />
         )}
       </Presence>
@@ -489,7 +573,7 @@ export default function AppFrame(props: AppFrameProps) {
         <MembersPanel group={viewed} besideMembers={membersOpen && viewed !== null && !showHome} onClose={() => setCrewOpen(false)} onChanged={props.refresh} />
       </Presence>
 
-      {paletteOpen && <CommandPalette commands={commands} search={searchHandlers} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <CommandPalette key={paletteQuery} initialQuery={paletteQuery} commands={commands} search={searchHandlers} onClose={() => setPaletteOpen(false)} />}
 
       {addingGroup && (
         <AddGroupDialog
@@ -538,6 +622,8 @@ export default function AppFrame(props: AppFrameProps) {
           />
         </Suspense>
       )}
+
+      <Toast toast={readToast} />
 
       {shortcutsOpen && (
         <Suspense fallback={null}>

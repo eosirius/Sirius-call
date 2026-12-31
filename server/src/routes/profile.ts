@@ -21,6 +21,8 @@ import {
   setBannerPhoto,
   setFrame,
 } from "../profile/profile.js";
+import { BIO_MAX, getBio, parseBio, setBio } from "../profile/bio.js";
+import { birthdayOf, parseBirthday, setBirthday } from "../profile/birthday.js";
 import { requireAccount } from "../middleware/requireSession.js";
 import { updateLiveProfile } from "../services/livekit.js";
 import { getDb } from "../storage/database.js";
@@ -308,6 +310,59 @@ profileRouter.put("/frame", requireAccount, async (req, res, next) => {
 });
 
 // PUT /api/profile/badge  { badge: "bg_voz" | null }  -> escolhe o selo (só se já foi ganho por conquista). Só contas.
+// GET /api/profile/bio -> { bio, max }   PUT /api/profile/bio { bio: texto | null } -> { bio }   "Sobre mim" (só contas; 20 trocas por minuto).
+const bioLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
+profileRouter.get("/bio", requireAccount, (req, res) => {
+  res.json({ bio: getBio(getDb(), req.auth!.subjectId), max: BIO_MAX });
+});
+profileRouter.put("/bio", requireAccount, async (req, res, next) => {
+  try {
+    const parsed = parseBio(req.body?.bio);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    if (!bioLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas trocas seguidas. Espere um minuto." });
+      return;
+    }
+    if (!(await setBio(getDb(), req.auth!.subjectId, parsed.bio))) {
+      res.status(404).json({ error: "Conta não encontrada." });
+      return;
+    }
+    res.json({ bio: parsed.bio });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/profile/birthday -> { birthday: {day, month} | null }   PUT { birthday: {day, month} | null } -> { birthday }
+// Só dia e mês, nunca o ano (só contas; 20 trocas por minuto).
+const birthdayLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
+profileRouter.get("/birthday", requireAccount, (req, res) => {
+  res.json({ birthday: birthdayOf(getDb(), req.auth!.subjectId) });
+});
+profileRouter.put("/birthday", requireAccount, async (req, res, next) => {
+  try {
+    const parsed = parseBirthday(req.body?.birthday);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    if (!birthdayLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas trocas seguidas. Espere um minuto." });
+      return;
+    }
+    if (!(await setBirthday(getDb(), req.auth!.subjectId, parsed.birthday))) {
+      res.status(404).json({ error: "Conta não encontrada." });
+      return;
+    }
+    res.json({ birthday: parsed.birthday });
+  } catch (err) {
+    next(err);
+  }
+});
+
 profileRouter.put("/badge", requireAccount, async (req, res, next) => {
   try {
     const auth = req.auth!;

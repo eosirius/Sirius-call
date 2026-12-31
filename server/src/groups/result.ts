@@ -18,7 +18,10 @@ export type GroupError =
   | "stage-closed"
   | "stage-full"
   | "cannot-join"
-  | "webhook-limit";
+  | "webhook-limit"
+  | "not-in-call"
+  | "already-there"
+  | "too-soon";
 
 export type GroupResult<T> = { ok: true; value: T } | { ok: false; error: GroupError };
 

@@ -8,15 +8,23 @@ import {
   freeStickerId,
   HIGHLIGHT_NAMES,
   RARE_STICKERS,
+  parseStickerId,
   rareInfo,
   stickerTitle,
   type FreePack,
 } from "../../lib/stickers/catalog";
+import { loadRecentStickers, rememberSticker } from "../../lib/stickers/recent";
 import { LockIcon, SearchIcon, TrophyIcon } from "../icons";
 import StickerArt from "../stickers/StickerArt";
 
 type Tab = "emojis" | "stickers";
-type Pack = "tudo" | "raras" | FreePack;
+type Pack = "tudo" | "recentes" | "raras" | FreePack;
+
+/** Figurinha livre atual (nem rara, nem id antigo): só essas ficam nos recentes. */
+const isCurrentFree = (id: string): boolean => {
+  const parsed = parseStickerId(id);
+  return parsed?.kind === "free" && !parsed.legacy;
+};
 
 const TAB_KEY = "discord-lite:picker-tab";
 
@@ -161,7 +169,8 @@ function RareDetail({ id, state, busy, onSend }: { id: string; state: RareSticke
 }
 
 function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; busy: boolean }) {
-  const [pack, setPack] = useState<Pack>("tudo");
+  const [recent, setRecent] = useState<string[]>(() => loadRecentStickers(isCurrentFree));
+  const [pack, setPack] = useState<Pack>(() => (recent.length > 0 ? "recentes" : "tudo"));
   const [hover, setHover] = useState<string | null>(null);
   const [selectedRare, setSelectedRare] = useState<string | null>(null);
   const { rare, error, reload } = useRareStickers(pack === "raras");
@@ -170,12 +179,13 @@ function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; bu
 
   const freeIds = useMemo(() => {
     if (pack === "raras") return [];
+    if (pack === "recentes") return recent;
     if (pack === "tudo") {
       const first = new Set(HIGHLIGHT_NAMES);
       return [...HIGHLIGHT_NAMES, ...FREE_STICKERS.map((f) => f.name).filter((n) => !first.has(n))].map(freeStickerId);
     }
     return FREE_STICKERS.filter((f) => f.pack === pack).map((f) => freeStickerId(f.name));
-  }, [pack]);
+  }, [pack, recent]);
 
   const chip = (selected: boolean) =>
     `flex h-10 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${selected ? "bg-surface-600 ring-2 ring-accent" : "hover:bg-surface-600/60"}`;
@@ -183,6 +193,11 @@ function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; bu
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div role="tablist" aria-label="Pacotes de figurinhas" className="mx-2 mt-2 flex shrink-0 gap-0.5 overflow-x-auto pb-1">
+        {recent.length > 0 && (
+          <button type="button" role="tab" aria-selected={pack === "recentes"} title="Figurinhas que você usou por último" onClick={() => setPack("recentes")} className={`${chip(pack === "recentes")} px-2.5 text-xs font-semibold`}>
+            🕘 Recentes
+          </button>
+        )}
         {FREE_PACKS.map((p) => (
           <button key={p.id} type="button" role="tab" aria-selected={pack === p.id} onClick={() => setPack(p.id)} className={`${chip(pack === p.id)} px-2.5 text-xs font-semibold`}>
             {p.id === "tudo" ? "★ " : ""}
@@ -245,7 +260,10 @@ function StickerPanel({ onSticker, busy }: { onSticker: (id: string) => void; bu
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => onSticker(id)}
+                    onClick={() => {
+                      setRecent(rememberSticker(id, isCurrentFree));
+                      onSticker(id);
+                    }}
                     onMouseEnter={() => setHover(id)}
                     onMouseLeave={() => setHover(null)}
                     onFocus={() => setHover(id)}

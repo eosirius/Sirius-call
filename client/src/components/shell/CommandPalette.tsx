@@ -4,6 +4,7 @@ import { useGlobalSearch } from "../../hooks/useGlobalSearch";
 import type { SearchChannelHit, SearchMessageHit, SearchPersonHit, SearchRoleHit, SearchThreadHit } from "../../lib/api";
 import { formatMessageTime } from "../../lib/chat/format";
 import { filterCommands, normalizeText, type Command } from "../../lib/commands";
+import { loadRecents, recentCommands, rememberCommand } from "../../lib/commandRecents";
 import { roleDotClass, roleTextClass } from "../../lib/roles";
 import Avatar from "../Avatar";
 import { HashIcon, SearchIcon, ThreadIcon } from "../icons";
@@ -19,6 +20,8 @@ export interface SearchHandlers {
 }
 
 interface CommandPaletteProps {
+  /** O que já vem escrito na busca (ex.: `em:geral ` ao buscar só num canal). */
+  initialQuery?: string;
   commands: Command[];
   search?: SearchHandlers;
   onClose: () => void;
@@ -60,8 +63,8 @@ function highlight(text: string, query: string): ReactNode {
 const iconBox = "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-800 text-gray-300";
 
 /** Paleta de comandos e busca (Ctrl+K): comandos e canais na hora; com 2 letras ou mais, também mensagens, pessoas, canais de texto e cargos. */
-export default function CommandPalette({ commands, search, onClose }: CommandPaletteProps) {
-  const [query, setQuery] = useState("");
+export default function CommandPalette({ commands, search, onClose, initialQuery = "" }: CommandPaletteProps) {
+  const [query, setQuery] = useState(initialQuery);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -70,13 +73,26 @@ export default function CommandPalette({ commands, search, onClose }: CommandPal
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
-    const localHits = filterCommands(commands, query);
+    const found = filterCommands(commands, query);
     const searching = query.trim() !== "";
+    // Sem digitar nada: os últimos comandos usados vêm primeiro, numa seção "Recentes".
+    const recent = searching ? [] : recentCommands(found, loadRecents());
+    const recentIds = new Set(recent.map((c) => c.id));
+    const localHits = searching ? found : [...recent, ...found.filter((c) => !recentIds.has(c.id))];
     localHits.forEach((command, i) => {
       const prev = localHits[i - 1];
+      const section = searching
+        ? null
+        : i < recent.length
+          ? i === 0
+            ? "Recentes"
+            : null
+          : i === recent.length || prev.kind !== command.kind
+            ? SECTION_TITLES[command.kind]
+            : null;
       out.push({
         id: command.id,
-        section: !searching && (i === 0 || prev.kind !== command.kind) ? SECTION_TITLES[command.kind] : null,
+        section,
         title: command.title,
         subtitle: command.subtitle,
         disabled: command.disabled,
@@ -179,6 +195,7 @@ export default function CommandPalette({ commands, search, onClose }: CommandPal
     if (!row || row.disabled) return;
     // Fecha antes: a ação pode abrir outra janela por cima. A ação roda na hora; a janela só termina de sumir (fade).
     close();
+    if (commands.some((c) => c.id === row.id)) rememberCommand(row.id);
     row.run();
   }
 
@@ -269,7 +286,7 @@ export default function CommandPalette({ commands, search, onClose }: CommandPal
           ) : waiting && rows.length > 0 ? (
             "Buscando mensagens e pessoas..."
           ) : (
-            `↑ ↓ escolher · Enter abrir · Esc fechar${search ? " · mensagens a partir de 2 letras" : ""}`
+            `↑ ↓ escolher · Enter abrir · Esc fechar${search ? " · mensagens a partir de 2 letras · filtros: de:nome em:canal depois:2026-12-01 tem:link" : ""}`
           )}
         </p>
       </div>
