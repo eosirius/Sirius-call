@@ -1046,7 +1046,37 @@ export interface ChatMessage {
   mentionTags?: { name: string; roleId: string | null }[];
   /** A constelação do canal (null/ausente nas conversas diretas): serve para aplicar o nível de aviso da constelação. */
   groupId?: string | null;
+  /** Resposta dentro de um tópico: o id da mensagem de origem (null/ausente = mensagem normal do canal). */
+  threadId?: number | null;
+  /** Só na mensagem de origem de um tópico: o resumo dele (null/ausente = sem tópico). */
+  thread?: ThreadSummary | null;
   createdAt: number;
+}
+
+/** O resumo de um tópico, que vai na mensagem de origem. */
+export interface ThreadSummary {
+  title: string;
+  replies: number;
+  lastAt: number;
+  /** Arquivado à mão ou por 24 h sem resposta: só leitura. */
+  archived: boolean;
+  /** Quando se arquiva sozinho se ninguém responder (null = já foi arquivado à mão). */
+  archiveAt: number | null;
+}
+
+/** Um tópico (thread) com a mensagem de origem. `id` é o id da origem. */
+export interface ThreadView extends ThreadSummary {
+  id: number;
+  channelId: string;
+  groupId: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  parent: ChatMessage;
+}
+
+export interface ThreadPage extends ChatPage {
+  thread: ThreadView;
 }
 
 export interface ChatReaction {
@@ -1093,8 +1123,8 @@ export function fetchChatMessages(channelId: string, options: { before?: number;
   return request<ChatPage>(`/api/chat/${encodeURIComponent(channelId)}/messages${query ? `?${query}` : ""}`);
 }
 
-export async function sendChatMessage(channelId: string, body: string, replyTo?: number): Promise<ChatMessage> {
-  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}) });
+export async function sendChatMessage(channelId: string, body: string, replyTo?: number, threadId?: number): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}), ...(threadId ? { threadId } : {}) });
   return data.message;
 }
 
@@ -1108,8 +1138,8 @@ export async function setChatReaction(channelId: string, messageId: number, emoj
 }
 
 /** Manda uma figurinha ("s:rigel.oi" ou "r:voz-1h"). As raras só valem para quem ganhou a conquista (o servidor confere). */
-export async function sendChatSticker(channelId: string, sticker: string, replyTo?: number): Promise<ChatMessage> {
-  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { sticker, ...(replyTo ? { replyTo } : {}) });
+export async function sendChatSticker(channelId: string, sticker: string, replyTo?: number, threadId?: number): Promise<ChatMessage> {
+  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { sticker, ...(replyTo ? { replyTo } : {}), ...(threadId ? { threadId } : {}) });
   return data.message;
 }
 
@@ -1118,6 +1148,8 @@ export interface UploadOptions {
   caption?: string;
   /** A mensagem que esta responde. */
   replyTo?: number;
+  /** O tópico onde escrever (id da mensagem de origem). */
+  threadId?: number;
   width?: number;
   height?: number;
   /** De 0 a 1, enquanto o arquivo sobe. */
@@ -1144,6 +1176,7 @@ export function uploadChatMedia(channelId: string, file: Blob, options: UploadOp
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     if (options.caption?.trim()) xhr.setRequestHeader("X-Caption", encodeURIComponent(options.caption.trim()));
     if (options.replyTo) xhr.setRequestHeader("X-Reply-To", String(options.replyTo));
+    if (options.threadId) xhr.setRequestHeader("X-Thread", String(options.threadId));
     xhr.responseType = "json";
 
     xhr.upload.onprogress = (event) => {
@@ -1204,6 +1237,40 @@ export async function pinChatMessage(channelId: string, id: number, on: boolean)
 export async function fetchPins(channelId: string): Promise<ChatMessage[]> {
   const data = await request<{ messages: ChatMessage[] }>(`/api/chat/${encodeURIComponent(channelId)}/pins`);
   return data.messages;
+}
+
+// ---- Tópicos (threads) ---------------------------------------------------------------------------
+
+/** Abre um tópico a partir de uma mensagem do canal (o título, se faltar, vem do começo da mensagem). */
+export async function createChatThread(channelId: string, messageId: number, title?: string): Promise<ThreadView> {
+  const data = await postJson<{ thread: ThreadView }>(`/api/chat/${encodeURIComponent(channelId)}/messages/${messageId}/thread`, title ? { title } : {});
+  return data.thread;
+}
+
+/** Os tópicos do canal (o que teve resposta mais recentemente primeiro). */
+export async function fetchChatThreads(channelId: string, state: "active" | "archived" | "all" = "all"): Promise<ThreadView[]> {
+  const data = await request<{ threads: ThreadView[] }>(`/api/chat/${encodeURIComponent(channelId)}/threads?state=${state}`);
+  return data.threads;
+}
+
+/** O tópico e as respostas dele. Sem opções: as mais recentes; `before`: o histórico; `after`: o que veio depois de um id. */
+export function fetchThreadMessages(channelId: string, threadId: number, options: { before?: number; after?: number; limit?: number } = {}): Promise<ThreadPage> {
+  const params = new URLSearchParams();
+  if (options.before !== undefined) params.set("before", String(options.before));
+  if (options.after !== undefined) params.set("after", String(options.after));
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  const query = params.toString();
+  return request<ThreadPage>(`/api/chat/${encodeURIComponent(channelId)}/threads/${threadId}/messages${query ? `?${query}` : ""}`);
+}
+
+/** Arquiva (`archived: true`), reabre (`false`) ou renomeia (`title`) um tópico. Quem abriu ou quem modera o canal. */
+export async function updateChatThread(channelId: string, threadId: number, changes: { archived?: boolean; title?: string }): Promise<ThreadView> {
+  const data = await request<{ thread: ThreadView }>(`/api/chat/${encodeURIComponent(channelId)}/threads/${threadId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return data.thread;
 }
 
 /** Avisa que você está escrevendo (o servidor repassa aos outros; erros não importam). */
@@ -1342,7 +1409,22 @@ export interface SearchMessageHit {
   avatar: string | null;
   /** O trecho do texto em volta do que foi achado. */
   snippet: string;
+  /** Resposta de um tópico: o id da origem e o título dele (null = mensagem normal do canal). */
+  threadId: number | null;
+  threadTitle: string | null;
   createdAt: number;
+}
+
+export interface SearchThreadHit {
+  /** O id da mensagem de origem (é também o id do tópico). */
+  id: number;
+  channelId: string;
+  channelName: string;
+  groupId: string;
+  groupName: string;
+  title: string;
+  replies: number;
+  archived: boolean;
 }
 
 export interface SearchPersonHit {
@@ -1376,9 +1458,10 @@ export interface SearchResult {
   people: SearchPersonHit[];
   channels: SearchChannelHit[];
   roles: SearchRoleHit[];
+  threads: SearchThreadHit[];
 }
 
-/** Procura mensagens, pessoas, canais e cargos onde a pessoa pode ler. `signal` cancela a busca anterior quando ela digita mais. */
+/** Procura mensagens, pessoas, canais, cargos e tópicos onde a pessoa pode ler. `signal` cancela a busca anterior quando ela digita mais. */
 export function searchEverything(query: string, signal?: AbortSignal): Promise<SearchResult> {
   return request<SearchResult>(`/api/search?q=${encodeURIComponent(query)}`, { signal });
 }

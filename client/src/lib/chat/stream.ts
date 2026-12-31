@@ -4,8 +4,8 @@ import { createSseParser, type SseEvent } from "./sse";
 export type ChatEvent =
   | { type: "ready" }
   | { type: "message"; message: ChatMessage }
-  | { type: "removed"; channelId: string; id: number }
-  | { type: "reaction"; channelId: string; id: number; reactions: ChatReaction[] }
+  | { type: "removed"; channelId: string; id: number; threadId: number | null }
+  | { type: "reaction"; channelId: string; id: number; reactions: ChatReaction[]; threadId: number | null }
   | { type: "updated"; message: ChatMessage }
   | { type: "typing"; channelId: string; userId: string; name: string }
   | { type: "friends" }
@@ -60,16 +60,16 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
     return isMessage(message) ? { type: "message", message } : null;
   }
   if (event.event === "removed") {
-    const d = data as { channelId?: unknown; id?: unknown } | null;
-    return typeof d?.channelId === "string" && typeof d.id === "number" ? { type: "removed", channelId: d.channelId, id: d.id } : null;
+    const d = data as { channelId?: unknown; id?: unknown; threadId?: unknown } | null;
+    return typeof d?.channelId === "string" && typeof d.id === "number" ? { type: "removed", channelId: d.channelId, id: d.id, threadId: typeof d.threadId === "number" ? d.threadId : null } : null;
   }
   if (event.event === "reaction") {
-    const d = data as { channelId?: unknown; id?: unknown; reactions?: unknown } | null;
+    const d = data as { channelId?: unknown; id?: unknown; reactions?: unknown; threadId?: unknown } | null;
     if (typeof d?.channelId !== "string" || typeof d.id !== "number" || !Array.isArray(d.reactions)) return null;
     const reactions = d.reactions.filter(
       (r): r is ChatReaction => !!r && typeof (r as ChatReaction).emoji === "string" && Array.isArray((r as ChatReaction).users)
     );
-    return { type: "reaction", channelId: d.channelId, id: d.id, reactions };
+    return { type: "reaction", channelId: d.channelId, id: d.id, reactions, threadId: typeof d.threadId === "number" ? d.threadId : null };
   }
   return null;
 }
@@ -85,12 +85,13 @@ const SILENCE_LIMIT_MS = 60_000;
 export interface StreamHandlers {
   onReady: () => void;
   onMessage: (message: ChatMessage) => void;
-  onRemoved: (channelId: string, id: number) => void;
+  /** `threadId`: a mensagem apagada era resposta desse tópico (null = do canal). */
+  onRemoved: (channelId: string, id: number, threadId: number | null) => void;
   /** Uma mensagem foi editada ou fixada/desafixada. */
   onUpdated: (message: ChatMessage) => void;
   /** Alguém está escrevendo num canal. */
   onTyping: (channelId: string, userId: string, name: string) => void;
-  onReaction: (channelId: string, id: number, reactions: ChatReaction[]) => void;
+  onReaction: (channelId: string, id: number, reactions: ChatReaction[], threadId: number | null) => void;
   /** Algo mudou na lista de amigos (pedido, amizade, status): o app consulta de novo. */
   onFriends: () => void;
   /** Uma ligação direta tocou, foi atendida ou acabou. */
@@ -142,8 +143,8 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
         else if (event.type === "typing") handlers.onTyping(event.channelId, event.userId, event.name);
         else if (event.type === "friends") handlers.onFriends();
         else if (event.type === "call") handlers.onCall(event.event);
-        else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions);
-        else handlers.onRemoved(event.channelId, event.id);
+        else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions, event.threadId);
+        else handlers.onRemoved(event.channelId, event.id, event.threadId);
       });
       for (;;) {
         const { done, value } = await reader.read();

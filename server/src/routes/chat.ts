@@ -2,6 +2,7 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
 import { accessFor, CHAT_LIMITS, editMessage, MAX_PINS, parseId, pinMessage, postMedia, postMessage, postSticker, reactToMessage, readMessages, readPins, removeMessage, stickerLockedBy, typingTargets, type ChatError } from "../chat/chat.js";
+import { createThread, listThreads, readThread, updateThread } from "../chat/threads.js";
 import { DM_REQUEST_LIMIT } from "../friends/dm.js";
 import { detectMedia, formatMb, maxBytesFor, parseDimension, type MessageAttachment } from "../chat/media.js";
 import { getMediaStore } from "../chat/mediaStore.js";
@@ -36,6 +37,11 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   "not-editable": { status: 400, message: "Figurinhas não podem ser editadas." },
   "no-permission": { status: 403, message: "Seu cargo nesta constelação não permite isso neste canal." },
   "pin-limit": { status: 409, message: `Este canal já tem ${MAX_PINS} mensagens fixadas. Desafixe alguma antes.` },
+  "no-threads": { status: 400, message: "Tópicos só existem nos canais das constelações." },
+  "bad-thread": { status: 404, message: "Esse tópico não existe mais." },
+  "thread-archived": { status: 409, message: "Este tópico está arquivado. Peça a quem modera para reabri-lo." },
+  "thread-exists": { status: 409, message: "Essa mensagem já tem um tópico." },
+  "in-thread": { status: 400, message: "Mensagens de um tópico não podem ser fixadas." },
 };
 
 function sendError(res: Response, error: ChatError, message?: string): void {
@@ -46,7 +52,8 @@ function sendError(res: Response, error: ChatError, message?: string): void {
 const HEARTBEAT_MS = 20_000;
 
 // GET /api/chat/stream  -> conexão aberta (SSE) com as mensagens novas de todos os canais dos seus grupos.
-// Eventos: "ready" (conectou), "message" ({ message }), "removed" ({ channelId, id }) e "reaction" ({ channelId, id, reactions }).
+// Eventos: "ready" (conectou), "message" ({ message }), "removed" ({ channelId, id, threadId }), "reaction" ({ channelId, id, reactions, threadId }),
+// "updated" ({ message }: editada, fixada, ou a origem de um tópico com resumo novo) e "typing".
 chatRouter.get("/stream", (req, res) => {
   const auth = req.auth!;
   res.status(200).set({
@@ -103,7 +110,8 @@ chatRouter.get("/:channelId/messages", async (req, res, next) => {
   }
 });
 
-// POST /api/chat/:channelId/messages  { body, replyTo? }  ou  { sticker: "s:oi", replyTo? }   (replyTo = id da mensagem respondida)
+// POST /api/chat/:channelId/messages  { body, replyTo?, threadId? }  ou  { sticker: "s:oi", replyTo?, threadId? }
+// (replyTo = id da mensagem respondida; threadId = id da mensagem de origem do tópico onde escrever, sem ele vai para o canal)
 // Numa conversa direta com quem não é amigo (mas dividem uma constelação), a primeira mensagem cria uma solicitação de mensagem.
 chatRouter.post("/:channelId/messages", async (req, res, next) => {
   try {
@@ -115,8 +123,8 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
     const sticker: unknown = req.body?.sticker;
     const result =
       sticker !== undefined
-        ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker, req.body?.replyTo)
-        : await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body, req.body?.replyTo);
+        ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker, req.body?.replyTo, req.body?.threadId)
+        : await postMessage(getDb(), getMessageStore(), auth, req.params.channelId, req.body?.body, req.body?.replyTo, req.body?.threadId);
     if (!result.ok) {
       if (result.error === "locked-sticker") {
         const missing = stickerLockedBy(getDb(), auth.subjectId, sticker);
@@ -125,8 +133,9 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
       return sendError(res, result.error);
     }
 
-    const { message, recipients } = result.value;
+    const { message, recipients, parent } = result.value;
     announceNewMessage(message, recipients);
+    if (parent) getChatHub().publish(recipients, "updated", { message: parent });
     res.status(201).json({ message });
   } catch (err) {
     next(err);
@@ -147,7 +156,7 @@ function reactionHandler(on: boolean) {
       }
       const result = await reactToMessage(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, req.params.emoji, on);
       if (!result.ok) return sendError(res, result.error);
-      getChatHub().publish(result.value.recipients, "reaction", { channelId: req.params.channelId, id, reactions: result.value.reactions });
+      getChatHub().publish(result.value.recipients, "reaction", { channelId: req.params.channelId, id, reactions: result.value.reactions, threadId: result.value.threadId });
       res.json({ reactions: result.value.reactions });
     } catch (err) {
       next(err);
@@ -211,6 +220,81 @@ chatRouter.get("/:channelId/pins", async (req, res, next) => {
   }
 });
 
+// ---- Tópicos (threads) ----------------------------------------------------------------------------
+// Escrever num tópico é o POST /messages de sempre com `threadId`. Os avisos em tempo real são o evento "updated" (a origem com o
+// resumo novo: título, respostas, arquivado) e o "message" das respostas (com `threadId`).
+
+const threadLimiter = createRateLimiter({ max: 12, windowMs: 10_000 });
+const THREAD_FORBIDDEN = "Só quem abriu o tópico ou quem modera o canal pode fazer isso.";
+
+// POST /api/chat/:channelId/messages/:id/thread  { title? }  -> { thread }   (abre um tópico a partir da mensagem)
+chatRouter.post("/:channelId/messages/:id/thread", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "not-found");
+    if (!threadLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+      return;
+    }
+    const result = await createThread(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, req.body?.title);
+    if (!result.ok) return sendError(res, result.error);
+    getChatHub().publish(result.value.recipients, "updated", { message: result.value.thread.parent });
+    res.status(201).json({ thread: result.value.thread });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/chat/:channelId/threads?state=active|archived|all  -> { threads }   (o que teve resposta mais recentemente primeiro)
+chatRouter.get("/:channelId/threads", async (req, res, next) => {
+  try {
+    const state = req.query.state === "active" || req.query.state === "archived" ? req.query.state : "all";
+    const result = await listThreads(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId, state);
+    if (!result.ok) return sendError(res, result.error);
+    res.json({ threads: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/chat/:channelId/threads/:id/messages?before=<id>&after=<id>&limit=50  -> { thread, messages, hasMore }
+chatRouter.get("/:channelId/threads/:id/messages", async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "bad-thread");
+    const result = await readThread(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId, id, {
+      before: parseId(req.query.before),
+      after: parseId(req.query.after),
+      limit: parseId(typeof req.query.limit === "string" ? req.query.limit : undefined),
+    });
+    if (!result.ok) return sendError(res, result.error);
+    res.json(result.value);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/chat/:channelId/threads/:id  { archived?: boolean, title?: string }  -> { thread }
+// Arquivar, reabrir e renomear: quem abriu o tópico ou quem modera o canal.
+chatRouter.patch("/:channelId/threads/:id", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "bad-thread");
+    if (!threadLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+      return;
+    }
+    const result = await updateThread(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, { archived: req.body?.archived, title: req.body?.title });
+    if (!result.ok) return sendError(res, result.error, result.error === "forbidden" ? THREAD_FORBIDDEN : result.error === "empty" ? "Dê um nome ao tópico." : undefined);
+    if (result.value.changed) getChatHub().publish(result.value.recipients, "updated", { message: result.value.thread.parent });
+    res.json({ thread: result.value.thread });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/chat/:channelId/typing  -> avisa os outros que você está escrevendo (nada é guardado; o app manda no máximo 1 a cada poucos segundos)
 const typingLimiter = createRateLimiter({ max: 6, windowMs: 10_000 });
 chatRouter.post("/:channelId/typing", (req, res) => {
@@ -232,10 +316,13 @@ chatRouter.delete("/:channelId/messages/:id", async (req, res, next) => {
     if (id === undefined) return sendError(res, "not-found");
     const result = await removeMessage(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId, id);
     if (!result.ok) return sendError(res, result.error);
-    // A foto ou o vídeo da mensagem apagada também sai do armazenamento (se falhar, a faxina da hora seguinte tira).
-    if (result.value.attachment) await getMediaStore().remove(result.value.attachment.key).catch(() => undefined);
+    // A foto ou o vídeo da mensagem apagada (e os das respostas, se era a origem de um tópico) também saem do armazenamento
+    // (se falhar, a faxina da hora seguinte tira).
+    for (const attachment of result.value.attachments) await getMediaStore().remove(attachment.key).catch(() => undefined);
 
-    getChatHub().publish(result.value.recipients, "removed", { channelId: req.params.channelId, id });
+    const hub = getChatHub();
+    hub.publish(result.value.recipients, "removed", { channelId: req.params.channelId, id, threadId: result.value.threadId });
+    if (result.value.parent) hub.publish(result.value.recipients, "updated", { message: result.value.parent });
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -267,7 +354,7 @@ function uploadGate(req: Request, res: Response, next: NextFunction): void {
 }
 
 // POST /api/chat/:channelId/media?w=<largura>&h=<altura>   corpo = os bytes do arquivo (não JSON)
-// Cabeçalhos opcionais: X-Caption (legenda, com encodeURIComponent) e X-Reply-To (id da mensagem respondida). Responde { message } como o envio de texto.
+// Cabeçalhos opcionais: X-Caption (legenda, com encodeURIComponent), X-Reply-To (id da mensagem respondida) e X-Thread (id da origem do tópico). Responde { message } como o envio de texto.
 chatRouter.post(
   "/:channelId/media",
   uploadGate,
@@ -318,15 +405,18 @@ chatRouter.post(
       }
       const replyHeader = req.headers["x-reply-to"];
       const replyTo = typeof replyHeader === "string" && /^\d{1,15}$/.test(replyHeader) ? Number(replyHeader) : undefined;
-      const result = await postMedia(getDb(), getMessageStore(), auth, req.params.channelId, attachment, caption, replyTo);
+      const threadHeader = req.headers["x-thread"];
+      const threadId = typeof threadHeader === "string" && /^\d{1,15}$/.test(threadHeader) ? Number(threadHeader) : undefined;
+      const result = await postMedia(getDb(), getMessageStore(), auth, req.params.channelId, attachment, caption, replyTo, threadId);
       if (!result.ok) {
         await media.remove(key).catch(() => undefined);
         key = null;
         return sendError(res, result.error);
       }
       key = null;
-      const { message, recipients } = result.value;
+      const { message, recipients, parent } = result.value;
       announceNewMessage(message, recipients);
+      if (parent) getChatHub().publish(recipients, "updated", { message: parent });
       res.status(201).json({ message });
     } catch (err) {
       if (key) await getMediaStore().remove(key).catch(() => undefined);

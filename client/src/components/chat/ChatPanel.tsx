@@ -4,13 +4,14 @@ import SkeletonRows from "../Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useChannelChat, useChat, useChatConnection, useJumpRequest, useTyping } from "../../hooks/useChat";
 import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
-import { sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
+import { createChatThread, sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
+import { isThreadArchived, repliesLabel, threadKey } from "../../lib/chat/threads";
 import { can, nameColorClass } from "../../lib/roles";
 import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
 import ConfirmButton from "../groups/ConfirmButton";
-import { CameraIcon, PaperclipIcon, PencilIcon, PinIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon } from "../icons";
+import { CameraIcon, PaperclipIcon, PencilIcon, PinIcon, PlayIcon, ReplyIcon, SendIcon, SmileIcon, ThreadIcon } from "../icons";
 import Presence from "../Presence";
 import CameraCaptureDialog from "./CameraCaptureDialog";
 import { useSettings } from "../../hooks/useSettings";
@@ -20,6 +21,7 @@ import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
 import MentionPicker from "./MentionPicker";
 import PinnedPanel from "./PinnedPanel";
+import ThreadList from "./ThreadList";
 import MessageReactions, { QUICK_REACTIONS } from "./MessageReactions";
 import ReactionPicker from "./ReactionPicker";
 import ReplyQuote, { replySummary } from "./ReplyQuote";
@@ -58,6 +60,19 @@ interface ChatPanelProps {
    * "blocked": não dá para escrever (o aviso explica); a caixa some.
    */
   restriction?: "text-only" | "blocked";
+  /**
+   * Tópicos (threads): com isto, as mensagens ganham "Criar/Abrir tópico" e o cabeçalho ganha a lista de tópicos. Quem abre o
+   * painel do tópico é quem usa o chat. Conversas diretas não passam (não há tópico nelas).
+   */
+  onOpenThread?: (threadId: number) => void;
+  /** Este chat é o de um tópico: as mensagens são as respostas dele (id da mensagem de origem). */
+  threadId?: number;
+  /** Só num tópico: o cabeçalho (no lugar do nome do canal e do botão de fixadas). */
+  threadHeader?: ReactNode;
+  /** Só num tópico: um bloco no começo da lista (a mensagem de origem). */
+  topSlot?: ReactNode;
+  /** Painel por cima do chat (o painel do tópico, que desliza da direita). */
+  overlay?: ReactNode;
 }
 
 /** O resumo de uma mensagem para citar numa resposta. */
@@ -88,6 +103,9 @@ function Row({
   onJump,
   onEdit,
   onPin,
+  canThread,
+  inThread,
+  onThread,
 }: {
   message: ChatMessage;
   grouped: boolean;
@@ -105,6 +123,11 @@ function Row({
   onReply: () => void;
   onReact: (emoji: string, on: boolean) => void;
   onJump: (id: number) => void;
+  /** Mostra o botão de tópico (criar, ou abrir se já tem). */
+  canThread: boolean;
+  /** A mensagem está dentro do painel de um tópico (não mostra o resumo do tópico). */
+  inThread: boolean;
+  onThread: () => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [more, setMore] = useState(false);
@@ -278,6 +301,21 @@ function Row({
           )
         )}
         <MessageReactions reactions={message.reactions ?? []} selfId={selfId} align={mine ? "end" : "start"} onToggle={(emoji, on) => onReact(emoji, on)} />
+        {message.thread && !inThread && (
+          <button
+            type="button"
+            onClick={onThread}
+            title="Abrir tópico"
+            className="mt-1 flex max-w-full items-center gap-2 rounded-lg bg-surface-800/80 px-2.5 py-1 text-left text-xs outline-none ring-1 ring-surface-600/70 transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <ThreadIcon className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="min-w-0 truncate font-semibold text-accent">{message.thread.title}</span>
+            <span className="shrink-0 text-gray-400">
+              {repliesLabel(message.thread.replies)}
+              {isThreadArchived(message.thread) ? " · arquivado" : ""}
+            </span>
+          </button>
+        )}
       </div>
       <div
         ref={box}
@@ -320,6 +358,17 @@ function Row({
               className={`rounded px-1.5 py-1 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent ${pinned ? "text-accent" : "text-gray-400 hover:text-ink"}`}
             >
               <PinIcon className="h-4 w-4" />
+            </button>
+          )}
+          {canThread && (
+            <button
+              type="button"
+              onClick={onThread}
+              aria-label={message.thread ? "Abrir tópico" : "Criar tópico"}
+              title={message.thread ? "Abrir tópico" : "Criar tópico"}
+              className={`rounded px-1.5 py-1 outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent ${message.thread ? "text-accent" : "text-gray-400 hover:text-ink"}`}
+            >
+              <ThreadIcon className="h-4 w-4" />
             </button>
           )}
           <button
@@ -371,11 +420,13 @@ function Row({
 }
 
 /** O chat de texto de um canal: histórico, mensagens ao vivo e a caixa para escrever. */
-export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, canPin = false, groupId, group = null, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra }: ChatPanelProps) {
+export default function ChatPanel({ channelId, channelName, groupName, prefix = "#", canModerate, canPin = false, groupId, group = null, selfId, onClose, closeLabel, layout, notice, restriction, headerExtra, onOpenThread, threadId, threadHeader, topSlot, overlay }: ChatPanelProps) {
   const { store, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, react, edit, pin } = useChat();
   const limits = useMediaLimits();
   const { devices } = useSettings();
-  const chat = useChannelChat(channelId);
+  // Num tópico, as respostas dele ficam guardadas numa chave própria; o servidor recebe o canal e o `threadId` (ChatProvider).
+  const key = threadId ? threadKey(channelId, threadId) : channelId;
+  const chat = useChannelChat(key);
   const connection = useChatConnection();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -396,7 +447,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Fixadas (painel do cabeçalho), @menções e o aviso "escrevendo...".
   const [pinsOpen, setPinsOpen] = useState(false);
-  const typing = useTyping(channelId);
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const typing = useTyping(key);
   const lastTypingPing = useRef(0);
   const [caret, setCaret] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -425,16 +477,19 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setHighlightId(null);
     setJumpNote(null);
     setPinsOpen(false);
+    setThreadsOpen(false);
     lastTypingPing.current = 0;
-  }, [channelId]);
+  }, [key]);
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
 
   // Este chat é o que está na tela: o que chegar nele conta como lido.
   useEffect(() => {
-    ensureLoaded(channelId);
+    ensureLoaded(key);
+    // O painel de um tópico abre ao lado do chat do canal: quem está "à vista" continua sendo o canal.
+    if (threadId) return;
     store.setActive(channelId);
     return () => store.setActive(null);
-  }, [channelId, ensureLoaded, store]);
+  }, [key, channelId, threadId, ensureLoaded, store]);
 
   const { messages } = chat;
 
@@ -459,7 +514,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   }
 
   // Pedido da busca (Ctrl+K): rola até a mensagem, carregando páginas mais antigas até achá-la (no máximo 12).
-  const jumpId = useJumpRequest(channelId);
+  const jumpId = useJumpRequest(key);
   const jumpTries = useRef(0);
   useEffect(() => {
     if (jumpId === null) {
@@ -474,7 +529,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     } else if (chat.hasMore && jumpTries.current < 12) {
       jumpTries.current += 1;
       stickToBottom.current = false;
-      void loadMore(channelId);
+      void loadMore(key);
     } else {
       store.clearJump();
       setJumpNote("Essa mensagem é antiga demais ou foi apagada.");
@@ -482,7 +537,23 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       highlightTimer.current = setTimeout(() => setJumpNote(null), 3500);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `jumpTo` só lê refs e a lista atual; refazer a cada render repetiria o pedido
-  }, [jumpId, messages, chat.status, chat.hasMore, chat.loadingMore, channelId]);
+  }, [jumpId, messages, chat.status, chat.hasMore, chat.loadingMore, key]);
+
+  /** "Criar tópico" (a mensagem ainda não tem) ou "Abrir tópico" (já tem): abre o painel do tópico. */
+  async function openThreadFor(message: ChatMessage) {
+    if (!onOpenThread) return;
+    if (!message.thread) {
+      try {
+        const view = await createChatThread(channelId, message.id);
+        store.updateMessage(view.parent);
+        store.setThreadInfo(view);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Não foi possível criar o tópico.");
+        return;
+      }
+    }
+    onOpenThread(message.id);
+  }
 
   function startReply(message: ChatMessage) {
     setReplyTo(replyOfMessage(message));
@@ -490,6 +561,11 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   }
   // O painel de fixadas pede a lista de novo quando uma das mensagens carregadas muda de fixação.
   const pinRev = messages.filter((m) => m.pinnedAt).map((m) => m.id).join(",");
+  // O mesmo para a lista de tópicos: muda quando algum tópico das mensagens carregadas ganhou resposta, título ou arquivamento.
+  const threadRev = messages
+    .filter((m) => m.thread)
+    .map((m) => `${m.id}:${m.thread?.replies}:${m.thread?.archived ? 1 : 0}:${m.thread?.title}`)
+    .join("|");
 
   // @menção: "@" (começo do texto ou depois de espaço) com o início de um nome logo antes do cursor.
   const mentionMatch = groupId && !textOnly ? /(^|\s)@([^\s@]{0,30})$/u.exec(draft.slice(0, caret)) : null;
@@ -532,7 +608,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   /** Avisa os outros que estou escrevendo, no máximo uma vez a cada 3,5 s. */
   function pingTyping() {
     const now = Date.now();
-    if (now - lastTypingPing.current < 3500 || connection !== "online") return;
+    if (threadId || now - lastTypingPing.current < 3500 || connection !== "online") return;
     lastTypingPing.current = now;
     void sendTyping(channelId).catch(() => {
       // Aviso de cortesia: se falhar, ninguém precisa saber.
@@ -583,7 +659,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   function showOlder() {
     const el = scroller.current;
     if (el) heightBeforeOlder.current = el.scrollHeight;
-    void loadMore(channelId);
+    void loadMore(key);
   }
 
   /** Libera a prévia (o endereço temporário do arquivo escolhido). */
@@ -667,10 +743,10 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     try {
       if (media) {
         setProgress(0);
-        await sendMedia(channelId, media.blob, { caption: body, width: media.width, height: media.height, onProgress: setProgress, replyTo: replyTo?.id });
+        await sendMedia(key, media.blob, { caption: body, width: media.width, height: media.height, onProgress: setProgress, replyTo: replyTo?.id });
         dropStaged();
       } else {
-        await send(channelId, body, replyTo?.id);
+        await send(key, body, replyTo?.id);
       }
       setReplyTo(null);
       setDraft("");
@@ -695,7 +771,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     setSending(true);
     setError(null);
     try {
-      await sendSticker(channelId, id, replyTo?.id);
+      await sendSticker(key, id, replyTo?.id);
       setReplyTo(null);
       stickToBottom.current = true;
       setPickerOpen(false);
@@ -743,15 +819,17 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const remaining = MAX_CHARS - draft.length;
   const closing = useClosing(onClose ?? (() => undefined));
   const frame =
-    layout === "side"
+    threadId
+      ? "min-w-0 flex-1"
+      : layout === "side"
       ? "h-[45%] w-full shrink-0 md:order-1 md:h-auto md:min-w-0 md:flex-1"
       : "min-w-0 flex-1";
 
   return (
     <section
       data-state={closing.state}
-      aria-label={`Chat de ${channelName}`}
-      className={`ui-rise relative flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}
+      aria-label={threadId ? `Tópico ${channelName}` : `Chat de ${channelName}`}
+      className={`${threadId ? "" : "ui-rise "}relative flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface-800 panel ${frame}`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -774,14 +852,48 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         </div>
       )}
       <header className="relative flex items-center gap-2 border-b border-surface-600/60 bg-surface-700 px-3 py-2">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
-          <p className="truncate text-xs text-gray-400">{groupName}</p>
-        </div>
+        {threadHeader ?? (
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-semibold">{prefix} {channelName}</h2>
+            <p className="truncate text-xs text-gray-400">{groupName}</p>
+          </div>
+        )}
         {headerExtra}
+        {onOpenThread && !threadId && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setThreadsOpen((open) => !open);
+                setPinsOpen(false);
+              }}
+              aria-label="Tópicos do canal"
+              aria-expanded={threadsOpen}
+              title="Tópicos do canal"
+              className={`relative shrink-0 rounded-lg px-2 py-1.5 outline-none transition hover:bg-surface-600 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent ${threadsOpen || threadRev ? "text-accent" : "text-gray-300"}`}
+            >
+              <ThreadIcon className="h-4 w-4" />
+            </button>
+            <Presence show={threadsOpen}>
+              <ThreadList
+                channelId={channelId}
+                rev={threadRev}
+                onOpen={(id) => {
+                  setThreadsOpen(false);
+                  onOpenThread(id);
+                }}
+                onClose={() => setThreadsOpen(false)}
+              />
+            </Presence>
+          </>
+        )}
+        {!threadId && (
         <button
           type="button"
-          onClick={() => setPinsOpen((open) => !open)}
+          onClick={() => {
+            setPinsOpen((open) => !open);
+            setThreadsOpen(false);
+          }}
           aria-label="Mensagens fixadas"
           aria-expanded={pinsOpen}
           title="Mensagens fixadas"
@@ -789,7 +901,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         >
           <PinIcon className="h-4 w-4" />
         </button>
-        <Presence show={pinsOpen}>
+        )}
+        <Presence show={pinsOpen && !threadId}>
           <PinnedPanel
             channelId={channelId}
             rev={pinRev}
@@ -820,6 +933,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
 
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto px-2 py-2">
+          {topSlot}
           {chat.hasMore && (
             <div className="mb-2 flex justify-center">
               <button
@@ -840,12 +954,12 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           ) : chat.status === "error" && messages.length === 0 ? (
             <div className="space-y-2 py-8 text-center text-sm">
               <p className="text-red-400">{chat.error}</p>
-              <button type="button" onClick={() => ensureLoaded(channelId)} className="rounded-lg bg-surface-600 px-3 py-1.5 text-gray-100 hover:bg-surface-600/70">
+              <button type="button" onClick={() => ensureLoaded(key)} className="rounded-lg bg-surface-600 px-3 py-1.5 text-gray-100 hover:bg-surface-600/70">
                 Tentar de novo
               </button>
             </div>
           ) : messages.length === 0 ? (
-            <p className="py-8 text-center text-sm text-gray-400">Ainda não tem conversa aqui. Mande a primeira mensagem!</p>
+            <p className="py-8 text-center text-sm text-gray-400">{threadId ? (restriction === "blocked" ? "Este tópico não teve respostas." : "Ainda não tem resposta neste tópico. Escreva a primeira!") : "Ainda não tem conversa aqui. Mande a primeira mensagem!"}</p>
           ) : (
             <ol role="log" aria-live="polite" aria-label={`Mensagens de ${channelName}`}>
               {messages.map((message, i) => (
@@ -857,15 +971,18 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
                   selfId={selfId}
                   group={group}
                   canReact={restriction !== "blocked" && mayReact}
-                  canPin={canPin && restriction !== "blocked"}
-                  onEdit={(body) => edit(channelId, message.id, body)}
+                  canPin={canPin && !threadId && restriction !== "blocked"}
+                  inThread={!!threadId}
+                  canThread={!!onOpenThread && !threadId && (!!message.thread || (maySend && restriction !== "blocked"))}
+                  onThread={() => void openThreadFor(message)}
+                  onEdit={(body) => edit(key, message.id, body)}
                   onPin={(on) => void pin(channelId, message.id, on).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível fixar."))}
                   highlighted={highlightId === message.id}
                   onReply={() => startReply(message)}
                   onJump={jumpTo}
-                  onReact={(emoji, on) => void react(channelId, message.id, emoji, on).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível reagir."))}
+                  onReact={(emoji, on) => void react(key, message.id, emoji, on).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível reagir."))}
                   canDelete={message.authorId === selfId || (canModerate?.(message.authorId) ?? false)}
-                  onDelete={() => void remove(channelId, message.id).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível apagar."))}
+                  onDelete={() => void remove(key, message.id).catch((err: unknown) => setError(err instanceof Error ? err.message : "Não foi possível apagar."))}
                 />
               ))}
             </ol>
@@ -1022,8 +1139,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             value={draft}
             rows={1}
             maxLength={MAX_CHARS + 200}
-            aria-label={`Mensagem para ${prefix} ${channelName}`}
-            placeholder={staged ? "Legenda (opcional)" : `Mensagem para ${prefix} ${channelName}`}
+            aria-label={threadId ? `Responder no tópico ${channelName}` : `Mensagem para ${prefix} ${channelName}`}
+            placeholder={staged ? "Legenda (opcional)" : threadId ? "Responder no tópico" : `Mensagem para ${prefix} ${channelName}`}
             onPaste={(e) => {
               // Colar uma imagem (print, foto copiada) anexa o arquivo.
               const file = Array.from(e.clipboardData.files as ArrayLike<File>).find((f) => classifyFile(f) !== null);
@@ -1100,6 +1217,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         )}
       </form>
       )}
+      {overlay}
       {cameraOpen && <CameraCaptureDialog deviceId={devices.videoinput} onClose={() => setCameraOpen(false)} onPhoto={(file, sendNow) => void takePhoto(file, sendNow)} />}
     </section>
   );

@@ -28,8 +28,8 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
       });
     },
 
-    async list(channelId: string, { before, after, limit }: ListOptions): Promise<ListResult> {
-      const all = listOf(channelId);
+    async list(channelId: string, { before, after, limit, threadId }: ListOptions): Promise<ListResult> {
+      const all = listOf(channelId).filter((m) => (threadId === undefined ? !m.threadId : m.threadId === threadId));
       if (after !== undefined) {
         const newer = all.filter((m) => m.id > after);
         return { messages: newer.slice(0, limit), hasMore: newer.length > limit };
@@ -51,6 +51,7 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
         if (changes.editedAt !== undefined) message.editedAt = changes.editedAt;
         if (changes.pinnedAt !== undefined) message.pinnedAt = changes.pinnedAt;
         if (changes.pinnedBy !== undefined) message.pinnedBy = changes.pinnedBy;
+        if (changes.thread !== undefined) message.thread = changes.thread;
         return message;
       });
     },
@@ -61,6 +62,39 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
         for (const message of listOf(channelId)) if (message.body && foldText(message.body).includes(needle)) hits.push(message);
       }
       return hits.sort((a, b) => b.createdAt - a.createdAt || b.id - a.id).slice(0, limit);
+    },
+
+    async threads(channelId) {
+      return listOf(channelId)
+        .filter((m) => m.thread)
+        .sort((a, b) => (b.thread?.lastAt ?? 0) - (a.thread?.lastAt ?? 0) || b.id - a.id);
+    },
+
+    async touchThread(channelId, parentId, delta, lastAt) {
+      if (!listOf(channelId).some((m) => m.id === parentId && m.thread)) return null;
+      return store.update((data) => {
+        const message = (data.channels[channelId] ?? []).find((m) => m.id === parentId);
+        if (!message?.thread) return null;
+        message.thread = { ...message.thread, replies: Math.max(0, message.thread.replies + delta), lastAt: lastAt ?? message.thread.lastAt };
+        return message;
+      });
+    },
+
+    async removeThread(channelId, parentId) {
+      const gone = listOf(channelId).filter((m) => m.threadId === parentId);
+      if (gone.length === 0) return [];
+      await store.update((data) => {
+        data.channels[channelId] = (data.channels[channelId] ?? []).filter((m) => m.threadId !== parentId);
+      });
+      return gone;
+    },
+
+    async searchThreads(channelIds, needle, limit) {
+      const hits: StoredMessage[] = [];
+      for (const channelId of channelIds) {
+        for (const message of listOf(channelId)) if (message.thread && foldText(message.thread.title).includes(needle)) hits.push(message);
+      }
+      return hits.sort((a, b) => (b.thread?.lastAt ?? 0) - (a.thread?.lastAt ?? 0)).slice(0, limit);
     },
 
     async pinned(channelId) {

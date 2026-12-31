@@ -1,17 +1,18 @@
 import { useClosing } from "../../hooks/useClosing";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useGlobalSearch } from "../../hooks/useGlobalSearch";
-import type { SearchChannelHit, SearchMessageHit, SearchPersonHit, SearchRoleHit } from "../../lib/api";
+import type { SearchChannelHit, SearchMessageHit, SearchPersonHit, SearchRoleHit, SearchThreadHit } from "../../lib/api";
 import { formatMessageTime } from "../../lib/chat/format";
 import { filterCommands, normalizeText, type Command } from "../../lib/commands";
 import { roleDotClass, roleTextClass } from "../../lib/roles";
 import Avatar from "../Avatar";
-import { HashIcon, SearchIcon } from "../icons";
+import { HashIcon, SearchIcon, ThreadIcon } from "../icons";
 import GroupIcon from "../groups/GroupIcon";
 
 /** O que fazer quando a pessoa escolhe um resultado da busca no servidor. Sem isto, só os comandos locais aparecem. */
 export interface SearchHandlers {
   openMessage: (hit: SearchMessageHit) => void;
+  openThread: (hit: SearchThreadHit) => void;
   openChannel: (hit: SearchChannelHit) => void;
   openPerson: (hit: SearchPersonHit) => void;
   openRole: (hit: SearchRoleHit) => void;
@@ -99,9 +100,23 @@ export default function CommandPalette({ commands, search, onClose }: CommandPal
           id: `msg:${hit.channelId}:${hit.id}`,
           section: i === 0 ? "Mensagens" : null,
           title: highlight(hit.snippet, q),
-          subtitle: `${hit.authorName} · ${hit.direct ? `conversa com ${hit.channelName}` : `# ${hit.channelName} · ${hit.groupName ?? ""}`} · ${formatMessageTime(hit.createdAt)}`,
+          subtitle: `${hit.authorName} · ${hit.direct ? `conversa com ${hit.channelName}` : hit.threadTitle ? `tópico ${hit.threadTitle} · # ${hit.channelName} · ${hit.groupName ?? ""}` : `# ${hit.channelName} · ${hit.groupName ?? ""}`} · ${formatMessageTime(hit.createdAt)}`,
           leading: <Avatar avatar={hit.avatar} name={hit.authorName} className="h-7 w-7 text-xs" />,
           run: () => search.openMessage(hit),
+        })
+      );
+      (result.threads ?? []).forEach((hit, i) =>
+        out.push({
+          id: `thread:${hit.channelId}:${hit.id}`,
+          section: i === 0 ? "Tópicos" : null,
+          title: highlight(hit.title, q),
+          subtitle: `# ${hit.channelName} · ${hit.groupName} · ${hit.replies === 1 ? "1 resposta" : `${hit.replies} respostas`}${hit.archived ? " · arquivado" : ""}`,
+          leading: (
+            <span className={iconBox}>
+              <ThreadIcon className="h-4 w-4" />
+            </span>
+          ),
+          run: () => search.openThread(hit),
         })
       );
       const people = result.people.filter((p) => !have.has(`dm:${p.id}`));

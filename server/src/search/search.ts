@@ -11,9 +11,10 @@ import { getAvatar } from "../profile/profile.js";
 import type { MessageStore } from "../chat/store.js";
 import type { DbStore } from "../storage/database.js";
 import type { GroupRecord } from "../storage/types.js";
+import { summarizeThread } from "../chat/threadState.js";
 import { foldText, parseQuery, snippetAround } from "./fold.js";
 
-export const SEARCH_LIMITS = { messages: 20, people: 6, channels: 6, roles: 6 } as const;
+export const SEARCH_LIMITS = { messages: 20, people: 6, channels: 6, roles: 6, threads: 6 } as const;
 
 export interface MessageHit {
   id: number;
@@ -29,7 +30,22 @@ export interface MessageHit {
   avatar: string | null;
   /** O trecho do texto em volta do que foi achado. */
   snippet: string;
+  /** Resposta de um tópico: o id da origem e o título do tópico (null = mensagem normal do canal). */
+  threadId: number | null;
+  threadTitle: string | null;
   createdAt: number;
+}
+
+export interface ThreadHit {
+  /** O id da mensagem de origem (é também o id do tópico). */
+  id: number;
+  channelId: string;
+  channelName: string;
+  groupId: string;
+  groupName: string;
+  title: string;
+  replies: number;
+  archived: boolean;
 }
 
 export interface PersonHit {
@@ -64,9 +80,10 @@ export interface SearchResult {
   people: PersonHit[];
   channels: ChannelHit[];
   roles: RoleHit[];
+  threads: ThreadHit[];
 }
 
-const EMPTY = (query: string): SearchResult => ({ query, messages: [], people: [], channels: [], roles: [] });
+const EMPTY = (query: string): SearchResult => ({ query, messages: [], people: [], channels: [], roles: [], threads: [] });
 
 /** O nome de alguém dentro de uma constelação (apelido, nome da conta ou nome do convidado); null = conta que não existe mais. */
 function memberName(db: DbStore, group: GroupRecord, id: string): { name: string; real: string } | null {
@@ -148,6 +165,20 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
   }
 
   const stored = await store.search([...channelInfo.keys()], needle, SEARCH_LIMITS.messages);
+  // Tópicos pelo título (só nas constelações: não há tópico em conversa direta).
+  const groupChannels = [...channelInfo.entries()].filter(([, info]) => info.group).map(([id]) => id);
+  for (const parent of await store.searchThreads(groupChannels, needle, SEARCH_LIMITS.threads)) {
+    const info = channelInfo.get(parent.channelId);
+    if (!info?.group || !parent.thread) continue;
+    result.threads.push({ id: parent.id, channelId: parent.channelId, channelName: info.name, groupId: info.group.id, groupName: info.group.name, title: parent.thread.title, replies: parent.thread.replies, archived: summarizeThread(parent.thread).archived });
+  }
+  // Título dos tópicos das respostas achadas (uma busca por tópico, guardada).
+  const titles = new Map<string, string | null>();
+  async function titleOf(channelId: string, threadId: number): Promise<string | null> {
+    const key = `${channelId}:${threadId}`;
+    if (!titles.has(key)) titles.set(key, (await store.get(channelId, threadId))?.thread?.title ?? null);
+    return titles.get(key) ?? null;
+  }
   for (const message of stored) {
     const info = channelInfo.get(message.channelId);
     if (!info) continue;
@@ -167,6 +198,8 @@ export async function searchAll(db: DbStore, store: MessageStore, subjectId: str
       authorName: author,
       avatar: getAvatar(db, { kind: isGuestId(message.authorId) ? "guest" : "user", subjectId: message.authorId }),
       snippet: snippetAround(message.body, needle),
+      threadId: message.threadId ?? null,
+      threadTitle: message.threadId ? await titleOf(message.channelId, message.threadId) : null,
       createdAt: message.createdAt,
     });
   }

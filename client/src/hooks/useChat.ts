@@ -1,5 +1,6 @@
 import { useContext, useSyncExternalStore } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
+import type { ThreadView } from "../lib/api";
 import type { ChannelChat, Connection, TypingUser } from "../lib/chat/store";
 
 export function useChat(): ChatContextValue {
@@ -18,6 +19,18 @@ export function useChannelChat(channelId: string): ChannelChat {
 export function useJumpRequest(channelId: string): number | null {
   const { store } = useChat();
   return useSyncExternalStore(store.subscribe, () => store.getJump(channelId));
+}
+
+/** Os dados de um tópico aberto (null = ainda carregando). A chave vem de `threadKey` (lib/chat/threads.ts). */
+export function useThreadInfo(key: string): ThreadView | null {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, () => store.getThreadInfo(key));
+}
+
+/** O tópico foi apagado (a mensagem de origem saiu)? */
+export function useThreadGone(key: string): boolean {
+  const { store } = useChat();
+  return useSyncExternalStore(store.subscribe, () => store.isThreadGone(key));
 }
 
 /** Mensagens não lidas de um canal. */

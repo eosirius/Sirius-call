@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
 import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
+import { threadKey } from "../../lib/chat/threads";
 import { useMutedGroups } from "../../hooks/useMutedGroups";
 import { can, canModerateMessage } from "../../lib/roles";
 import { buildCommands } from "../../lib/commands";
 import type { HomeView } from "../../lib/friends/home";
 import { STATUS_LABEL } from "../friends/StatusDot";
 import ChatPanel from "../chat/ChatPanel";
+
+// O painel de tópico só carrega quando alguém abre um (a maioria das sessões nunca abre).
+const ThreadPanel = lazy(() => import("../chat/ThreadPanel"));
 import DirectChat, { type DirectPeer } from "../chat/DirectChat";
 import FriendsHome from "../friends/FriendsHome";
 import EditGroupDialog from "../groups/EditGroupDialog";
@@ -161,6 +165,11 @@ export default function AppFrame(props: AppFrameProps) {
     chatStore.setMuted(ids);
   }, [groups, mutedGroups, chatStore]);
   const chatLayout = props.chatLayout ?? "full";
+  // O tópico aberto no painel lateral do chat (id da mensagem de origem). Vale só para o canal em que foi aberto.
+  const [openThread, setOpenThread] = useState<{ channelId: string; id: number } | null>(null);
+  useEffect(() => {
+    setOpenThread((current) => (current && current.channelId !== openChannelId ? null : current));
+  }, [openChannelId]);
 
   // O canal do chat aberto, com o grupo dele. Se o canal sumiu (apagado, ou saí do grupo), o chat fecha.
   const chatChannel = useMemo(() => {
@@ -263,6 +272,29 @@ export default function AppFrame(props: AppFrameProps) {
         onClose={props.chatPinned ? undefined : closeChat}
         closeLabel={props.chatCloseLabel ?? "Fechar chat"}
         layout={chatLayout}
+        onOpenThread={(id) => setOpenThread({ channelId: chatChannel.channel.id, id })}
+        overlay={
+          openThread && openThread.channelId === chatChannel.channel.id ? (
+            <Suspense fallback={null}>
+              <ThreadPanel
+                key={openThread.id}
+                channelId={chatChannel.channel.id}
+                channelName={chatChannel.channel.name}
+                threadId={openThread.id}
+                groupName={chatChannel.group.name}
+                group={chatChannel.group}
+                selfId={user.id}
+                canPin={can(chatChannel.group, "messages.moderate")}
+                canModerate={(authorId) => canModerateMessage(chatChannel.group, user.id, authorId)}
+                onClose={() => setOpenThread(null)}
+                onShowOrigin={() => {
+                  setOpenThread(null);
+                  chatStore.requestJump(chatChannel.channel.id, openThread.id);
+                }}
+              />
+            </Suspense>
+          ) : null
+        }
       />
     ) : null,
   };
@@ -308,7 +340,18 @@ export default function AppFrame(props: AppFrameProps) {
         if (hit.groupId) viewGroup(hit.groupId);
         else setHomeOpen(false);
         openChat(hit.channelId);
-        chatStore.requestJump(hit.channelId, hit.id);
+        if (hit.threadId) {
+          // Resposta de tópico: abre o painel do tópico e rola até ela lá dentro.
+          setOpenThread({ channelId: hit.channelId, id: hit.threadId });
+          chatStore.requestJump(threadKey(hit.channelId, hit.threadId), hit.id);
+        } else {
+          chatStore.requestJump(hit.channelId, hit.id);
+        }
+      },
+      openThread: (hit) => {
+        viewGroup(hit.groupId);
+        openChat(hit.channelId);
+        setOpenThread({ channelId: hit.channelId, id: hit.id });
       },
       openChannel: (hit) => {
         viewGroup(hit.groupId);

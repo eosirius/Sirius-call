@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
+import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
 import { ChatStore } from "../lib/chat/store";
 import { isDirectChannel } from "../lib/chat/direct";
+import { parseThreadKey, threadKey } from "../lib/chat/threads";
 import { levelFor } from "../lib/notify/levels";
 import { getNotifyPrefs, onNotifyPrefsChange, resetNotifyPrefs, setNotifyPrefs } from "../lib/notify/prefsStore";
 import { runChatStream } from "../lib/chat/stream";
@@ -24,6 +25,27 @@ function applyLocalReaction(list: ChatReaction[], emoji: string, userId: string,
 
 /** Depois de uma queda de conexão, busca o que foi dito enquanto estávamos fora. */
 async function catchUp(store: ChatStore): Promise<void> {
+  for (const { channelId, threadId, lastId } of store.loadedThreads()) {
+    try {
+      if (lastId === null) {
+        const page = await fetchThreadMessages(channelId, threadId, { limit: PAGE_SIZE });
+        store.setThreadInfo(page.thread);
+        store.setHistory(threadKey(channelId, threadId), page);
+        continue;
+      }
+      let after = lastId;
+      for (let pages = 0; pages < 5; pages++) {
+        const page = await fetchThreadMessages(channelId, threadId, { after, limit: 100 });
+        store.setThreadInfo(page.thread);
+        if (page.messages.length === 0) break;
+        store.appendNewer(threadKey(channelId, threadId), page.messages);
+        after = page.messages[page.messages.length - 1].id;
+        if (!page.hasMore) break;
+      }
+    } catch {
+      // Sem rede, ou o tópico foi apagado: tentamos de novo na próxima reconexão.
+    }
+  }
   for (const { channelId, lastId } of store.loadedChannels()) {
     try {
       if (lastId === null) {
@@ -109,10 +131,10 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
           void catchUp(store);
         },
         onMessage: (message) => store.receive(message),
-        onRemoved: (channelId, id) => store.removeMessage(channelId, id),
+        onRemoved: (channelId, id, threadId) => store.removeMessage(channelId, id, threadId),
         onUpdated: (message) => store.updateMessage(message),
         onTyping: (channelId, userId, name) => store.setTyping(channelId, userId, name),
-        onReaction: (channelId, id, reactions) => store.setReactions(channelId, id, reactions),
+        onReaction: (channelId, id, reactions, threadId) => store.setReactions(channelId, id, reactions, threadId),
         onFriends: () => store.signalFriends(),
         onCall: (event) => store.signalCall(event),
         onDisconnected: () => store.setConnection("offline"),
@@ -141,7 +163,15 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       const status = store.getChannel(channelId).status;
       if (status === "loading" || status === "ready") return;
       store.beginLoad(channelId);
-      fetchChatMessages(channelId, { limit: PAGE_SIZE })
+      // A chave de um tópico (lib/chat/threads.ts) carrega as respostas dele, não as do canal.
+      const thread = parseThreadKey(channelId);
+      (thread
+        ? fetchThreadMessages(thread.channelId, thread.threadId, { limit: PAGE_SIZE }).then((page) => {
+            store.setThreadInfo(page.thread);
+            return page;
+          })
+        : fetchChatMessages(channelId, { limit: PAGE_SIZE })
+      )
         .then((page) => store.setHistory(channelId, page))
         .catch((err: unknown) => store.loadFailed(channelId, err instanceof Error ? err.message : "Não foi possível carregar as mensagens."));
     },
@@ -154,7 +184,13 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       if (!chat.hasMore || chat.loadingMore || chat.messages.length === 0) return;
       store.beginLoadMore(channelId);
       try {
-        store.prependHistory(channelId, await fetchChatMessages(channelId, { before: chat.messages[0].id, limit: PAGE_SIZE }));
+        const thread = parseThreadKey(channelId);
+        store.prependHistory(
+          channelId,
+          thread
+            ? await fetchThreadMessages(thread.channelId, thread.threadId, { before: chat.messages[0].id, limit: PAGE_SIZE })
+            : await fetchChatMessages(channelId, { before: chat.messages[0].id, limit: PAGE_SIZE })
+        );
       } catch (err) {
         store.loadMoreFailed(channelId, err instanceof Error ? err.message : "Não foi possível carregar o histórico.");
       }
@@ -164,36 +200,41 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
 
   const send = useCallback(
     async (channelId: string, body: string, replyTo?: number) => {
-      store.receive(await sendChatMessage(channelId, body, replyTo));
+      const thread = parseThreadKey(channelId);
+      store.receive(thread ? await sendChatMessage(thread.channelId, body, replyTo, thread.threadId) : await sendChatMessage(channelId, body, replyTo));
     },
     [store]
   );
 
   const sendSticker = useCallback(
     async (channelId: string, sticker: string, replyTo?: number) => {
-      store.receive(await sendChatSticker(channelId, sticker, replyTo));
+      const thread = parseThreadKey(channelId);
+      store.receive(thread ? await sendChatSticker(thread.channelId, sticker, replyTo, thread.threadId) : await sendChatSticker(channelId, sticker, replyTo));
     },
     [store]
   );
 
   const sendMedia = useCallback(
     async (channelId: string, file: Blob, options?: UploadOptions) => {
-      store.receive(await uploadChatMedia(channelId, file, options));
+      const thread = parseThreadKey(channelId);
+      store.receive(thread ? await uploadChatMedia(thread.channelId, file, { ...options, threadId: thread.threadId }) : await uploadChatMedia(channelId, file, options));
     },
     [store]
   );
 
   const remove = useCallback(
     async (channelId: string, messageId: number) => {
-      await deleteChatMessage(channelId, messageId);
-      store.removeMessage(channelId, messageId);
+      const thread = parseThreadKey(channelId);
+      await deleteChatMessage(thread ? thread.channelId : channelId, messageId);
+      if (thread) store.removeMessage(thread.channelId, messageId, thread.threadId);
+      else store.removeMessage(channelId, messageId);
     },
     [store]
   );
 
   const edit = useCallback(
     async (channelId: string, messageId: number, body: string) => {
-      store.updateMessage(await editChatMessage(channelId, messageId, body));
+      store.updateMessage(await editChatMessage(parseThreadKey(channelId)?.channelId ?? channelId, messageId, body));
     },
     [store]
   );
@@ -208,16 +249,19 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
   const react = useCallback(
     async (channelId: string, messageId: number, emoji: string, on: boolean) => {
       const self = user.id;
+      const thread = parseThreadKey(channelId);
+      const realChannel = thread ? thread.channelId : channelId;
+      const threadId = thread?.threadId ?? null;
       const message = store.getChannel(channelId).messages.find((m) => m.id === messageId);
       if (!message) return;
       const before = message.reactions ?? [];
       // Otimista: aparece na hora; o servidor manda a lista certa (resposta e tempo real).
       const optimistic = applyLocalReaction(before, emoji, self, on);
-      store.setReactions(channelId, messageId, optimistic);
+      store.setReactions(realChannel, messageId, optimistic, threadId);
       try {
-        store.setReactions(channelId, messageId, await setChatReaction(channelId, messageId, emoji, on));
+        store.setReactions(realChannel, messageId, await setChatReaction(realChannel, messageId, emoji, on), threadId);
       } catch (err) {
-        store.setReactions(channelId, messageId, before);
+        store.setReactions(realChannel, messageId, before, threadId);
         throw err;
       }
     },
