@@ -6,7 +6,7 @@ import { can } from "../../lib/roles";
 import { useChannelMenu } from "./ChannelContextMenu";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon } from "../icons";
+import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon, ThreadIcon } from "../icons";
 
 interface ChannelStripProps {
   /** Constelação vista agora (null quando a pessoa ainda não tem nenhuma). */
@@ -42,7 +42,7 @@ export function Faces({ participants }: { participants: Participant[] }) {
 }
 
 /** Botão pequeno ao lado do canal: abre o chat de texto dele (com o número de mensagens novas). */
-function ChatButton({ channelId, name, onMenu }: { channelId: string; name: string; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
+function ChatButton({ channelId, name, threads, onMenu }: { channelId: string; name: string; threads: number; onMenu: (e: MouseEvent<HTMLElement>) => void }) {
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useUnread(channelId);
   const open = openChannelId === channelId;
@@ -53,13 +53,19 @@ function ChatButton({ channelId, name, onMenu }: { channelId: string; name: stri
       onContextMenu={onMenu}
       aria-haspopup="menu"
       aria-pressed={open}
-      aria-label={unread > 0 ? `Chat de ${name} (${unread} ${unread === 1 ? "nova" : "novas"})` : `Chat de ${name}`}
-      title={`Chat de ${name}`}
+      aria-label={`Chat de ${name}${unread > 0 ? ` (${unread} ${unread === 1 ? "nova" : "novas"})` : ""}${threads > 0 ? `, ${threads === 1 ? "1 tópico ativo" : `${threads} tópicos ativos`}` : ""}`}
+      title={threads > 0 ? `Chat de ${name} · ${threads} ${threads === 1 ? "tópico ativo" : "tópicos ativos"}` : `Chat de ${name}`}
       className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-ink ${
         open ? "bg-accent text-surface-900" : "bg-surface-700/80 text-gray-300 hover:bg-surface-600 hover:text-ink"
       }`}
     >
       <ChatIcon className="h-4 w-4" />
+      {threads > 0 && (
+        <span aria-hidden="true" className="absolute -bottom-1 -right-1 flex items-center gap-px rounded-full bg-surface-900 px-1 py-0.5 text-[10px] font-bold leading-none text-accent">
+          <ThreadIcon className="h-2.5 w-2.5" />
+          {threads > 9 ? "9+" : threads}
+        </span>
+      )}
       {unread > 0 && (
         <span
           aria-hidden="true"
@@ -133,7 +139,7 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
                 <span className="max-w-[10rem] truncate font-medium">{channel.name}</span>
                 <Faces participants={channel.participants} />
               </button>
-              <ChatButton channelId={channel.id} name={channel.name} onMenu={(e) => channelMenu.open(e, channel)} />
+              <ChatButton channelId={channel.id} name={channel.name} threads={channel.activeThreads ?? 0} onMenu={(e) => channelMenu.open(e, channel)} />
             </li>
           );
         })}
