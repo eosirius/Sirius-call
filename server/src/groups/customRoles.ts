@@ -217,6 +217,7 @@ export async function setEveryonePermissions(db: DbStore, actorId: string, group
     const { group } = found.value;
     const before = (group.everyonePermissions ?? []).join();
     group.everyonePermissions = permissions;
+    group.everyoneRev = 2;
     if (before !== permissions.join()) pushAudit(data, group, { at: now, action: "role.edit", actorId, detail: "permissões de todos" });
     return ok(permissions);
   });

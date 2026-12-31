@@ -190,6 +190,29 @@ export interface ChannelRecord {
   createdAt: number;
   /** Modo lento: intervalo mínimo (ms) entre mensagens de cada pessoa neste canal. Sem o campo ou 0 = desligado. */
   slowmodeMs?: number;
+  /** Tipo do canal: sem o campo = canal comum (chamada de voz + chat); "stage" = canal de palco (groups/stage.ts). */
+  type?: "stage";
+  /** Só nos canais de palco: tópico, fila de "levantar mão" e quem fala. */
+  stage?: StageRecord;
+}
+
+/**
+ * O palco de um canal de palco. Poucos falam (speakers e moderadores), muitos ouvem (plateia). Quem manda no LiveKit é o servidor:
+ * a plateia entra com o token sem permissão de publicar; ao ser convidada, a permissão muda na hora (sem reconectar).
+ */
+export interface StageRecord {
+  topic: string | null;
+  description: string | null;
+  /** Palco fechado: ninguém levanta a mão e só os moderadores seguem com voz. Sem o campo = aberto. */
+  closed?: boolean;
+  /** Promove sozinho quem espera na fila há esta quantidade de minutos (0 ou sem o campo = desligado). */
+  autoPromoteMin?: number;
+  /** Quem foi convidado a falar (ids). Vale só nesta "sessão" do palco: fechar ou esvaziar o palco zera. */
+  speakers?: string[];
+  /** Quem tem "stage.speak" (entra falando) mas pediu para sair do palco ou foi removido nesta sessão. */
+  benched?: string[];
+  /** A fila de "levantar mão", do mais antigo para o mais novo. */
+  queue?: { id: string; at: number }[];
 }
 
 /** Uma pessoa em "timeout" na constelação: sem escrever, reagir nem entrar em chamadas até `until`. */
@@ -285,6 +308,8 @@ export interface GroupRecord {
   roleAssignments?: Record<string, string[]>;
   /** O que TODOS os membros podem (o "@todos" do editor de cargos). Sem o campo = o padrão (groups/roles.ts, MEMBER_DEFAULT). */
   everyonePermissions?: string[];
+  /** Versão da lista acima: sem o campo (salva antes dos canais de palco) = "stage.request" continua valendo para todos. */
+  everyoneRev?: number;
   /** Quem está em timeout (id da pessoa -> registro). Vale pelo relógio: o que já passou de `until` não conta (groups/moderation.ts). */
   timeouts?: Record<string, TimeoutRecord>;
   /** AutoMod: regras e fila de mensagens retidas (groups/automod.ts). Sem o campo = tudo desligado. */
@@ -349,7 +374,12 @@ export type AuditAction =
   | "automod.edit"
   | "automod.trigger"
   | "automod.alert"
-  | "automod.review";
+  | "automod.review"
+  | "stage.invite"
+  | "stage.remove"
+  | "stage.close"
+  | "stage.open"
+  | "stage.edit";
 
 /** Uma linha do registro de moderação. Os nomes são os de quando aconteceu (ficam mesmo que a pessoa saia ou troque de nome). */
 export interface AuditEntry {

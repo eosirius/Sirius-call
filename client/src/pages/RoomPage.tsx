@@ -3,7 +3,6 @@ import { LiveKitRoom, RoomAudioRenderer } from "@livekit/components-react";
 import { DisconnectReason } from "livekit-client";
 import CallFrame, { channelIdOfRoom } from "../components/call/CallFrame";
 import CallPanelHeader from "../components/call/CallPanelHeader";
-import ParticipantsList from "../components/call/ParticipantsList";
 import BandwidthSaver from "../components/call/BandwidthSaver";
 import CallSignals from "../components/call/CallSignals";
 import CallSounds from "../components/CallSounds";
@@ -14,7 +13,7 @@ import SharePerfMode from "../components/SharePerfMode";
 import StreamWatchProvider from "../components/StreamWatchProvider";
 import WatchTimeReporter from "../components/WatchTimeReporter";
 import DeviceSync from "../components/DeviceSync";
-import RoomLayout from "../components/RoomLayout";
+import RoomArea from "../components/call/RoomArea";
 import type { ChatSlot } from "../components/shell/AppFrame";
 import SettingsDialog from "../components/settings/LazySettingsDialog";
 import type { SettingsTabId } from "../components/settings/settingsTabs";
@@ -70,7 +69,8 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
       options={roomOptions}
       connectOptions={connection.connectOptions}
       connect
-      audio
+      // Num canal de palco ninguém abre o microfone sozinho: a plateia nem pode, e quem fala liga quando for a hora.
+      audio={session.stageRole === undefined}
       video={false}
       onDisconnected={(reason) => onDisconnected(session.room, reason === DisconnectReason.PARTICIPANT_REMOVED)}
       onError={(err) => setError(err.message)}
@@ -144,8 +144,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
                       {error}
                     </p>
                   )}
-                  <RoomLayout panel={chat.panel !== null} />
-                  {chat.panel && <ParticipantsList className="hidden max-h-[40%] md:flex" />}
+                  <RoomArea panel={chat.panel !== null} />
                 </div>
                 {chat.panel}
               </div>

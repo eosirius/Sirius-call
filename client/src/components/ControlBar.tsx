@@ -3,6 +3,7 @@ import { CallGroupContext } from "../contexts/callGroupContext";
 import { can } from "../lib/roles";
 import { useLocalParticipant } from "@livekit/components-react";
 import { useCallSignals } from "../hooks/useCallSignals";
+import { useStage } from "../hooks/useStage";
 import { useChat, useTotalUnread } from "../hooks/useChat";
 import { useToast } from "../hooks/useToast";
 import { useFriends } from "../hooks/useFriends";
@@ -17,6 +18,7 @@ import {
   GearIcon,
   HeadphonesIcon,
   HandIcon,
+  HandRaiseIcon,
   HeadphonesOffIcon,
   LeaveIcon,
   MicIcon,
@@ -25,6 +27,7 @@ import {
   ScreenShareOffIcon,
   SearchIcon,
   SmileIcon,
+  StageIcon,
   UserIcon,
   UserPlusIcon,
   VideoIcon,
@@ -62,8 +65,10 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
   const friends = useFriends();
   // O cargo pode limitar a chamada (microfone, câmera e tela). O servidor também barra no LiveKit; aqui só se explica e se apaga o botão.
   const callGroup = useContext(CallGroupContext);
-  const maySpeak = !callGroup || can(callGroup, "call.speak");
-  const mayVideo = !callGroup || can(callGroup, "call.video");
+  // Num canal de palco, quem fala é o papel no palco: a plateia só ouve (e levanta a mão para pedir a palavra).
+  const stage = useStage();
+  const maySpeak = stage.active ? stage.myRole !== "audience" : !callGroup || can(callGroup, "call.speak");
+  const mayVideo = stage.active ? stage.myRole !== "audience" && can(callGroup, "call.video") : !callGroup || can(callGroup, "call.video");
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const { screenShare: shareSettings, devices } = useSettings();
   // Aviso neutro (não é erro): explica, por exemplo, que o celular não consegue compartilhar a tela. Dura um pouco mais, é texto longo.
@@ -79,7 +84,7 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
 
   async function toggleMic() {
     if (!maySpeak) {
-      onError("Seu cargo não permite usar o microfone neste servidor.");
+      onError(stage.active ? "Você está na plateia. Levante a mão para pedir a palavra e um moderador chama você." : "Seu cargo não permite usar o microfone neste servidor.");
       return;
     }
     try {
@@ -119,7 +124,7 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
 
   async function toggleCamera() {
     if (!mayVideo) {
-      onError("Seu cargo não permite ligar a câmera neste servidor.");
+      onError(stage.active && stage.myRole === "audience" ? "Você está na plateia: só quem está no palco liga a câmera." : "Seu cargo não permite ligar a câmera neste servidor.");
       return;
     }
     try {
@@ -145,7 +150,7 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
       <DockDivider />
 
       <DockButton
-        label={!maySpeak ? "Microfone (seu cargo não permite falar)" : isMicrophoneEnabled ? "Mutar microfone" : "Desmutar microfone"}
+        label={!maySpeak ? (stage.active ? "Microfone (você está na plateia)" : "Microfone (seu cargo não permite falar)") : isMicrophoneEnabled ? "Mutar microfone" : "Desmutar microfone"}
         tone={isMicrophoneEnabled ? "normal" : "danger"}
         dimmed={!maySpeak}
         onClick={() => void toggleMic()}
@@ -199,6 +204,32 @@ export default function ControlBar({ user, deafened, onDeafenChange, onLeave, on
         <span className="hidden sm:contents">
           <ScreenShareStatsMenu onOpenQualitySettings={() => onOpenSettings("screen")} />
         </span>
+      )}
+
+      {/* Palco: a plateia levanta e baixa a mão, o speaker sai do palco e o moderador chama o primeiro da fila. */}
+      {stage.active && !stage.isModerator && !stage.isSpeaker && (stage.canRequest || stage.handRaised) && (
+        <DockButton label={stage.handRaised ? "Baixar mão" : "Levantar mão"} tone={stage.handRaised ? "active" : "normal"} disabled={stage.busy} onClick={stage.handRaised ? stage.lower : stage.raise}>
+          <HandRaiseIcon />
+        </DockButton>
+      )}
+      {stage.active && stage.isSpeaker && (
+        <DockButton label="Sair do palco" disabled={stage.busy} onClick={stage.leave}>
+          <StageIcon />
+        </DockButton>
+      )}
+      {stage.active && stage.isModerator && (
+        <DockButton
+          label={stage.queue.length > 0 ? `Convidar ${stage.queue[0].name} para falar (${stage.queue.length} na fila)` : "Convidar para falar (ninguém na fila)"}
+          tone={stage.queue.length > 0 ? "active" : "normal"}
+          dimmed={stage.queue.length === 0 || stage.closed}
+          disabled={stage.busy}
+          onClick={() => {
+            if (stage.closed) onError("O palco está fechado. Reabra para chamar alguém.");
+            else if (stage.queue.length > 0) stage.invite(stage.queue[0].id);
+          }}
+        >
+          <HandRaiseIcon />
+        </DockButton>
       )}
 
       {/* Reações e mão levantada (no celular, o mesmo botão mora no menu "Mais"). */}

@@ -36,7 +36,10 @@ export type Permission =
   | "chat.mention-all"
   | "call.connect"
   | "call.speak"
-  | "call.video";
+  | "call.video"
+  | "stage.moderate"
+  | "stage.speak"
+  | "stage.request";
 
 export const PERMISSIONS: readonly Permission[] = [
   "channels.create",
@@ -64,10 +67,14 @@ export const PERMISSIONS: readonly Permission[] = [
   "call.connect",
   "call.speak",
   "call.video",
+  // Canais de palco: gerir o palco (convidar, remover, fechar, editar o tópico), entrar já falando e levantar a mão.
+  "stage.moderate",
+  "stage.speak",
+  "stage.request",
 ];
 
 /** O que todo membro pode por padrão (o Comandante pode tirar alguns em "Permissões de todos"). */
-export const MEMBER_DEFAULT: readonly Permission[] = ["chat.send", "chat.attach", "chat.react", "call.connect", "call.speak", "call.video"];
+export const MEMBER_DEFAULT: readonly Permission[] = ["chat.send", "chat.attach", "chat.react", "call.connect", "call.speak", "call.video", "stage.request"];
 
 /** O que o Comandante pode dar a um cargo personalizado (ou ligar para todos). Fora daqui: só o Comandante, sempre. */
 export const ASSIGNABLE_PERMISSIONS: readonly Permission[] = [
@@ -88,6 +95,9 @@ export const ASSIGNABLE_PERMISSIONS: readonly Permission[] = [
   "call.connect",
   "call.speak",
   "call.video",
+  "stage.moderate",
+  "stage.speak",
+  "stage.request",
 ];
 
 export function isAssignablePermission(value: unknown): value is Permission {
@@ -106,6 +116,8 @@ const MODERATOR_GRANTS: ReadonlySet<Permission> = new Set<Permission>([
   "audit.view",
   ...MEMBER_DEFAULT,
   "chat.mention-all",
+  "stage.moderate",
+  "stage.speak",
 ]);
 
 /** Quantos Oficiais uma constelação pode ter. */
@@ -135,7 +147,9 @@ export function roleOf(group: GroupRecord, subjectId: string): Role | null {
 export function everyoneOf(group: GroupRecord): Permission[] {
   const saved = group.everyonePermissions;
   if (!saved) return [...MEMBER_DEFAULT];
-  return ASSIGNABLE_PERMISSIONS.filter((p) => saved.includes(p));
+  // Lista salva antes dos canais de palco: "stage.request" não existia nela, então continua valendo (o Comandante pode desligar depois).
+  const legacy = (group.everyoneRev ?? 1) < 2;
+  return ASSIGNABLE_PERMISSIONS.filter((p) => saved.includes(p) || (legacy && p === "stage.request"));
 }
 
 /** Os cargos personalizados que a pessoa tem de verdade (cargo apagado, convidado e quem saiu não contam), do mais alto ao mais baixo. */

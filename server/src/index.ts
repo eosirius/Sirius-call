@@ -34,6 +34,7 @@ import { openFileMediaStore, openPgMediaStore, setMediaStore } from "./chat/medi
 import { validateStickers } from "./chat/stickers.js";
 import { createStaticSite } from "./http/staticSite.js";
 import { pruneGuestMembers } from "./groups/groups.js";
+import { runStageAutoPromote } from "./services/groupAccess.js";
 import { startActivityTracker } from "./profile/activity.js";
 import { validateCatalog } from "./profile/achievements.js";
 import { validateAvatarRewards } from "./profile/avatarRewards.js";
@@ -94,6 +95,8 @@ for (const problem of validateStickers()) console.warn(`Figurinhas: ${problem}`)
 // Convidados são temporários: tira dos grupos quem já saiu (ao iniciar e a cada hora).
 await pruneGuestMembers(db);
 setInterval(() => void pruneGuestMembers(db).catch(() => undefined), 60 * 60 * 1000).unref();
+// Palcos com "promover automaticamente": a cada 30 s, quem esperou o tempo combinado na fila passa a falar.
+setInterval(() => void runStageAutoPromote(db), 30 * 1000).unref();
 
 // E-mail (códigos de confirmação e de recuperação de senha). Sem provedor configurado, o código aparece só no log.
 const mailer = createMailer(env.mail);

@@ -109,6 +109,14 @@ export const PERMISSION_GROUPS: readonly { title: string; items: readonly { id: 
     ],
   },
   {
+    title: "Canais de palco",
+    items: [
+      { id: "stage.moderate", label: "Gerir o palco", hint: "Convidar e tirar speakers, fechar o palco e editar o tópico." },
+      { id: "stage.speak", label: "Falar no palco", hint: "Já entra falando nos palcos, sem precisar levantar a mão." },
+      { id: "stage.request", label: "Levantar a mão", hint: "Entrar na fila para pedir a palavra no palco." },
+    ],
+  },
+  {
     title: "Moderação",
     items: [
       { id: "messages.moderate", label: "Apagar mensagens de outros", hint: "Remover mensagens de quem tem cargo menor." },
@@ -126,4 +134,4 @@ export const PERMISSION_GROUPS: readonly { title: string; items: readonly { id: 
 export const ASSIGNABLE_PERMISSIONS: readonly Permission[] = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
 /** O que um Tripulante pode por padrão (o servidor usa isto quando o Comandante nunca mexeu em "todos"). */
-export const MEMBER_DEFAULT: readonly Permission[] = ["chat.send", "chat.attach", "chat.react", "call.connect", "call.speak", "call.video"];
+export const MEMBER_DEFAULT: readonly Permission[] = ["chat.send", "chat.attach", "chat.react", "call.connect", "call.speak", "call.video", "stage.request"];

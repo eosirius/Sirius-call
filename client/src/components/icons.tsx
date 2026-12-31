@@ -398,3 +398,34 @@ export const HourglassIcon = (p: IconProps) => (
     <path d="M7.5 3c0 5 4.5 6 4.5 9s-4.5 4-4.5 9M16.5 3c0 5-4.5 6-4.5 9s4.5 4 4.5 9" />
   </Svg>
 );
+
+/** Palco: cortina no alto, uma pessoa e o chão. */
+export const StageIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 3.5h16v3c-2 0-3-1.2-4-1.2s-2 1.2-4 1.2-3-1.2-4-1.2-2 1.2-4 1.2z" />
+    <circle cx="12" cy="12" r="2.2" />
+    <path d="M8.6 19.5c.4-2.6 1.8-4 3.4-4s3 1.4 3.4 4" />
+    <path d="M3 21h18" />
+  </Svg>
+);
+
+/** Mão levantada com dois risquinhos de movimento. */
+export const HandRaiseIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 12.5V7a1.4 1.4 0 0 1 2.8 0v4.3" />
+    <path d="M11.8 11V5.5a1.4 1.4 0 0 1 2.8 0V11" />
+    <path d="M14.6 11V7a1.4 1.4 0 0 1 2.8 0v6.5" />
+    <path d="M9 13 7.8 11.8a1.5 1.5 0 0 0-2.2 2l3.2 4.6A4.6 4.6 0 0 0 12.6 21h.7a3.8 3.8 0 0 0 3.8-3.8v-3.7" />
+    <path d="M5.5 5.5a6 6 0 0 1 2-2M18.5 5.5a6 6 0 0 0-2-2" />
+  </Svg>
+);
+
+/** Fila: três itens com bolinha. */
+export const StageQueueIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="5" cy="6" r="1" />
+    <circle cx="5" cy="12" r="1" />
+    <circle cx="5" cy="18" r="1" />
+    <path d="M9 6h11M9 12h11M9 18h11" />
+  </Svg>
+);

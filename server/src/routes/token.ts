@@ -5,12 +5,23 @@ import { nameInGroup } from "../groups/nicknames.js";
 import { sanitizeRoomName } from "../lib/validate.js";
 import { getCallRegistry } from "./calls.js";
 import { getPublicProfile } from "../profile/profile.js";
-import { createRoomToken, type PublishAccess } from "../services/livekit.js";
+import { createRoomToken, getRoomSnapshot, type PublishAccess } from "../services/livekit.js";
+import { isStageChannel, resetStageSession } from "../groups/stage.js";
 import { callAccessOf } from "../services/groupAccess.js";
 import { activeTimeout, formatDuration } from "../groups/moderation.js";
 import { getDb } from "../storage/database.js";
 
 export const tokenRouter = Router();
+
+/** A sala do palco está vazia agora? Sem resposta do LiveKit, diz que não (na dúvida, ninguém perde o lugar). */
+async function stageRoomIsEmpty(room: string): Promise<boolean> {
+  try {
+    const rooms = await getRoomSnapshot();
+    return (rooms.find((r) => r.name === room)?.participants.length ?? 0) === 0;
+  } catch {
+    return false;
+  }
+}
 
 // POST /api/token  { "room": "geral" }          -> sala rápida (aberta)
 // POST /api/token  { "channelId": "chn_..." }   -> canal de um grupo (só para membros)
@@ -28,6 +39,8 @@ tokenRouter.post("/", async (req, res, next) => {
     let subtitle: string | null = null;
     // O que a pessoa pode publicar na chamada (nos canais de constelação vem do cargo; no resto, tudo).
     let access: PublishAccess = { speak: true, video: true };
+    // Só nos canais de palco: o papel de quem entra (a plateia entra sem poder publicar).
+    let stageRole: "moderator" | "speaker" | "audience" | undefined;
 
     if (typeof req.body?.callId === "string") {
       // Ligação direta: só quem faz parte dela (e quem recebe só depois de atender). Mesma resposta para "não existe" e "não é sua".
@@ -44,19 +57,24 @@ tokenRouter.post("/", async (req, res, next) => {
       title = "Ligação direta";
       subtitle = "Ligação direta";
     } else if (typeof req.body?.channelId === "string") {
-      const found = findChannelForMember(getDb(), auth.subjectId, req.body.channelId);
+      let found = findChannelForMember(getDb(), auth.subjectId, req.body.channelId);
       if (!found) {
         // Mesma resposta para "não existe" e "não é seu": não revela quais canais existem.
         res.status(404).json({ error: "Canal não encontrado." });
         return;
       }
-      const callAccess = callAccessOf(found.group, auth.subjectId);
+      // Palco vazio = sessão nova: speakers convidados e fila de antes não valem mais (a sala vazia não existe no LiveKit).
+      if (isStageChannel(found.channel) && (await stageRoomIsEmpty(channelRoomName(found.channel.id)))) {
+        if (await resetStageSession(getDb(), found.group.id, found.channel.id)) found = findChannelForMember(getDb(), auth.subjectId, req.body.channelId) ?? found;
+      }
+      const callAccess = callAccessOf(found.group, auth.subjectId, Date.now(), found.channel);
       if (!callAccess?.connect) {
         const timeout = activeTimeout(found.group, auth.subjectId);
         res.status(403).json({ error: timeout ? `Você está em timeout: faltam ${formatDuration(timeout.until - Date.now())} para poder entrar nas chamadas.` : "Seu cargo nesta constelação não permite entrar nas chamadas." });
         return;
       }
       access = { speak: callAccess.speak, video: callAccess.video };
+      stageRole = callAccess.stageRole;
       room = channelRoomName(found.channel.id);
       title = `# ${found.channel.name}`;
       subtitle = found.group.name;
@@ -79,7 +97,7 @@ tokenRouter.post("/", async (req, res, next) => {
       profile: getPublicProfile(getDb(), auth),
       access,
     });
-    res.json({ token, url: env.livekitUrl, room, username, title, subtitle, canSpeak: access.speak, canVideo: access.video });
+    res.json({ token, url: env.livekitUrl, room, username, title, subtitle, canSpeak: access.speak, canVideo: access.video, ...(stageRole ? { stageRole } : {}) });
   } catch (err) {
     next(err);
   }
@@ -105,7 +123,7 @@ tokenRouter.post("/screen", async (req, res, next) => {
         res.status(404).json({ error: "Canal não encontrado." });
         return;
       }
-      const callAccess = callAccessOf(found.group, auth.subjectId);
+      const callAccess = callAccessOf(found.group, auth.subjectId, Date.now(), found.channel);
       if (!callAccess?.connect || !callAccess.video) {
         res.status(403).json({ error: "Seu cargo nesta constelação não permite transmitir a tela." });
         return;

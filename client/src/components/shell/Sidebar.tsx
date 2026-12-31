@@ -8,7 +8,7 @@ import Avatar from "../Avatar";
 import type { HomeView } from "../../lib/friends/home";
 import HomeNav from "../friends/HomeNav";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, GearIcon, HandRaiseIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, StageIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChannelMenu } from "./ChannelContextMenu";
@@ -78,6 +78,14 @@ function SectionTitle({ children, action }: { children: ReactNode; action?: Reac
       {action}
     </div>
   );
+}
+
+/** A dica do canal de voz: quem está nele; num palco, o tópico (e a descrição) vêm na frente. */
+function voiceRowTitle(channel: Channel): string | undefined {
+  const who = channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : null;
+  if (channel.type !== "stage") return who ?? undefined;
+  const lines = [channel.stage?.topic ?? "Canal de palco", channel.stage?.description, who ? `No canal: ${who}` : null].filter((x): x is string => !!x);
+  return lines.join("\n");
 }
 
 const rowBase =
@@ -307,15 +315,33 @@ export default function Sidebar(props: SidebarProps) {
                         aria-haspopup="menu"
                         aria-current={current ? "true" : undefined}
                         aria-label={current ? `Você está em ${channel.name}` : `Entrar no canal ${channel.name}`}
-                        title={channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : undefined}
+                        title={voiceRowTitle(channel)}
                         className={`${rowBase} aria-disabled:cursor-default ${
                           current
                             ? "bg-surface-700 font-semibold text-ink"
                             : "text-gray-300 hover:bg-surface-700/70 hover:text-ink aria-disabled:cursor-wait aria-disabled:opacity-60"
                         }`}
                       >
-                        <SpeakerIcon className={`h-4 w-4 shrink-0 ${current ? "text-accent-hover" : "opacity-80"}`} />
-                        <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+                        {channel.type === "stage" ? (
+                          <StageIcon className={`h-4 w-4 shrink-0 ${current ? "text-accent-hover" : "text-accent opacity-90"}`} />
+                        ) : (
+                          <SpeakerIcon className={`h-4 w-4 shrink-0 ${current ? "text-accent-hover" : "opacity-80"}`} />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{channel.name}</span>
+                          {channel.type === "stage" && (channel.stage?.topic || channel.stage?.closed) && (
+                            <span className="block truncate text-[11px] font-normal text-gray-400">
+                              {channel.stage?.closed ? "Palco fechado" : channel.stage?.topic}
+                            </span>
+                          )}
+                        </span>
+                        {channel.type === "stage" && channel.stage?.canModerate && channel.stage.queue.length > 0 && (
+                          <span title={`${channel.stage.queue.length} ${channel.stage.queue.length === 1 ? "mão levantada" : "mãos levantadas"}`} className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold leading-none text-accent">
+                            <HandRaiseIcon className="h-3.5 w-3.5" />
+                            <span aria-hidden="true">{channel.stage.queue.length > 9 ? "9+" : channel.stage.queue.length}</span>
+                            <span className="sr-only">{channel.stage.queue.length === 1 ? "1 mão levantada" : `${channel.stage.queue.length} mãos levantadas`}</span>
+                          </span>
+                        )}
                         <Faces participants={channel.participants} />
                         {channel.participants.length > 0 && (
                           <span className="shrink-0 text-xs tabular-nums text-gray-300">{channel.participants.length}</span>

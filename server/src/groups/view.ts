@@ -5,6 +5,7 @@ import { activeTimeout } from "./moderation.js";
 import { nameInGroup, nicknameOf } from "./nicknames.js";
 import { roleViews, type RoleView } from "./customRoles.js";
 import { everyoneOf, permissionsOf, standingOf, staffOf, type Permission, type Role } from "./roles.js";
+import { buildStageView, type StageView } from "./stage.js";
 
 /** Uma pessoa conectada numa sala agora. `avatar` é o texto descrito em profile/avatars.ts, `banner` o id de profile/banners.ts `frame` o de profile/frames.ts e `badge` o de profile/badges.ts (ou null). */
 export interface PresenceParticipant {
@@ -39,6 +40,10 @@ export interface ChannelView {
   activeThreads: number;
   /** Modo lento do canal em ms (0 = desligado). */
   slowmodeMs: number;
+  /** "stage" = canal de palco (poucos falam, muitos ouvem); "voice" = canal comum. */
+  type: "voice" | "stage";
+  /** O palco (tópico, fila, quem fala), só nos canais de palco. */
+  stage: StageView | null;
 }
 
 export interface GroupView {
@@ -69,7 +74,16 @@ export interface GroupView {
 }
 
 /** Monta o que o app mostra: grupos da pessoa, cada canal com quem está conectado nele. */
-export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], subjectId: string, threadCounts: Record<string, number> = {}): GroupView[] {
+export function buildGroupViews(
+  groups: GroupRecord[],
+  rooms: RoomPresence[],
+  subjectId: string,
+  threadCounts: Record<string, number> = {},
+  /** O nome de uma pessoa na fila do palco (quem não está na sala não tem nome vindo do LiveKit). */
+  nameOf: (subjectId: string) => string = () => "Alguém",
+  /** Sem o LiveKit (null), a fila do palco não esconde ninguém por "não estar na sala". */
+  presenceKnown: boolean = true
+): GroupView[] {
   const byName = new Map(rooms.map((r) => [r.name, r.participants]));
 
   return groups.map((group) => {
@@ -102,7 +116,18 @@ export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], su
           const theirs = standingOf(group, who);
           return { ...p, name: nameInGroup(group, who, p.name), role: theirs?.role ?? ("member" as const), roleIds: theirs?.roleIds ?? [] };
         });
-        return { id: channel.id, name: channel.name, room, participants, activeThreads: threadCounts[channel.id] ?? 0, slowmodeMs: channel.slowmodeMs ?? 0 };
+        const present = presenceKnown ? new Set(participants.map((p) => subjectOfIdentity(p.identity))) : null;
+        const stage = buildStageView(group, channel, subjectId, present, (id) => nameInGroup(group, id, nameOf(id)));
+        return {
+          id: channel.id,
+          name: channel.name,
+          room,
+          participants,
+          activeThreads: threadCounts[channel.id] ?? 0,
+          slowmodeMs: channel.slowmodeMs ?? 0,
+          type: stage ? ("stage" as const) : ("voice" as const),
+          stage,
+        };
       }),
     };
   });

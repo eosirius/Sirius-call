@@ -9,12 +9,13 @@ import { Track } from "livekit-client";
 import { useMemo, useRef } from "react";
 import { useCallSignals } from "../hooks/useCallSignals";
 import { useMetadataRevision } from "../hooks/useMetadataRevision";
+import { useStage } from "../hooks/useStage";
 import { avatarFromMetadata } from "../lib/avatars/descriptor";
 import { pipSupported, togglePip, videoIn } from "../lib/call/pip";
 import { setCallView, setPinned, useCallView, usePinned } from "../lib/call/view";
 import { frameFromMetadata } from "../lib/frames/catalog";
 import Avatar from "./Avatar";
-import { HandIcon, MicOffIcon, PinIcon, PipIcon } from "./icons";
+import { HandIcon, MicIcon, MicOffIcon, PinIcon, PipIcon, StageIcon } from "./icons";
 import ParticipantElapsed from "./ParticipantElapsed";
 import { StarMark } from "./Logo";
 import VoiceButton from "./call/VoiceButton";
@@ -42,6 +43,9 @@ export default function ParticipantTile({ trackRef, fill = false }: ParticipantT
   const frame = frameFromMetadata(participant.metadata);
 
   const { hands, reactions } = useCallSignals();
+  const stage = useStage();
+  // Num palco: o selo de moderador ou de speaker ao lado do nome.
+  const stageRole = stage.active ? stage.roleOf(participant.identity) : "audience";
   const { bandwidth } = useCallView();
   const pinned = usePinned();
   const box = useRef<HTMLDivElement>(null);
@@ -136,6 +140,18 @@ export default function ParticipantTile({ trackRef, fill = false }: ParticipantT
 
       <div className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded-md bg-surface-900/70 px-2 py-0.5 text-sm sm:bottom-2 sm:left-2 sm:max-w-[calc(100%-4rem)]">
         {isMicMuted && <MicOffIcon className="h-4 w-4 shrink-0 text-red-400" />}
+        {stageRole === "moderator" && (
+          <span title="Moderador do palco" className="shrink-0 text-accent">
+            <StageIcon className="h-4 w-4" />
+            <span className="sr-only">Moderador do palco</span>
+          </span>
+        )}
+        {stageRole === "speaker" && (
+          <span title="Speaker" className="shrink-0 text-accent">
+            <MicIcon className="h-4 w-4" />
+            <span className="sr-only">Speaker</span>
+          </span>
+        )}
         <span className="truncate">
           {name}
           {participant.isLocal && <span className="ml-1 text-xs text-gray-300">(você)</span>}

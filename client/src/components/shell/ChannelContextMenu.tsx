@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import { createPortal } from "react-dom";
 import { useChat } from "../../hooks/useChat";
 import { useClosing } from "../../hooks/useClosing";
-import { deleteChannel, setChannelSlowmode, type Channel, type Group } from "../../lib/api";
+import { closeStage, deleteChannel, openStage, setChannelSlowmode, type Channel, type Group } from "../../lib/api";
 import { formatSpan, SLOWMODE_CHOICES } from "../../lib/moderation";
 import { can } from "../../lib/roles";
 import CreateChannelDialog from "../groups/CreateChannelDialog";
 import RenameChannelDialog from "../groups/RenameChannelDialog";
-import { CheckIcon, ChevronDownIcon, HourglassIcon, PencilIcon, PlusIcon } from "../icons";
+import StageEditDialog from "../groups/StageEditDialog";
+import { CheckIcon, ChevronDownIcon, HourglassIcon, PencilIcon, PlusIcon, StageIcon } from "../icons";
 
 const WIDTH = 224;
 const ITEMS = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
@@ -31,7 +32,8 @@ interface MenuProps {
   x: number;
   y: number;
   onRename: (channel: Channel) => void;
-  onCreate: () => void;
+  onEditStage: (channel: Channel) => void;
+  onCreate: (stage: boolean) => void;
   onChanged: () => Promise<void>;
   onClose: () => void;
 }
@@ -40,7 +42,7 @@ interface MenuProps {
  * O menu do botão direito num canal (de voz ou de texto, como no Discord): marcar como lido, renomear, criar outro canal e apagar.
  * O que aparece depende do seu cargo; apagar pede um segundo clique. Fecha com Esc, clicando fora ou ao escolher.
  */
-function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onClose }: MenuProps) {
+function ChannelMenu({ group, channel, x, y, onRename, onEditStage, onCreate, onChanged, onClose }: MenuProps) {
   const { store } = useChat();
   const { close, state } = useClosing(onClose);
   const box = useRef<HTMLDivElement>(null);
@@ -122,6 +124,20 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
     }
   }
 
+  async function toggleStage() {
+    setError(null);
+    try {
+      if (channel.stage?.closed) await openStage(group.id, channel.id);
+      else await closeStage(group.id, channel.id);
+      await onChanged();
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível mudar o palco.");
+    }
+  }
+
+  const isStage = channel.type === "stage";
+  const canStage = isStage && can(group, "stage.moderate");
   const canRename = can(group, "channels.edit");
   const canCreate = can(group, "channels.create");
   const canDelete = can(group, "channels.delete") && group.channels.length > 1;
@@ -140,7 +156,17 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
       <Item disabled={unread === 0} icon={<CheckIcon className="h-4 w-4" />} onClick={() => choose(() => store.markRead(channel.id))}>
         Marcar como lida
       </Item>
-      {(canRename || canCreate || canDelete) && <div role="separator" className="my-1 h-px bg-surface-600" />}
+      {(canRename || canCreate || canDelete || canStage) && <div role="separator" className="my-1 h-px bg-surface-600" />}
+      {canStage && (
+        <Item icon={<StageIcon className="h-4 w-4" />} onClick={() => choose(() => onEditStage(channel))}>
+          Editar palco
+        </Item>
+      )}
+      {canStage && (
+        <Item icon={<StageIcon className="h-4 w-4" />} onClick={() => void toggleStage()}>
+          {channel.stage?.closed ? "Reabrir palco" : "Fechar palco"}
+        </Item>
+      )}
       {canRename && (
         <Item icon={<PencilIcon className="h-4 w-4" />} onClick={() => choose(() => onRename(channel))}>
           Renomear canal
@@ -178,8 +204,13 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
         </>
       )}
       {canCreate && (
-        <Item icon={<PlusIcon className="h-4 w-4" />} onClick={() => choose(onCreate)}>
+        <Item icon={<PlusIcon className="h-4 w-4" />} onClick={() => choose(() => onCreate(false))}>
           Criar canal
+        </Item>
+      )}
+      {canCreate && (
+        <Item icon={<StageIcon className="h-4 w-4" />} onClick={() => choose(() => onCreate(true))}>
+          Criar canal de palco
         </Item>
       )}
       {canDelete && (
@@ -204,7 +235,9 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
 export function useChannelMenu(group: Group | null, onChanged: () => Promise<void>) {
   const [menu, setMenu] = useState<{ channel: Channel; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<Channel | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [editingStage, setEditingStage] = useState<Channel | null>(null);
+  // `null` = fechado; senão, se o diálogo de criação abre já no tipo "palco".
+  const [creating, setCreating] = useState<{ stage: boolean } | null>(null);
 
   function open(e: MouseEvent<HTMLElement>, channel: Channel) {
     if (!group) return;
@@ -227,13 +260,15 @@ export function useChannelMenu(group: Group | null, onChanged: () => Promise<voi
           x={menu.x}
           y={menu.y}
           onRename={setRenaming}
-          onCreate={() => setCreating(true)}
+          onEditStage={setEditingStage}
+          onCreate={(stage) => setCreating({ stage })}
           onChanged={onChanged}
           onClose={() => setMenu(null)}
         />
       )}
       {renaming && <RenameChannelDialog group={group} channel={fresh(renaming)} onClose={() => setRenaming(null)} onSaved={onChanged} />}
-      {creating && <CreateChannelDialog group={group} onClose={() => setCreating(false)} onCreated={onChanged} />}
+      {editingStage && <StageEditDialog group={group} channel={fresh(editingStage)} onClose={() => setEditingStage(null)} onSaved={onChanged} />}
+      {creating && <CreateChannelDialog group={group} stage={creating.stage} onClose={() => setCreating(null)} onCreated={onChanged} />}
     </>
   ) : null;
 

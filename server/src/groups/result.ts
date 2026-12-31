@@ -14,7 +14,10 @@ export type GroupError =
   | "bad-confirm"
   | "target-limit"
   | "duplicate"
-  | "bad-input";
+  | "bad-input"
+  | "stage-closed"
+  | "stage-full"
+  | "cannot-join";
 
 export type GroupResult<T> = { ok: true; value: T } | { ok: false; error: GroupError };
 

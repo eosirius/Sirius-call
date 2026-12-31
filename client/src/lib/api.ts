@@ -47,6 +47,8 @@ export interface Session {
   /** O que o seu cargo permite na chamada (ausente = tudo). O servidor aplica de verdade; o app só desliga os botões. */
   canSpeak?: boolean;
   canVideo?: boolean;
+  /** Só nos canais de palco: o papel de quem entra (a plateia entra sem poder falar). */
+  stageRole?: StageRole;
 }
 
 /** Onde entrar: uma sala rápida (pelo nome) ou um canal de grupo (pelo id). */
@@ -95,7 +97,10 @@ export type Permission =
   | "chat.mention-all"
   | "call.connect"
   | "call.speak"
-  | "call.video";
+  | "call.video"
+  | "stage.moderate"
+  | "stage.speak"
+  | "stage.request";
 
 /** Um cargo personalizado da constelação (criado pelo Comandante). A ordem da lista é a hierarquia: o primeiro é o mais alto. */
 export interface CustomRole {
@@ -123,6 +128,39 @@ export interface Channel {
   activeThreads?: number;
   /** Modo lento do canal em ms (ausente ou 0 = desligado). */
   slowmodeMs?: number;
+  /** "stage" = canal de palco (poucos falam, muitos ouvem); ausente ou "voice" = canal comum. */
+  type?: "voice" | "stage";
+  /** O palco (tópico, fila, quem fala). Só nos canais de palco. */
+  stage?: StageView | null;
+}
+
+/** O papel de alguém num palco: moderador (gere o palco), speaker (fala) ou plateia (só ouve). */
+export type StageRole = "moderator" | "speaker" | "audience";
+
+export interface StageQueueItem {
+  id: string;
+  name: string;
+  /** Quando levantou a mão (ms). */
+  at: number;
+}
+
+export interface StageView {
+  topic: string | null;
+  description: string | null;
+  closed: boolean;
+  /** Minutos de espera até a promoção automática (0 = desligada). */
+  autoPromoteMin: number;
+  /** Ids de quem modera o palco. */
+  moderators: string[];
+  /** Ids de quem fala sem ser moderador. */
+  speakers: string[];
+  /** A fila de "levantar mão", do mais antigo para o mais novo. */
+  queue: StageQueueItem[];
+  myRole: StageRole;
+  myHand: boolean;
+  canModerate: boolean;
+  /** Dá para levantar a mão agora (tem a permissão, o palco está aberto e você está na plateia). */
+  canRequest: boolean;
 }
 
 export interface Group {
@@ -558,8 +596,46 @@ export function deleteGroup(groupId: string): Promise<void> {
   return request<void>(`/api/groups/${encodeURIComponent(groupId)}`, { method: "DELETE" });
 }
 
-export function createChannel(groupId: string, name: string): Promise<void> {
-  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/channels`, { name });
+export function createChannel(groupId: string, name: string, options: { type?: "voice" | "stage"; topic?: string; description?: string } = {}): Promise<void> {
+  return postJson<void>(`/api/groups/${encodeURIComponent(groupId)}/channels`, { name, ...options });
+}
+
+// ---- Palco (canais de palco) --------------------------------------------------------------------
+
+const stageUrl = (groupId: string, channelId: string, tail: string) => `/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}${tail}`;
+
+/** Edita o tópico, a descrição e a promoção automática do palco (null apaga o texto). Exige "stage.moderate". */
+export async function updateStage(groupId: string, channelId: string, edit: { topic?: string | null; description?: string | null; autoPromoteMin?: number }): Promise<void> {
+  await request<unknown>(stageUrl(groupId, channelId, ""), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit) });
+}
+
+/** Levanta a mão: entra no fim da fila do palco. */
+export async function raiseHand(groupId: string, channelId: string): Promise<void> {
+  await postJson<unknown>(stageUrl(groupId, channelId, "/hand-raise"), {});
+}
+
+/** Baixa a mão: sai da fila. */
+export async function lowerHand(groupId: string, channelId: string): Promise<void> {
+  await request<unknown>(stageUrl(groupId, channelId, "/hand-raise"), { method: "DELETE" });
+}
+
+/** Convida alguém a falar no palco. Exige "stage.moderate". */
+export async function inviteToStage(groupId: string, channelId: string, userId: string): Promise<void> {
+  await postJson<unknown>(stageUrl(groupId, channelId, "/invite"), { userId });
+}
+
+/** Tira alguém do palco (vira plateia). Com o seu próprio id é "sair do palco" e não pede permissão. */
+export async function removeFromStage(groupId: string, channelId: string, userId: string): Promise<void> {
+  await request<unknown>(stageUrl(groupId, channelId, `/invite/${encodeURIComponent(userId)}`), { method: "DELETE" });
+}
+
+/** Fecha o palco (todos viram plateia, a fila zera) ou reabre. Exige "stage.moderate". */
+export async function closeStage(groupId: string, channelId: string): Promise<void> {
+  await postJson<unknown>(stageUrl(groupId, channelId, "/close"), {});
+}
+
+export async function openStage(groupId: string, channelId: string): Promise<void> {
+  await postJson<unknown>(stageUrl(groupId, channelId, "/open"), {});
 }
 
 /** Troca o nome do canal (o chat e a chamada de voz dele são o mesmo canal). Exige "channels.edit". */
@@ -734,7 +810,12 @@ export type AuditAction =
   | "automod.edit"
   | "automod.trigger"
   | "automod.alert"
-  | "automod.review";
+  | "automod.review"
+  | "stage.invite"
+  | "stage.remove"
+  | "stage.close"
+  | "stage.open"
+  | "stage.edit";
 
 /** Uma linha do registro de moderação (os nomes são os de quando aconteceu). */
 export interface AuditEntry {

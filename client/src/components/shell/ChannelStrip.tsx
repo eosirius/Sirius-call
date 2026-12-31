@@ -6,7 +6,7 @@ import { can } from "../../lib/roles";
 import { useChannelMenu } from "./ChannelContextMenu";
 import Avatar from "../Avatar";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon, ThreadIcon } from "../icons";
+import { BoltIcon, ChatIcon, PlusIcon, SpeakerIcon, StageIcon, ThreadIcon } from "../icons";
 
 interface ChannelStripProps {
   /** Constelação vista agora (null quando a pessoa ainda não tem nenhuma). */
@@ -78,6 +78,13 @@ function ChatButton({ channelId, name, threads, onMenu }: { channelId: string; n
   );
 }
 
+/** A dica da pílula: quem está no canal; num palco, o tópico vem na frente. */
+function stripTitle(channel: Channel): string | undefined {
+  const who = channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : null;
+  if (channel.type !== "stage") return who ?? undefined;
+  return [channel.stage?.topic ?? "Canal de palco", who ? `No canal: ${who}` : null].filter((x): x is string => !!x).join("\n");
+}
+
 const pillBase =
   "flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ink";
 const pillIdle = "bg-surface-700/80 text-gray-200 hover:bg-surface-600 aria-disabled:cursor-wait aria-disabled:opacity-60";
@@ -132,11 +139,14 @@ export default function ChannelStrip({ group, currentRoom, quickRoom, disabled, 
                 aria-haspopup="menu"
                 aria-current={current ? "true" : undefined}
                 aria-label={current ? `Você está em ${channel.name}` : `Entrar no canal ${channel.name}`}
-                title={channel.participants.length > 0 ? channel.participants.map((p) => p.name).join(", ") : undefined}
+                title={stripTitle(channel)}
                 className={`${pillBase} ${current ? pillCurrent : pillIdle} aria-disabled:cursor-default`}
               >
-                <SpeakerIcon className="h-4 w-4 shrink-0 opacity-80" />
+                {channel.type === "stage" ? <StageIcon className="h-4 w-4 shrink-0" /> : <SpeakerIcon className="h-4 w-4 shrink-0 opacity-80" />}
                 <span className="max-w-[10rem] truncate font-medium">{channel.name}</span>
+                {channel.type === "stage" && (channel.stage?.topic || channel.stage?.closed) && (
+                  <span className="max-w-[8rem] truncate text-xs font-normal opacity-80">{channel.stage?.closed ? "fechado" : channel.stage?.topic}</span>
+                )}
                 <Faces participants={channel.participants} />
               </button>
               <ChatButton channelId={channel.id} name={channel.name} threads={channel.activeThreads ?? 0} onMenu={(e) => channelMenu.open(e, channel)} />

@@ -117,6 +117,14 @@ function removeMember(group: GroupRecord, subjectId: string): void {
   if (group.nicknames) delete group.nicknames[subjectId];
   // E os cargos personalizados também: quem volta começa sem eles.
   if (group.roleAssignments) delete group.roleAssignments[subjectId];
+  // E o lugar nos palcos (convite para falar, fila de "levantar mão"): quem volta começa na plateia.
+  for (const channel of group.channels) {
+    const stage = channel.stage;
+    if (!stage) continue;
+    if (stage.speakers) stage.speakers = stage.speakers.filter((id) => id !== subjectId);
+    if (stage.benched) stage.benched = stage.benched.filter((id) => id !== subjectId);
+    if (stage.queue) stage.queue = stage.queue.filter((e) => e.id !== subjectId);
+  }
 }
 
 /** Anota quando e como a pessoa entrou (chame dentro de `db.update`, logo depois de pô-la em `memberIds`). */
@@ -169,16 +177,18 @@ export async function createChannel(
   actorId: string,
   groupId: string,
   name: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  /** Canal de palco: `{ type: "stage", stage }` (veja groups/stage.ts `newStageRecord`). */
+  extra: Pick<ChannelRecord, "type" | "stage"> = {}
 ): Promise<GroupResult<ChannelRecord>> {
   return db.update((data) => {
     const found = authorizedGroup(data.groups, actorId, groupId, "channels.create");
     if (!found.ok) return found;
     if (found.value.group.channels.length >= GROUP_LIMITS.channelsPerGroup) return fail("limit");
 
-    const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now };
+    const channel: ChannelRecord = { id: newId("chn"), name, createdAt: now, ...extra };
     found.value.group.channels.push(channel);
-    pushAudit(data, found.value.group, { at: now, action: "channel.create", actorId, detail: name });
+    pushAudit(data, found.value.group, { at: now, action: "channel.create", actorId, detail: extra.type === "stage" ? `${name} (palco)` : name });
     return ok(channel);
   });
 }

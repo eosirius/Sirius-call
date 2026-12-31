@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useCallSignals } from "../../hooks/useCallSignals";
+import { useStage } from "../../hooks/useStage";
 import { REACTION_EMOJIS } from "../../lib/call/signals";
 import { HandIcon } from "../icons";
 
@@ -9,6 +10,8 @@ import { HandIcon } from "../icons";
  */
 export default function ReactionTray({ onClose }: { onClose: () => void }) {
   const { myHand, toggleHand, react, hands } = useCallSignals();
+  // Num palco a mão levantada é a da fila (botão do palco); aqui só ficam as reações.
+  const stage = useStage();
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -39,6 +42,7 @@ export default function ReactionTray({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </div>
+        {!stage.active && (
         <button
           type="button"
           onClick={toggleHand}
@@ -51,6 +55,7 @@ export default function ReactionTray({ onClose }: { onClose: () => void }) {
           {myHand ? "Baixar a mão" : "Levantar a mão"}
           {hands.length > 0 && <span className="rounded-full bg-surface-900/30 px-1.5 text-xs">{hands.length}</span>}
         </button>
+        )}
       </div>
     </>
   );

@@ -1,6 +1,7 @@
 import { useRoomContext, useTracks } from "@livekit/components-react";
 import { RoomEvent, Track, type Participant } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
+import { useStage } from "../../hooks/useStage";
 import { isPhoneScreenIdentity } from "../../lib/phoneScreen";
 import { setPinned, usePinned } from "../../lib/call/view";
 import ParticipantTile from "../ParticipantTile";
@@ -14,7 +15,8 @@ const HOLD_MS = 1500;
  */
 export default function SpeakerLayout() {
   const room = useRoomContext();
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]).filter((t) => !isPhoneScreenIdentity(t.participant.identity));
+  const stage = useStage();
+  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]).filter((t) => !isPhoneScreenIdentity(t.participant.identity) && stage.onStage(t.participant.identity));
   const pinned = usePinned();
   const [speaker, setSpeaker] = useState<string | null>(null);
   const lastSwitch = useRef(0);

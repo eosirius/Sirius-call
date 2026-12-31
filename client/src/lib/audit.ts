@@ -63,6 +63,16 @@ export function describeAudit(entry: AuditEntry): string {
       return `AutoMod avisou sobre ${target}: ${entry.detail ?? ""}`.trim();
     case "automod.review":
       return `${actor} ${entry.detail?.startsWith("aprovada") ? "aprovou" : "recusou"} uma mensagem retida de ${target}${entry.detail ? ` (${entry.detail.split(" · ")[1] ?? ""})` : ""}`;
+    case "stage.invite":
+      return `${actor === "Palco" ? "O palco" : actor} chamou ${target} para falar${entry.detail ? ` (${entry.detail})` : ""}`;
+    case "stage.remove":
+      return `${actor} tirou ${target} do palco${entry.detail ? ` (${entry.detail})` : ""}`;
+    case "stage.close":
+      return `${actor} fechou o palco ${entry.detail ?? ""}`.trim();
+    case "stage.open":
+      return `${actor} reabriu o palco ${entry.detail ?? ""}`.trim();
+    case "stage.edit":
+      return `${actor} editou o palco (${entry.detail ?? "dados"})`;
     default:
       return `${actor} fez uma ação de moderação`;
   }

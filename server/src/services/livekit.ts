@@ -203,7 +203,12 @@ type UpdateWithPermission = (room: string, identity: string, metadata: string | 
  * senão as permissões de publicar (falar / câmera e tela) são trocadas na hora, sem derrubar a conexão. `accessFor` diz o acesso de
  * cada pessoa (null = não é mais do grupo: desconecta). Melhor esforço: se o LiveKit falhar, vale na próxima vez que a pessoa entrar.
  */
-export async function syncParticipantAccess(roomNames: string[], accessFor: (subjectId: string) => (PublishAccess & { connect: boolean }) | null): Promise<void> {
+export async function syncParticipantAccess(
+  roomNames: string[],
+  accessFor: (subjectId: string, room: string) => (PublishAccess & { connect: boolean }) | null,
+  /** Só esta pessoa (todas as abas dela); sem isto, todo mundo que está nas salas. */
+  onlySubject?: string
+): Promise<void> {
   try {
     const update = roomService.updateParticipant.bind(roomService) as unknown as UpdateWithPermission;
     await Promise.all(
@@ -215,8 +220,10 @@ export async function syncParticipantAccess(roomNames: string[], accessFor: (sub
           return; // sala sem ninguém
         }
         await Promise.all(
-          people.map(async (p) => {
-            const access = accessFor(subjectOf(p.identity));
+          people
+            .filter((p) => onlySubject === undefined || belongsTo(p.identity, onlySubject))
+            .map(async (p) => {
+            const access = accessFor(subjectOf(p.identity), room);
             if (!access || !access.connect) {
               await roomService.removeParticipant(room, p.identity).catch(() => undefined);
               return;
@@ -235,6 +242,22 @@ export async function syncParticipantAccess(roomNames: string[], accessFor: (sub
     );
   } catch {
     // Sem LiveKit agora: tudo bem, o cargo vale quando a pessoa entrar de novo.
+  }
+}
+
+/** Tipo de entrega "confiável" do canal de dados do LiveKit (DataPacket_Kind.RELIABLE = 1 no protocolo). */
+const DATA_RELIABLE = 1;
+
+/**
+ * Avisa quem está na sala que algo mudou (o palco, por exemplo): um pacote de dados vazio com um tópico. O app reage
+ * consultando o servidor de novo na hora, em vez de esperar o ciclo de poucos segundos. Melhor esforço; nunca lança.
+ */
+export async function notifyRoom(room: string, topic: string): Promise<void> {
+  try {
+    const send = roomService.sendData.bind(roomService) as unknown as (room: string, data: Uint8Array, kind: number, options: { topic: string }) => Promise<unknown>;
+    await send(room, new Uint8Array(0), DATA_RELIABLE, { topic });
+  } catch {
+    // Sala vazia ou LiveKit fora do ar: o app descobre no próximo ciclo.
   }
 }
 
