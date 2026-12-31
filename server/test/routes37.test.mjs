@@ -12,7 +12,7 @@ const ts = createRequire(import.meta.url)(process.env.SIRIUS_TS_MODULE ?? "types
 const clientLib = new URL("../../client/src/lib/", import.meta.url);
 const out = await mkdtemp(path.join(os.tmpdir(), "e37-"));
 await writeFile(path.join(out, "package.json"), '{"type":"module"}');
-for (const file of ["soundboard/catalog.ts", "soundboard/limits.ts", "call/signals.ts"]) {
+for (const file of ["soundboard/catalog.ts", "soundboard/limits.ts", "soundboard/files.ts", "call/signals.ts"]) {
   const source = await readFile(new URL(file, clientLib), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText.replace(/from "(\.[^"]+)"/g, 'from "$1.js"');
   const target = path.join(out, file.replace(/\.ts$/, ".js"));
@@ -22,6 +22,7 @@ for (const file of ["soundboard/catalog.ts", "soundboard/limits.ts", "call/signa
 const load = (f) => import(pathToFileURL(path.join(out, f)).href);
 const { BOARD_SOUNDS, BOARD_IDS, isBoardId, boardSound, boardDuration, BOARD_MAX_SECONDS } = await load("soundboard/catalog.js");
 const { BOARD_LIMITS, canSend, createReceiveGate } = await load("soundboard/limits.js");
+const { SOUND_FILE_LIMITS, SOUND_FILE_DIR, soundFileUrls, isCustomSoundId, sniffSoundFile, mp3Seconds, oggSeconds, checkSoundFile, playableSeconds } = await load("soundboard/files.js");
 const { encodeSignal, decodeSignal, SIGNAL_TOPIC, REACTION_EMOJIS } = await load("call/signals.js");
 
 // ================= catálogo =================
@@ -86,4 +87,60 @@ for (const piece of ["permissions?.canPublish === false", "settings.listen", "de
 const settings = await readFile(new URL("soundboard/settings.ts", clientLib), "utf8"); assert.ok(settings.includes('"discord-lite:soundboard"'), "chave com o prefixo de sempre");
 const tray = await readFile(new URL("../components/call/ReactionTray.tsx", clientLib), "utf8"); assert.ok(tray.includes("<Soundboard />"), "o soundboard está na bandeja de reações");
 const board = await readFile(new URL("../components/call/Soundboard.tsx", clientLib), "utf8"); assert.ok(board.includes("permissions?.canPublish"), "quem não fala não solta sons");
+
+// ================= arquivos de som (client/public/soundboard) =================
+// Os mesmos limites do Discord: 5,2 s, 512 KB, MP3 ou OGG.
+assert.equal(SOUND_FILE_LIMITS.maxSeconds, 5.2); assert.equal(SOUND_FILE_LIMITS.maxBytes, 512 * 1024); assert.deepEqual([...SOUND_FILE_LIMITS.kinds], ["mp3", "ogg"]);
+assert.equal(SOUND_FILE_DIR, "/soundboard/"); assert.deepEqual(soundFileUrls("airhorn"), ["/soundboard/airhorn.mp3", "/soundboard/airhorn.ogg"]);
+assert.equal(boardSound("coin").emoji, "💰", "a moeda não usa o emoji que quebra no Windows");
+for (const good of ["c-abc123", "c-0123456789abcdef0123"]) assert.equal(isCustomSoundId(good), true, good);
+for (const bad of ["airhorn", "c-", "c-ab", "C-abc123", "c-abc 123", "c-abc123/../x", "c-".padEnd(40, "a"), 5, null, {}]) assert.equal(isCustomSoundId(bad), false, `recusa ${JSON.stringify(bad)}`);
+assert.equal(isBoardId("c-abc123"), false, "os sinais ainda só aceitam os ids do catálogo (sons personalizados não existem no servidor)");
+
+const mp3Frames = (frames, { id3 = false, tail = 0 } = {}) => {
+  const frame = new Uint8Array(417); frame.set([0xff, 0xfb, 0x90, 0x00]); // MPEG-1 camada 3, 128 kbps, 44,1 kHz: 1152 amostras e 417 bytes por quadro
+  const head = id3 ? new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 20, ...new Array(20).fill(0)]) : new Uint8Array(0);
+  const out = new Uint8Array(head.length + frame.length * frames + tail); out.set(head);
+  for (let i = 0; i < frames; i++) out.set(frame, head.length + i * frame.length);
+  return out;
+};
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.01, `${msg}: ${a} != ${b}`);
+near(mp3Seconds(mp3Frames(100)), (100 * 1152) / 44100, "100 quadros de MP3");
+near(mp3Seconds(mp3Frames(100, { id3: true })), (100 * 1152) / 44100, "MP3 com tag ID3 na frente");
+near(mp3Seconds(mp3Frames(100, { tail: 128 })), (100 * 1152) / 44100, "MP3 com lixo (tag ID3v1) no fim");
+assert.equal(mp3Seconds(new Uint8Array(500)), null); assert.equal(mp3Seconds(new TextEncoder().encode("<html>nao sou mp3</html>")), null);
+
+const ogg = (header, granule, last = true) => {
+  const page = (type, gran, packet) => { const p = new Uint8Array(27 + 1 + packet.length); p.set([0x4f, 0x67, 0x67, 0x53, 0, type]); new DataView(p.buffer).setUint32(6, gran % 4294967296, true); new DataView(p.buffer).setUint32(10, Math.floor(gran / 4294967296), true); p[26] = 1; p[27] = packet.length; p.set(packet, 28); return p; };
+  const first = page(2, 0, header), end = page(last ? 4 : 0, granule, new Uint8Array(20));
+  const out = new Uint8Array(first.length + end.length); out.set(first); out.set(end, first.length); return out;
+};
+const vorbis = new Uint8Array(30); vorbis.set([0x01, ...[..."vorbis"].map((c) => c.charCodeAt(0))]); new DataView(vorbis.buffer).setUint32(12, 44100, true);
+const opus = new Uint8Array(19); opus.set([..."OpusHead"].map((c) => c.charCodeAt(0))); new DataView(opus.buffer).setUint16(10, 312, true);
+near(oggSeconds(ogg(vorbis, 44100 * 3)), 3, "OGG Vorbis de 3 s"); near(oggSeconds(ogg(opus, 48000 * 2 + 312)), 2, "OGG Opus de 2 s (sem o pre-skip)");
+near(oggSeconds(ogg(vorbis, 44100 * 5 + 4294967296 * 0)), 5, "granule grande"); assert.equal(oggSeconds(ogg(new Uint8Array(30), 100)), null, "OGG sem cabeçalho conhecido");
+assert.equal(oggSeconds(new Uint8Array(10)), null);
+
+assert.equal(sniffSoundFile(mp3Frames(2)), "mp3"); assert.equal(sniffSoundFile(mp3Frames(2, { id3: true })), "mp3"); assert.equal(sniffSoundFile(ogg(vorbis, 1)), "ogg");
+for (const bad of ["<!doctype html>", "<html>", "RIFF....WAVE", "\x89PNG\r\n", "", "abc"]) assert.equal(sniffSoundFile(new TextEncoder().encode(bad)), null, `recusa ${JSON.stringify(bad)}`);
+
+assert.deepEqual(checkSoundFile(mp3Frames(100), "mp3").ok, true); assert.equal(checkSoundFile(mp3Frames(100), ".MP3").ok, true, "extensão com ponto e maiúscula");
+assert.equal(checkSoundFile(mp3Frames(100), "ogg").reason, "bad-type", "extensão que não combina com o conteúdo"); assert.equal(checkSoundFile(ogg(vorbis, 44100), "mp3").reason, "bad-type");
+assert.equal(checkSoundFile(new Uint8Array(0)).reason, "empty"); assert.equal(checkSoundFile(new TextEncoder().encode("<html>x</html>")).reason, "bad-type");
+assert.equal(checkSoundFile(mp3Frames(500)).reason, "too-long", "500 quadros = 13 s"); near(checkSoundFile(mp3Frames(500)).seconds, (500 * 1152) / 44100, "diz quanto tem");
+assert.equal(checkSoundFile(mp3Frames(198)).ok, true, "5,17 s cabe"); assert.equal(checkSoundFile(mp3Frames(210)).reason, "too-long", "5,5 s não cabe");
+assert.equal(checkSoundFile(mp3Frames(1500)).reason, "too-big", "passou de 512 KB");
+{ const edge = new Uint8Array(SOUND_FILE_LIMITS.maxBytes); edge.set(mp3Frames(1)); assert.notEqual(checkSoundFile(edge).reason, "too-big", "exatamente 512 KB ainda é permitido"); const over = new Uint8Array(SOUND_FILE_LIMITS.maxBytes + 1); over.set(mp3Frames(1)); assert.equal(checkSoundFile(over).reason, "too-big"); }
+assert.equal(checkSoundFile(ogg(vorbis, 44100 * 6)).reason, "too-long"); assert.equal(checkSoundFile(ogg(vorbis, 44100 * 5)).ok, true);
+assert.equal(checkSoundFile(ogg(vorbis, 0xffffffff + 4294967296 * 0xffffffff)).ok, false, "duração ilegível não passa");
+assert.equal(playableSeconds(1.5), 1.5); assert.equal(playableSeconds(8), 5.2); assert.equal(playableSeconds(-1), 0); assert.equal(playableSeconds(5.2), 5.2);
+
+// o motor, o site e o script de conferência estão ligados
+const engine = await readFile(new URL("soundboard/engine.ts", clientLib), "utf8");
+for (const piece of ["soundFileUrls(id)", "sniffSoundFile(", "SOUND_FILE_LIMITS.maxBytes", "playableSeconds(buffer.duration)", "for (const layer of sound.layers) playLayer(", "BOARD_IDS.includes(id)"]) assert.ok(engine.includes(piece), `engine confere: ${piece}`);
+assert.ok(call.includes("preloadBoardSounds()"), "a chamada baixa os arquivos em segundo plano");
+const site = await readFile(new URL("../src/http/staticSite.ts", import.meta.url), "utf8"); assert.ok(site.includes('".mp3": "audio/mpeg"') && site.includes('".ogg": "audio/ogg"'), "o servidor entrega .mp3 e .ogg com o tipo certo");
+const pkg = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")); assert.equal(pkg.scripts["check:soundboard"], "node scripts/check-soundboard.mjs");
+const readme = await readFile(new URL("../../client/public/soundboard/LEIA-ME.txt", import.meta.url), "utf8");
+for (const id of BOARD_IDS) assert.ok(readme.includes(`${id}.mp3`), `o LEIA-ME lista ${id}`);
 console.log(JSON.stringify({ msg: "routes37 ok" }));

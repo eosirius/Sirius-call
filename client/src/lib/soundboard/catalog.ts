@@ -1,5 +1,6 @@
-// Soundboard da chamada: sons curtos que qualquer pessoa toca para todo mundo na sala. Nada de arquivos de áudio:
-// cada som é uma receita de camadas (tons e ruído) sintetizada na hora pelo Web Audio (lib/soundboard/engine.ts).
+// Soundboard da chamada: sons curtos que qualquer pessoa toca para todo mundo na sala. Cada som tem o arquivo gravado
+// opcional em client/public/soundboard/<id>.mp3 ou .ogg (até 5,2 s e 512 KB, lib/soundboard/files.ts) e, como reserva, uma receita
+// de camadas (tons e ruído) sintetizada pelo Web Audio (lib/soundboard/engine.ts): sem o arquivo toca a receita.
 // A lista de ids é a única que vale: quem manda e quem recebe só aceitam estes (lib/call/signals.ts).
 
 /** Um tom: onda que vai de `from` a `to` Hz (varrido). */
@@ -56,7 +57,7 @@ export const BOARD_SOUNDS: readonly BoardSound[] = [
   { id: "wow", label: "Uau", emoji: "😮", layers: [tone("sine", 300, 900, 0, 0.35, 0.3), tone("triangle", 900, 520, 0.35, 0.4, 0.28)] },
   { id: "ding", label: "Ding", emoji: "🔔", layers: [tone("sine", 1318, 1318, 0, 1.0, 0.3), tone("sine", 2637, 2637, 0, 0.5, 0.08), tone("sine", 3951, 3951, 0, 0.25, 0.04)] },
   { id: "laser", label: "Laser", emoji: "🔫", layers: [tone("square", 1900, 160, 0, 0.28, 0.14), tone("sawtooth", 1900, 160, 0, 0.28, 0.06)] },
-  { id: "coin", label: "Moeda", emoji: "🪙", layers: [tone("square", 988, 988, 0, 0.08, 0.12), tone("square", 1319, 1319, 0.08, 0.45, 0.12)] },
+  { id: "coin", label: "Moeda", emoji: "💰", layers: [tone("square", 988, 988, 0, 0.08, 0.12), tone("square", 1319, 1319, 0.08, 0.45, 0.12)] },
   { id: "drumroll", label: "Rufar", emoji: "⏳", layers: [...DRUMROLL, noise("highpass", 5000, 1.35, 0.8, 0.28, 2500), tone("sine", 120, 60, 1.35, 0.25, 0.5)] },
   { id: "crickets", label: "Grilos", emoji: "🦗", layers: [0, 0.16, 0.32, 0.9, 1.06, 1.22].map((at) => tone("square", 4300, 4200, at, 0.07, 0.035)) },
   { id: "error", label: "Erro", emoji: "❌", layers: [tone("square", 196, 196, 0, 0.22, 0.14), tone("square", 147, 147, 0.26, 0.4, 0.14)] },

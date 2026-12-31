@@ -26,6 +26,7 @@
     "tauri:build": "cd tauri && cargo tauri build",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:motion": "node scripts/check-motion.mjs",
+    "check:soundboard": "node scripts/check-soundboard.mjs",
     "vapid:generate": "node scripts/generate-vapid.mjs",
     "test:server": "npm test -w server --"
   },

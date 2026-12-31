@@ -5,7 +5,7 @@ import { CallSignalsContext, type CallSignalsValue, type FloatingReaction } from
 import { decodeSignal, encodeSignal, REACTION_EMOJIS, SIGNAL_TOPIC, type Signal } from "../../lib/call/signals";
 import { playSound } from "../../lib/sounds/engine";
 import { boardSound, isBoardId } from "../../lib/soundboard/catalog";
-import { playBoardSound } from "../../lib/soundboard/engine";
+import { playBoardSound, preloadBoardSounds } from "../../lib/soundboard/engine";
 import { canSend, createReceiveGate } from "../../lib/soundboard/limits";
 import { getBoardSettings } from "../../lib/soundboard/settings";
 import { accountIdOfIdentity, getVoicePref } from "../../lib/voice/prefs";
@@ -100,6 +100,7 @@ export default function CallSignals({ children, deafened = false }: { children: 
       // Quem acabou de entrar não sabe da minha mão: eu conto só para ele.
       if (myHand.current) send({ t: "hand", on: true }, [participant.identity]);
     }
+    preloadBoardSounds();
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.ParticipantDisconnected, onLeft);
     room.on(RoomEvent.ParticipantConnected, onJoined);

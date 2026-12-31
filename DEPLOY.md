@@ -266,7 +266,7 @@ Não precisa de variável nem de configuração. As enquetes ficam no banco junt
 
 ### Eventos (/evento) e soundboard
 
-Também sem variável e sem migração. Os eventos ficam em `events` no banco e um vigia (a cada 30 s) manda "começa em 15 min" e "começou" a quem respondeu Vou ou Talvez, pelo mesmo caminho dos lembretes (cartão ao vivo ou push). Diferente do lembrete pessoal, o aviso de evento **não é refeito** se ninguém o receber, e se o servidor do Render gratuito estiver dormindo e acordar mais de 30 minutos depois do início, ele não avisa. O soundboard vai só pelo canal de dados do LiveKit: nada a configurar.
+Também sem variável e sem migração. Os eventos ficam em `events` no banco e um vigia (a cada 30 s) manda "começa em 15 min" e "começou" a quem respondeu Vou ou Talvez, pelo mesmo caminho dos lembretes (cartão ao vivo ou push). Diferente do lembrete pessoal, o aviso de evento **não é refeito** se ninguém o receber, e se o servidor do Render gratuito estiver dormindo e acordar mais de 30 minutos depois do início, ele não avisa. O soundboard vai só pelo canal de dados do LiveKit: nada a configurar no servidor. Os sons gravados são arquivos estáticos em `client/public/soundboard/` (`<id>.mp3` ou `.ogg`, até 5,2 s e 512 KB cada, no máximo uns 6 MB no total): entram no commit e o Render os entrega junto com o site, sem variável nem migração. Antes do commit rode `npm run check:soundboard`. Sem o arquivo de um som, o app toca a versão sintetizada.
 
 ## Se algo der errado
 

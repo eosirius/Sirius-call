@@ -1,0 +1,28 @@
+Sons do soundboard da chamada
+=============================
+
+Coloque aqui um arquivo para cada som, com o NOME IGUAL AO ID abaixo e a extensão .mp3 ou .ogg:
+
+  airhorn.mp3     Buzina
+  applause.mp3    Aplausos
+  rimshot.mp3     Ba-dum-tss
+  trombone.mp3    Trombone
+  wow.mp3         Uau
+  ding.mp3        Ding
+  laser.mp3       Laser
+  coin.mp3        Moeda
+  drumroll.mp3    Rufar
+  crickets.mp3    Grilos
+  error.mp3       Erro
+  tada.mp3        Tcharam
+
+Regras (as mesmas do Discord): até 5,2 segundos e 512 KB, MP3 ou OGG. Um arquivo só por som.
+Som sem arquivo continua tocando a versao sintetizada, entao pode colocar aos poucos.
+
+Depois de colocar, rode:  npm run check:soundboard
+e faca o commit e o push (os arquivos vao junto com o site).
+
+Licenca: use sons livres (CC0, Pixabay, Mixkit) ou que voce tenha direito de usar. Se a licenca pedir credito (CC BY),
+anote abaixo o nome do som, o autor e o link.
+
+Creditos:
