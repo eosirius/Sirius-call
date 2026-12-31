@@ -217,15 +217,15 @@ function Row({
   return (
     <li
       data-mid={message.id}
-      className={`group relative flex gap-2 rounded-lg px-2 transition-colors ${mine ? "flex-row-reverse" : ""} ${grouped ? "py-0.5" : "mt-3 py-1"} ${highlighted ? "bg-accent/15" : "hover:bg-surface-700/40"}`}
+      className={`msg-row ${grouped ? "msg-grouped" : ""} group relative flex gap-2 rounded-lg px-2 transition-colors ${mine ? "flex-row-reverse" : ""} ${grouped ? "py-0.5" : "mt-3 py-1"} ${highlighted ? "bg-accent/15" : "hover:bg-surface-700/40"}`}
     >
       {!mine &&
         (grouped ? (
-          <span className="w-9 shrink-0 select-none pt-1 text-right text-[10px] leading-5 text-gray-500 opacity-0 group-hover:opacity-100">
+          <span className="msg-gutter w-9 shrink-0 select-none pt-1 text-right text-[10px] leading-5 text-gray-500 opacity-0 group-hover:opacity-100">
             {formatMessageTime(message.createdAt).split(" ").pop()}
           </span>
         ) : (
-          <Avatar avatar={message.avatar} name={message.authorName} frame={message.frame} className="mt-0.5 h-9 w-9 text-sm" />
+          <Avatar avatar={message.avatar} name={message.authorName} frame={message.frame} className="msg-avatar mt-0.5 h-9 w-9 text-sm" />
         ))}
       <div className={`flex min-w-0 max-w-[85%] flex-col ${side}`}>
         {!grouped && (
@@ -290,7 +290,7 @@ function Row({
           </div>
         ) : (
           hasBubble && (
-            <div className={`min-w-0 max-w-full px-3 py-1.5 ${bubble} ${mentionsMe ? "ring-1 ring-accent/60" : ""}`}>
+            <div className={`msg-bubble min-w-0 max-w-full px-3 py-1.5 ${bubble} ${mentionsMe ? "ring-1 ring-accent/60" : ""}`}>
               {quote}
               <MessageText text={message.body} mentions={message.mentions} tags={message.mentionTags} group={group} selfId={selfId} />
               {message.editedAt && (

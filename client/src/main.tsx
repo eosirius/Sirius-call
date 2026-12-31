@@ -5,12 +5,15 @@ import AuthProvider from "./components/AuthProvider";
 import SettingsProvider from "./components/SettingsProvider";
 import ThemeBackdrop from "./components/ThemeBackdrop";
 import { clearLegacyAccessCode } from "./lib/auth/storage";
+import { initDensity } from "./lib/density";
 import { capturePendingInviteFromUrl } from "./lib/invites/pending";
 import { listenForInstallPrompt } from "./lib/pwa/install";
 import { registerServiceWorker } from "./lib/pwa/register";
 import "./styles/themes.css";
 import "./styles/index.css";
 
+// Densidade das mensagens do chat (confortável ou compacta), antes do primeiro desenho.
+initDensity();
 // O código de cadastro não existe mais: apaga o que a versão antiga deixou guardado neste navegador.
 clearLegacyAccessCode();
 // Se o site foi aberto por um link de convite (?convite=...), guarda o código antes de qualquer outra coisa.

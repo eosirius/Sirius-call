@@ -2,8 +2,9 @@
 // Nada disto vem do navegador (exceto o aviso "estou assistindo", que o servidor confere contra a sala).
 
 import type { DbStore } from "../storage/database.js";
-import type { UserRecord } from "../storage/types.js";
+import type { UserRecord, UserStats } from "../storage/types.js";
 import { awardEarned, awardEvents, emptyStats } from "./achievements.js";
+import { announceUnlocks } from "./unlocks.js";
 
 export const TICK_MS = 60_000;
 /** Teto de segundos creditados de uma vez (se o servidor ficou parado, não inventamos tempo). */
@@ -37,21 +38,32 @@ function touchDay(user: UserRecord, now: number): void {
   const stats = statsOf(user);
   const today = dayKey(now);
   if (stats.lastDay !== today) {
+    // Dia seguinte ao último dia de uso = a sequência continua; qualquer outra coisa recomeça em 1.
+    stats.streak = stats.lastDay === dayKey(now - 24 * 3600_000) ? (stats.streak ?? 1) + 1 : 1;
+    stats.bestStreak = Math.max(stats.bestStreak ?? 0, stats.streak);
     stats.lastDay = today;
     stats.activeDays += 1;
   }
 }
 
+/** A sequência de hoje: vale se a pessoa usou hoje ou ontem (ainda dá tempo de continuar); passou disso, zerou. */
+export function currentStreak(stats: UserStats | undefined, now: number): number {
+  if (!stats || !stats.lastDay) return 0;
+  const alive = stats.lastDay === dayKey(now) || stats.lastDay === dayKey(now - 24 * 3600_000);
+  return alive ? (stats.streak ?? 1) : 0;
+}
+
 /** Soma uma mensagem enviada (só contas têm uso). Nunca deixa uma falha daqui derrubar o envio. */
 export async function recordMessage(db: DbStore, subjectId: string, now: number = Date.now()): Promise<void> {
   if (!db.get().users.some((u) => u.id === subjectId)) return;
-  await db.update((data) => {
+  const won = await db.update((data): string[] => {
     const user = data.users.find((u) => u.id === subjectId);
-    if (!user) return;
+    if (!user) return [];
     statsOf(user).messages += 1;
     touchDay(user, now);
-    awardEarned(user, now);
+    return awardEarned(user, now);
   });
+  announceUnlocks(subjectId, won);
 }
 
 /** Salas com pelo menos duas pessoas diferentes (duas abas da mesma pessoa não contam como "com mais gente"). */
@@ -76,7 +88,8 @@ export async function creditPresence(db: DbStore, rooms: PresenceRoom[], elapsed
   }
   if (present.size === 0 || seconds === 0) return 0;
 
-  return db.update((data) => {
+  const unlocked = new Map<string, string[]>();
+  const credited = await db.update((data) => {
     let credited = 0;
     for (const [id, entry] of present) {
       const user = data.users.find((u) => u.id === id);
@@ -85,12 +98,14 @@ export async function creditPresence(db: DbStore, rooms: PresenceRoom[], elapsed
       stats.callSeconds += seconds;
       if (entry.sharing) stats.streamSeconds += seconds;
       touchDay(user, now);
-      awardEarned(user, now);
-      awardEvents(user, now);
+      const won = [...awardEarned(user, now), ...awardEvents(user, now)];
+      if (won.length > 0) unlocked.set(id, won);
       credited += 1;
     }
     return credited;
   });
+  for (const [id, won] of unlocked) announceUnlocks(id, won);
+  return credited;
 }
 
 const lastWatch = new Map<string, number>();
@@ -114,14 +129,15 @@ export async function creditWatching(db: DbStore, rooms: PresenceRoom[], subject
   lastWatch.set(subjectId, now);
   for (const [id, at] of lastWatch) if (now - at > 10 * 60_000) lastWatch.delete(id);
 
-  return db.update((data) => {
+  const result = await db.update((data): { ok: boolean; won: string[] } => {
     const user = data.users.find((u) => u.id === subjectId);
-    if (!user) return false;
+    if (!user) return { ok: false, won: [] };
     statsOf(user).watchSeconds += seconds;
     touchDay(user, now);
-    awardEarned(user, now);
-    return true;
+    return { ok: true, won: awardEarned(user, now) };
   });
+  announceUnlocks(subjectId, result.won);
+  return result.ok;
 }
 
 /** Só para os testes: esquece os avisos de "assistindo". */

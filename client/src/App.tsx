@@ -8,6 +8,7 @@ import { useDirectCall } from "./hooks/useDirectCall";
 import ChatProvider from "./components/ChatProvider";
 import FriendsProvider from "./components/FriendsProvider";
 import FirstRunProvider from "./components/onboarding/FirstRunProvider";
+import AchievementProvider from "./components/achievements/AchievementProvider";
 import { useChat } from "./hooks/useChat";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
@@ -55,9 +56,11 @@ export default function App() {
       return (
         <ChatProvider user={state.user}>
           <FriendsProvider user={state.user}>
-            <FirstRunProvider user={state.user}>
-              <SignedInApp user={state.user} />
-            </FirstRunProvider>
+            <AchievementProvider user={state.user}>
+              <FirstRunProvider user={state.user}>
+                <SignedInApp user={state.user} />
+              </FirstRunProvider>
+            </AchievementProvider>
           </FriendsProvider>
         </ChatProvider>
       );

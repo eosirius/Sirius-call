@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useAchievements } from "../../hooks/useAchievements";
 import { useAuth } from "../../hooks/useAuth";
 import { usePresent } from "../../hooks/usePresent";
 import Avatar from "../Avatar";
@@ -30,6 +31,7 @@ interface SettingsDialogProps {
  */
 export default function SettingsDialog({ open, tab, onTabChange, onClose }: SettingsDialogProps) {
   const { state } = useAuth();
+  const { unseen: unseenAchievements } = useAchievements();
   const user = state.status === "authenticated" ? state.user : null;
   const tabListRef = useRef<HTMLDivElement>(null);
   // Depois de fechar, continua na tela por um instante para a animação de saída tocar.
@@ -129,6 +131,11 @@ export default function SettingsDialog({ open, tab, onTabChange, onClose }: Sett
                 }`}
               >
                 {t.label}
+                {t.id === "collection" && unseenAchievements.length > 0 && (
+                  <span className="ml-2 rounded-full bg-accent px-1.5 py-px align-middle text-[10px] font-bold leading-none text-surface-900">
+                    Novo<span className="sr-only">: {unseenAchievements.length} conquista(s) nova(s)</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>

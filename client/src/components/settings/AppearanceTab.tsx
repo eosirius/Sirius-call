@@ -1,5 +1,6 @@
 import { useSettings } from "../../hooks/useSettings";
 import { BACKDROPS, BASIC_THEMES, isBasicTheme, THEMES } from "../../lib/theme/themes";
+import DensitySection from "./DensitySection";
 import ThemePreview from "./ThemePreview";
 
 /**
@@ -11,6 +12,7 @@ export default function AppearanceTab() {
   const { theme, setTheme, backdrop, setBackdrop, forceMotion, setForceMotion, reduceBannerMotion } = useSettings();
 
   return (
+    <>
     <section aria-labelledby="theme-title" className="space-y-3">
       <div>
         <h3 id="theme-title" className="text-xs font-semibold uppercase text-gray-400">
@@ -150,5 +152,7 @@ export default function AppearanceTab() {
         </div>
       )}
     </section>
+    <DensitySection />
+    </>
   );
 }

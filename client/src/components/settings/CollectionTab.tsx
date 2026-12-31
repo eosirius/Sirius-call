@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useAchievements } from "../../hooks/useAchievements";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useAuth } from "../../hooks/useAuth";
 import { useCollection } from "../../hooks/useCollection";
@@ -193,12 +194,15 @@ function AchievementCard({
   avatar,
   name,
   onPreview,
+  isNew = false,
 }: {
   a: Achievement;
   now: number;
   avatar: string | null | undefined;
   name: string;
   onPreview: (t: PreviewTarget) => void;
+  /** Ganha e ainda não vista: mostra o selo "Novo". */
+  isNew?: boolean;
 }) {
   const deadline = deadlineText(a, now);
   const fraction = progressFraction(a);
@@ -206,7 +210,10 @@ function AchievementCard({
   return (
     <li className={`rounded-lg bg-surface-800 p-3 ${dim ? "opacity-70" : ""}`}>
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 text-sm font-semibold">{a.name}</p>
+        <p className="min-w-0 text-sm font-semibold">
+          {a.name}
+          {isNew && <span className="ml-2 rounded-full bg-accent px-1.5 py-px align-middle text-[10px] font-bold leading-none text-surface-900">Novo</span>}
+        </p>
         <span
           className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
             a.status === "done"
@@ -256,6 +263,10 @@ function AchievementCard({
   );
 }
 
+function dayCount(n: number): string {
+  return `${n} ${n === 1 ? "dia" : "dias"}`;
+}
+
 function StatsCard({ collection }: { collection: Collection }) {
   const s = collection.stats;
   const items = [
@@ -264,11 +275,13 @@ function StatsCard({ collection }: { collection: Collection }) {
     { label: "Assistindo", value: formatDuration(s.watchSeconds) },
     { label: "Mensagens", value: s.messages.toLocaleString("pt-BR") },
     { label: "Dias de uso", value: String(s.activeDays) },
+    { label: "Dias seguidos", value: dayCount(s.streak ?? 0) },
+    { label: "Melhor sequência", value: dayCount(Math.max(s.bestStreak ?? 0, s.streak ?? 0)) },
   ];
   return (
     <section aria-label="Sua atividade" className="rounded-lg bg-surface-800 p-3">
       <h4 className="text-xs font-semibold uppercase text-gray-400">Sua atividade</h4>
-      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-5">
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
         {items.map((i) => (
           <div key={i.label}>
             <dt className="text-xs text-gray-400">{i.label}</dt>
@@ -479,6 +492,23 @@ export default function CollectionTab() {
   const data = useCollection(isAccount);
   const stickers = useRareStickers(isAccount);
 
+  // Selo "Novo": as conquistas ganhas e ainda não vistas ficam marcadas enquanto esta aba estiver aberta; abrir a categoria
+  // Conquistas as marca como vistas no servidor (o selo da engrenagem e da aba some).
+  const { unseen, markSeen } = useAchievements();
+  const freshRef = useRef<Set<string>>(new Set());
+  for (const id of unseen) freshRef.current.add(id);
+  for (const id of data.collection?.unseenAchievements ?? []) freshRef.current.add(id);
+  useEffect(() => {
+    if (category === "conquistas" && unseen.length > 0) markSeen();
+  }, [category, unseen.length, markSeen]);
+  // Ganhou uma conquista com esta aba aberta: recarrega para ela aparecer como conquistada.
+  const previousUnseen = useRef(unseen.length);
+  const { reload: reloadCollection } = data;
+  useEffect(() => {
+    if (unseen.length > previousUnseen.current) reloadCollection();
+    previousUnseen.current = unseen.length;
+  }, [unseen.length, reloadCollection]);
+
   if (state.status !== "authenticated") return null;
   const { user } = state;
 
@@ -599,6 +629,9 @@ export default function CollectionTab() {
               }`}
             >
               {c.label}
+              {c.id === "conquistas" && unseen.length > 0 && category !== "conquistas" && (
+                <span className="rounded-full bg-red-500 px-1.5 py-px text-[10px] font-bold leading-none text-white">Novo</span>
+              )}
               {c.count && (
                 <span className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${category === c.id ? "bg-surface-900/20" : "bg-surface-600 text-gray-300"}`}>{c.count}</span>
               )}
@@ -666,7 +699,7 @@ export default function CollectionTab() {
               <h5 className="text-xs font-semibold text-amber-300">Temporada e eventos (têm prazo)</h5>
               <ul className="ui-still space-y-2">
                 {groups.season.map((a) => (
-                  <AchievementCard key={a.id} a={a} now={collection.now} avatar={user.avatar} name={user.displayName} onPreview={setPreview} />
+                  <AchievementCard key={a.id} a={a} now={collection.now} avatar={user.avatar} name={user.displayName} onPreview={setPreview} isNew={freshRef.current.has(a.id)} />
                 ))}
               </ul>
             </>
@@ -674,7 +707,7 @@ export default function CollectionTab() {
           <h5 className="pt-1 text-xs font-semibold text-gray-300">Metas de uso (sem prazo)</h5>
           <ul className="ui-still space-y-2">
             {groups.usage.map((a) => (
-              <AchievementCard key={a.id} a={a} now={collection.now} avatar={user.avatar} name={user.displayName} onPreview={setPreview} />
+              <AchievementCard key={a.id} a={a} now={collection.now} avatar={user.avatar} name={user.displayName} onPreview={setPreview} isNew={freshRef.current.has(a.id)} />
             ))}
           </ul>
         </CategoryBlock>

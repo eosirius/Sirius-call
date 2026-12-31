@@ -32,6 +32,9 @@ export interface CommandContext {
   openSettings: (tab?: SettingsTabId) => void;
   openAddGroup: () => void;
   openQuickRoom: () => void;
+  /** Abre a lista de atalhos de teclado. */
+  openShortcuts?: () => void;
+  openNotifications?: () => void;
   inviteTo: (group: Group) => void;
   toggleMembers: () => void;
   /** Editar nome e foto da constelação (só aparece para quem tem a permissão). */
@@ -163,6 +166,30 @@ export function buildCommands(ctx: CommandContext): Command[] {
       keywords: "temporaria avulsa sala",
       run: ctx.openQuickRoom,
     },
+    ...(ctx.openNotifications
+      ? [
+          {
+            id: "action:notifications",
+            kind: "action" as const,
+            title: "Notificações",
+            subtitle: "Histórico de menções, mensagens, pedidos e conquistas",
+            keywords: "avisos sino historico notificacoes alertas",
+            run: ctx.openNotifications,
+          },
+        ]
+      : []),
+    ...(ctx.openShortcuts
+      ? [
+          {
+            id: "action:shortcuts",
+            kind: "action" as const,
+            title: "Atalhos de teclado",
+            subtitle: "Shift + ? em qualquer tela",
+            keywords: "teclas ajuda atalho tecla rapida comandos",
+            run: ctx.openShortcuts,
+          },
+        ]
+      : []),
     {
       id: "action:members",
       kind: "action",

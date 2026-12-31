@@ -4,7 +4,8 @@ import { isAchievementAvatarId, isOrionId, photoAvatar, photoKeyOf, presetAvatar
 import { avatarRewardOverview, isAvatarUnlocked, missingAchievement } from "../profile/avatarRewards.js";
 import { BANNER_PHOTO_MAX_BYTES, getPhotoStore, PHOTO_MAX_BYTES } from "../profile/photoStore.js";
 import { ageDays, bannerOverview, isBannerId, isBannerUnlocked, isPhotoBanner, bannerPhotoId } from "../profile/banners.js";
-import { achievementOverview, earnedBadges, earnedRewards } from "../profile/achievements.js";
+import { currentStreak } from "../profile/activity.js";
+import { achievementOverview, earnedBadges, earnedRewards, knownAchievementIds } from "../profile/achievements.js";
 import { BADGE_IDS, isBadgeId } from "../profile/badges.js";
 import { frameOverview, isFrameId, isFrameUnlocked } from "../profile/frames.js";
 import {
@@ -161,6 +162,7 @@ profileRouter.get("/collection", requireAccount, (req, res) => {
     frames: frameOverview(getFrame(getDb(), auth, now), user.createdAt, now, earned),
     badges: { badge: getBadge(getDb(), auth), items: BADGE_IDS.map((id) => ({ id, unlocked: ownedBadges.has(id) })) },
     achievements: achievementOverview(user, now),
+    unseenAchievements: knownAchievementIds(user.achievementsUnseen),
     avatars: avatarRewardOverview(user),
     stats: {
       callSeconds: user.stats?.callSeconds ?? 0,
@@ -168,8 +170,41 @@ profileRouter.get("/collection", requireAccount, (req, res) => {
       watchSeconds: user.stats?.watchSeconds ?? 0,
       messages: user.stats?.messages ?? 0,
       activeDays: user.stats?.activeDays ?? 0,
+      streak: currentStreak(user.stats, now),
+      bestStreak: Math.max(user.stats?.bestStreak ?? 0, currentStreak(user.stats, now)),
     },
   });
+});
+
+// GET /api/profile/achievements/unseen  -> { ids } conquistas ganhas que a pessoa ainda não viu na Coleção (selo "Novo"). Só contas.
+profileRouter.get("/achievements/unseen", requireAccount, (req, res) => {
+  const user = accountOf(req, res);
+  if (!user) return;
+  res.json({ ids: knownAchievementIds(user.achievementsUnseen) });
+});
+
+// POST /api/profile/achievements/seen  { ids?: string[] }  -> marca como vistas (sem `ids` = todas). Só contas.
+profileRouter.post("/achievements/seen", requireAccount, async (req, res, next) => {
+  try {
+    const user = accountOf(req, res);
+    if (!user) return;
+    const raw: unknown = (req.body as { ids?: unknown } | undefined)?.ids;
+    if (raw !== undefined && (!Array.isArray(raw) || raw.length > 100 || raw.some((x) => typeof x !== "string"))) {
+      return void res.status(400).json({ error: "Lista de conquistas inválida." });
+    }
+    const only = raw === undefined ? null : new Set(raw as string[]);
+    const left = await getDb().update((data) => {
+      const found = data.users.find((u) => u.id === user.id);
+      if (!found) return [] as string[];
+      const keep = only ? (found.achievementsUnseen ?? []).filter((id) => !only.has(id)) : [];
+      if (keep.length > 0) found.achievementsUnseen = keep;
+      else delete found.achievementsUnseen;
+      return keep;
+    });
+    res.json({ ids: knownAchievementIds(left) });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // PUT /api/profile/banner  { banner: "d7" | "m3" | "u:<chave>" | null }  -> escolhe o banner (só se já estiver desbloqueado). Só contas.

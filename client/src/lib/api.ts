@@ -996,6 +996,9 @@ export interface ActivityStats {
   watchSeconds: number;
   messages: number;
   activeDays: number;
+  /** Dias seguidos de uso até hoje (0 = a sequência acabou). */
+  streak?: number;
+  bestStreak?: number;
 }
 
 /** Tudo da aba Coleção. */
@@ -1008,12 +1011,38 @@ export interface Collection {
   frames: FrameOverview;
   badges: BadgeOverview;
   achievements: Achievement[];
+  /** Conquistas ganhas que você ainda não viu aqui (selo "Novo"). */
+  unseenAchievements?: string[];
   /** Os avatares de conquista: cada um, se já abriu e quais conquistas ele pede (ids de `achievements`). */
   avatars: { id: string; unlocked: boolean; requires: string[] }[];
   stats: ActivityStats;
 }
 
 /** Banners, molduras e idade da conta de uma vez. Só contas. */
+/** O que o evento `achievement_unlocked` traz: só dados do catálogo. */
+export interface AchievementUnlock {
+  achievementId: string;
+  name: string;
+  description: string;
+  rewards: Reward[];
+}
+
+/** Conquistas ganhas que ainda não foram vistas na Coleção. Só contas. */
+export async function fetchUnseenAchievements(): Promise<string[]> {
+  const data = await request<{ ids: string[] }>("/api/profile/achievements/unseen");
+  return data.ids;
+}
+
+/** Marca conquistas como vistas (sem `ids` = todas). Devolve as que continuam sem ver. */
+export async function markAchievementsSeen(ids?: string[]): Promise<string[]> {
+  const data = await request<{ ids: string[] }>("/api/profile/achievements/seen", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(ids ? { ids } : {}),
+  });
+  return data.ids;
+}
+
 export function fetchCollection(): Promise<Collection> {
   return request<Collection>("/api/profile/collection");
 }

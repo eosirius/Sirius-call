@@ -23,6 +23,8 @@ export interface UserRecord {
   stats?: UserStats;
   /** Conquistas já ganhas: id (profile/achievements.ts) -> quando foi ganha. Uma vez ganha, vale para sempre. */
   achievements?: Record<string, number>;
+  /** Conquistas ganhas que a pessoa ainda não viu na aba Coleção (ids de profile/achievements.ts): alimenta o selo "Novo". Opcional: sem o campo = nada novo. */
+  achievementsUnseen?: string[];
   /** Como a pessoa aparece para os amigos. Sem o campo = "online" (Disponível). "invisible" = aparece offline; "idle" = Ausente; "dnd" = Não perturbar (friends/friends.ts). */
   presence?: Presence;
   /** Quando o modo acima vence e a pessoa volta a "online" (ms desde 1970). Sem o campo = até ela mudar. */
@@ -176,6 +178,10 @@ export interface UserStats {
   activeDays: number;
   /** Último dia contado, "AAAA-MM-DD" no horário de Brasília. */
   lastDay: string;
+  /** Dias seguidos de uso até `lastDay` (sem o campo = 1 se já usou). Para o valor de hoje use `currentStreak` (profile/activity.ts). */
+  streak?: number;
+  /** O maior número de dias seguidos que a pessoa já teve. */
+  bestStreak?: number;
 }
 
 export interface SessionRecord {

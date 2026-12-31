@@ -17,6 +17,7 @@ import {
 } from "../lib/api";
 import { samePayload } from "../lib/samePayload";
 import { setSelfPresence } from "../lib/presence/self";
+import { addNotification } from "../lib/notifications/center";
 import { playSound } from "../lib/sounds/engine";
 
 const POLL_MS = 5000;
@@ -33,12 +34,29 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
 
   // Pedido de amizade ou solicitação de mensagem nova: toca o som de notificação (se ligado). A primeira consulta só marca o ponto de partida.
   const seenIncoming = useRef<{ friends: number; requests: number } | null>(null);
+  const loggedIncoming = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!overview) return;
     const now = { friends: overview.incoming.length, requests: overview.messageRequests.length };
     const before = seenIncoming.current;
     seenIncoming.current = now;
     if (before && (now.friends > before.friends || now.requests > before.requests)) playSound("notify");
+    // Histórico da Central de notificações: só o que CHEGOU depois da primeira consulta (e uma vez só: apagar do histórico não faz voltar).
+    const incomingKeys = new Set<string>();
+    for (const person of overview.incoming) incomingKeys.add(`friend:${person.id}:${person.at}`);
+    for (const req of overview.messageRequests) incomingKeys.add(`request:${req.id}:${req.at}`);
+    if (before) {
+      for (const person of overview.incoming) {
+        const key = `friend:${person.id}:${person.at}`;
+        if (!loggedIncoming.current.has(key)) addNotification({ kind: "friend", title: `${person.name} quer ser seu amigo`, body: "", dedupeKey: key });
+      }
+      for (const req of overview.messageRequests) {
+        const key = `request:${req.id}:${req.at}`;
+        if (!loggedIncoming.current.has(key))
+          addNotification({ kind: "request", title: `${req.name} enviou uma solicitação de mensagem`, body: req.lastBody, channelId: req.channelId, dedupeKey: key });
+      }
+    }
+    loggedIncoming.current = incomingKeys;
   }, [overview]);
 
   const refresh = useCallback(async () => {

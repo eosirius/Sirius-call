@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNo
 import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import { useFirstRun } from "../../hooks/useFirstRun";
+import { useShortcutsHelpKey } from "../../hooks/useShortcutsHelpKey";
 import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
 import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
@@ -16,6 +17,8 @@ import ChatPanel from "../chat/ChatPanel";
 // O painel de tópico só carrega quando alguém abre um (a maioria das sessões nunca abre).
 const ThreadPanel = lazy(() => import("../chat/ThreadPanel"));
 const WelcomeScreen = lazy(() => import("../groups/WelcomeScreen"));
+const ShortcutsHelp = lazy(() => import("../help/ShortcutsHelp"));
+const NotificationCenter = lazy(() => import("../notifications/NotificationCenter"));
 import DirectChat, { type DirectPeer } from "../chat/DirectChat";
 import FriendsHome from "../friends/FriendsHome";
 import EditGroupDialog from "../groups/EditGroupDialog";
@@ -125,6 +128,9 @@ export default function AppFrame(props: AppFrameProps) {
   // Acolhimento: constelações cuja tela de boas-vindas a pessoa fechou com "Agora não" (volta na próxima vez que o app abrir).
   const [welcomeDismissed, setWelcomeDismissed] = useState<string[]>([]);
   const firstRun = useFirstRun();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  useShortcutsHelpKey(useCallback(() => setShortcutsOpen(true), []));
 
   const togglePalette = useCallback(() => setPaletteOpen((open) => !open), []);
   useCommandShortcut(togglePalette);
@@ -155,6 +161,16 @@ export default function AppFrame(props: AppFrameProps) {
     window.addEventListener("sirius:new-call", open);
     return () => window.removeEventListener("sirius:new-call", open);
   }, []);
+
+  // O aviso de conquista pede "Ver na Coleção" por evento (ele fica acima do quadro do app).
+  useEffect(() => {
+    const open = (e: Event) => {
+      const tab = (e as CustomEvent<unknown>).detail;
+      if (tab === "collection") onOpenSettings("collection");
+    };
+    window.addEventListener("sirius:open-settings", open);
+    return () => window.removeEventListener("sirius:open-settings", open);
+  }, [onOpenSettings]);
 
   const actions: FrameActions = {
     openPalette: () => setPaletteOpen(true),
@@ -340,6 +356,8 @@ export default function AppFrame(props: AppFrameProps) {
         openSettings: onOpenSettings,
         openAddGroup: () => setAddingGroup(true),
         openQuickRoom: () => setQuickRoomOpen(true),
+        openShortcuts: () => setShortcutsOpen(true),
+        openNotifications: () => setNotificationsOpen(true),
         inviteTo: setInvitingTo,
         toggleMembers,
         editGroup: setEditing,
@@ -412,6 +430,7 @@ export default function AppFrame(props: AppFrameProps) {
         onChanged={props.refresh}
         onJoinChannel={onJoinChannel}
         onOpenPalette={actions.openPalette}
+        onOpenNotifications={() => setNotificationsOpen(true)}
         onToggleMembers={actions.toggleMembers}
         membersOpen={membersOpen}
         onToggleFriends={actions.toggleFriends}
@@ -499,6 +518,30 @@ export default function AppFrame(props: AppFrameProps) {
               if (channelId) openChat(channelId);
             }}
           />
+        </Suspense>
+      )}
+
+      {notificationsOpen && (
+        <Suspense fallback={null}>
+          <NotificationCenter
+            onClose={() => setNotificationsOpen(false)}
+            onOpenChannel={(channelId, groupId) => {
+              if (groupId && !isDirectChannel(channelId)) viewGroup(groupId);
+              openChat(channelId);
+            }}
+            onOpenCollection={() => onOpenSettings("collection")}
+            onOpenFriends={() => {
+              if (!friends.enabled) return;
+              setHomeView("friends");
+              setHomeOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />
         </Suspense>
       )}
 

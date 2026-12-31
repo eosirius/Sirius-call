@@ -1,5 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
+import { useAchievements } from "../../hooks/useAchievements";
+import { useUnreadNotifications } from "../../hooks/useNotificationCenter";
 import { useFriends } from "../../hooks/useFriends";
 import { createChannel, type AuthUser, type Channel, type Group, type Participant } from "../../lib/api";
 import { can } from "../../lib/roles";
@@ -10,7 +12,7 @@ import HomeNav from "../friends/HomeNav";
 import { PRESENCE_LABEL } from "../friends/StatusDot";
 import StatusPicker from "../status/StatusPicker";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, GearIcon, HandRaiseIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, StageIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BellIcon, BoltIcon, GearIcon, HandRaiseIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, StageIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChannelMenu } from "./ChannelContextMenu";
@@ -35,6 +37,7 @@ interface SidebarProps {
   onChanged: () => Promise<void>;
   onJoinChannel: (channel: Channel) => void;
   onOpenPalette: () => void;
+  onOpenNotifications: () => void;
   onToggleMembers: () => void;
   /** A lista lateral de membros está aberta (destaca o botão). */
   membersOpen: boolean;
@@ -147,6 +150,8 @@ export default function Sidebar(props: SidebarProps) {
   const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
   const { openChannelId, closeChat } = useChat();
   const friends = useFriends();
+  const { unseen: unseenAchievements } = useAchievements();
+  const unreadNotifications = useUnreadNotifications();
   const [creating, setCreating] = useState(false);
   const channelMenu = useChannelMenu(viewed, props.onChanged);
   const canCreate = viewed !== null && can(viewed, "channels.create");
@@ -181,6 +186,9 @@ export default function Sidebar(props: SidebarProps) {
         <RailButton label="Sala rápida" onClick={props.onQuickRoom}>
           <BoltIcon className="h-5 w-5" />
         </RailButton>
+        <RailButton label="Notificações" badge={unreadNotifications} onClick={props.onOpenNotifications}>
+          <BellIcon className="h-5 w-5" />
+        </RailButton>
         <RailButton label="Buscar e comandos (Ctrl K)" onClick={props.onOpenPalette}>
           <SearchIcon className="h-5 w-5" />
         </RailButton>
@@ -203,7 +211,7 @@ export default function Sidebar(props: SidebarProps) {
             <HeadphonesIcon className="h-5 w-5" />
           </RailButton>
         )}
-        <RailButton label="Configurações do app" onClick={() => props.onOpenSettings()}>
+        <RailButton label="Configurações do app" badge={unseenAchievements.length} onClick={() => props.onOpenSettings()}>
           <GearIcon className="h-5 w-5" />
         </RailButton>
       </nav>

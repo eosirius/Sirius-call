@@ -149,6 +149,7 @@ export function playSound(name: SoundName, { force = false, profile }: { force?:
       if (!force && !current.notify) return;
       if (!force && isDoNotDisturb()) return; // Não perturbar: nem o som de aviso
     } else if (!force && !current.enabled) return;
+    else if (!force && name === "achievementUnlocked" && isDoNotDisturb()) return; // Não perturbar: nem o som de conquista
     if (current.volume <= 0) return;
 
     const now = Date.now();

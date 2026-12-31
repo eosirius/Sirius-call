@@ -1,4 +1,4 @@
-import { ApiError, openChatStream, type ChatMessage, type ChatReaction, type DirectCallEnd, type DirectCallEvent, type DirectCallView } from "../api";
+import { ApiError, openChatStream, type AchievementUnlock, type ChatMessage, type ChatReaction, type DirectCallEnd, type DirectCallEvent, type DirectCallView } from "../api";
 import { createSseParser, type SseEvent } from "./sse";
 
 export type ChatEvent =
@@ -9,7 +9,8 @@ export type ChatEvent =
   | { type: "updated"; message: ChatMessage }
   | { type: "typing"; channelId: string; userId: string; name: string }
   | { type: "friends" }
-  | { type: "call"; event: DirectCallEvent };
+  | { type: "call"; event: DirectCallEvent }
+  | { type: "unlock"; unlock: AchievementUnlock };
 
 function isMessage(value: unknown): value is ChatMessage {
   if (typeof value !== "object" || value === null) return false;
@@ -34,6 +35,14 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
   }
   if (event.event === "ready") return { type: "ready" };
   if (event.event === "friends") return { type: "friends" };
+  if (event.event === "achievement_unlocked") {
+    const d = data as { achievementId?: unknown; name?: unknown; description?: unknown; rewards?: unknown } | null;
+    if (typeof d?.achievementId !== "string" || typeof d.name !== "string" || typeof d.description !== "string") return null;
+    const rewards = Array.isArray(d.rewards)
+      ? d.rewards.filter((r): r is { type: "banner" | "frame" | "badge"; id: string } => !!r && typeof (r as { id?: unknown }).id === "string" && ["banner", "frame", "badge"].includes((r as { type?: string }).type ?? ""))
+      : [];
+    return { type: "unlock", unlock: { achievementId: d.achievementId.slice(0, 60), name: d.name.slice(0, 80), description: d.description.slice(0, 200), rewards } };
+  }
   if (event.event === "call") {
     const d = data as { type?: unknown; call?: unknown; id?: unknown; reason?: unknown; peerName?: unknown } | null;
     if (d?.type === "update" && typeof d.call === "object" && d.call !== null && typeof (d.call as DirectCallView).id === "string") {
@@ -96,6 +105,8 @@ export interface StreamHandlers {
   onFriends: () => void;
   /** Uma ligação direta tocou, foi atendida ou acabou. */
   onCall: (event: DirectCallEvent) => void;
+  /** Você acabou de ganhar uma conquista. */
+  onUnlock: (unlock: AchievementUnlock) => void;
   onDisconnected: () => void;
 }
 
@@ -143,6 +154,7 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
         else if (event.type === "typing") handlers.onTyping(event.channelId, event.userId, event.name);
         else if (event.type === "friends") handlers.onFriends();
         else if (event.type === "call") handlers.onCall(event.event);
+        else if (event.type === "unlock") handlers.onUnlock(event.unlock);
         else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions, event.threadId);
         else handlers.onRemoved(event.channelId, event.id, event.threadId);
       });

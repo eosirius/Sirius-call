@@ -12,6 +12,7 @@ import { runChatStream } from "../lib/chat/stream";
 import { watchNativePush } from "../lib/push/subscribe";
 import { isDoNotDisturb } from "../lib/presence/self";
 import { playSound } from "../lib/sounds/engine";
+import { addNotification, setNotificationOwner } from "../lib/notifications/center";
 
 const PAGE_SIZE = 50;
 
@@ -98,12 +99,29 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     store.setSelf(user.id);
   }, [store, user.id]);
 
+  // A Central de notificações guarda o histórico por conta, neste navegador.
+  useEffect(() => {
+    setNotificationOwner(user.id);
+    return () => setNotificationOwner(null);
+  }, [user.id]);
+
   // Som de notificação (só toca se a pessoa ligou em Configurações → Sons). No app desktop (Tauri), com a janela
   // escondida ou sem foco, também sai um aviso nativo do sistema; é o `store` que já decidiu, pelo nível de aviso, que vale avisar.
   useEffect(() => {
     store.setNotifier((message, mentioned) => {
       playSound("notify");
       notifyDesktop(message, mentioned);
+      // O histórico da Central de notificações guarda tudo que avisou, mesmo em "Não perturbar".
+      const direct = isDirectChannel(message.channelId);
+      addNotification({
+        kind: mentioned ? "mention" : direct ? "dm" : "message",
+        title: mentioned ? `${message.authorName} mencionou você` : message.authorName,
+        body: notificationBody(message),
+        channelId: message.channelId,
+        groupId: message.groupId ?? undefined,
+        at: message.createdAt,
+        dedupeKey: `msg:${message.channelId}:${message.id}`,
+      });
     });
     return () => store.setNotifier(null);
   }, [store]);
@@ -176,6 +194,7 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         onReaction: (channelId, id, reactions, threadId) => store.setReactions(channelId, id, reactions, threadId),
         onFriends: () => store.signalFriends(),
         onCall: (event) => store.signalCall(event),
+        onUnlock: (unlock) => store.signalUnlock(unlock),
         onDisconnected: () => store.setConnection("offline"),
       },
       controller.signal

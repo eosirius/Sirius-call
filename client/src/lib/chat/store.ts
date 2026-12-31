@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatPage, ChatReaction, DirectCallEvent, ThreadSummary, ThreadView } from "../api";
+import type { AchievementUnlock, ChatMessage, ChatPage, ChatReaction, DirectCallEvent, ThreadSummary, ThreadView } from "../api";
 import { shouldNotify, type NotifyLevel } from "../notify/levels";
 import { isDirectChannel } from "./direct";
 import { parseThreadKey, threadKey } from "./threads";
@@ -59,6 +59,7 @@ export class ChatStore {
   private goneThreads = new Set<string>();
   private friendsListeners = new Set<() => void>();
   private callListeners = new Set<(event: DirectCallEvent) => void>();
+  private unlockListeners = new Set<(unlock: AchievementUnlock) => void>();
   private selfId: string | null = null;
   private activeChannel: string | null = null;
   private connectionState: Connection = "connecting";
@@ -93,6 +94,16 @@ export class ChatStore {
     this.callListeners.add(listener);
     return () => this.callListeners.delete(listener);
   };
+
+  /** Quem quer saber de conquistas novas (o toast e o selo "Novo"). */
+  onUnlockEvent = (listener: (unlock: AchievementUnlock) => void): (() => void) => {
+    this.unlockListeners.add(listener);
+    return () => this.unlockListeners.delete(listener);
+  };
+
+  signalUnlock(unlock: AchievementUnlock): void {
+    for (const listener of [...this.unlockListeners]) listener(unlock);
+  }
 
   signalCall(event: DirectCallEvent): void {
     for (const listener of [...this.callListeners]) listener(event);

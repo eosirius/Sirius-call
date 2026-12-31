@@ -21,7 +21,8 @@ export type SoundName =
   | "notify"
   | "hand"
   | "ring"
-  | "dial";
+  | "dial"
+  | "achievementUnlocked";
 
 const B4 = 493.88;
 const E4 = 329.63;
@@ -104,6 +105,14 @@ export const SOUNDS: Record<SoundName, SoundStep[]> = {
   ring: notes([E5, B5, E5, B5], { gap: 0.16, decay: 0.45, gain: 0.34 }),
   // Chamando (do lado de quem ligou): duas notas calmas
   dial: notes([A5, A5], { gap: 0.34, decay: 0.5, gain: 0.2, timbre: "soft" }),
+  // Conquista desbloqueada: arpejo que sobe e termina numa nota longa e brilhante (um "tchan" de cristal)
+  achievementUnlocked: [
+    { kind: "note", freq: E5, at: 0, decay: 0.5, gain: 0.36 },
+    { kind: "note", freq: A5, at: 0.1, decay: 0.5, gain: 0.38 },
+    { kind: "note", freq: B5, at: 0.2, decay: 0.55, gain: 0.4 },
+    { kind: "note", freq: E6, at: 0.32, decay: 1.4, gain: 0.5 },
+    { kind: "note", freq: E5, at: 0.32, decay: 1.2, gain: 0.22, timbre: "soft" },
+  ],
 };
 
 export type SoundProfileId = "default" | "soft" | "deep";

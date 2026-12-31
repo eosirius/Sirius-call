@@ -203,6 +203,14 @@ export function inWindow(def: AchievementDef, now: number): boolean {
   return !def.window || (now >= def.window.from && now < def.window.until);
 }
 
+/** Guarda as conquistas recém-ganhas como "não vistas" (o selo Novo da Coleção). Sem repetir id. */
+function markUnseen(user: UserRecord, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  const unseen = new Set(user.achievementsUnseen ?? []);
+  for (const id of ids) unseen.add(id);
+  user.achievementsUnseen = [...unseen];
+}
+
 /**
  * Marca como ganhas as conquistas de uso cuja meta foi alcançada (e cuja janela, se houver, está aberta).
  * Muda o `user` recebido e devolve os ids novos. Quem chama já está dentro de um `db.update`.
@@ -217,6 +225,7 @@ export function awardEarned(user: UserRecord, now: number): string[] {
       won.push(def.id);
     }
   }
+  markUnseen(user, won);
   return won;
 }
 
@@ -229,7 +238,26 @@ export function awardEvents(user: UserRecord, now: number): string[] {
     user.achievements = { ...(user.achievements ?? {}), [def.id]: now };
     won.push(def.id);
   }
+  markUnseen(user, won);
   return won;
+}
+
+/** O que o evento `achievement_unlocked` leva (e o que o toast mostra): só dados do catálogo, nada da conta. */
+export interface UnlockPayload {
+  achievementId: string;
+  name: string;
+  description: string;
+  rewards: Reward[];
+}
+
+export function unlockPayload(id: string): UnlockPayload | null {
+  const def = BY_ID.get(id);
+  return def ? { achievementId: def.id, name: def.name, description: def.description, rewards: def.rewards } : null;
+}
+
+/** Ids que ainda existem no catálogo (conquista removida some do "Novo"). */
+export function knownAchievementIds(ids: readonly string[] | undefined): string[] {
+  return (ids ?? []).filter((id) => BY_ID.has(id));
 }
 
 export type AchievementStatus = "done" | "active" | "upcoming" | "expired";
