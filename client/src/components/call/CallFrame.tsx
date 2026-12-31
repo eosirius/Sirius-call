@@ -14,6 +14,7 @@ import type { AuthUser, Group, JoinTarget, Session } from "../../lib/api";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChat } from "../../hooks/useChat";
 import { callChatChannelIds } from "../../lib/channels";
+import { useIsDesktop } from "../../hooks/useIsDesktop";
 import AppFrame, { type ChatSlot, type FrameActions } from "../shell/AppFrame";
 import Toast from "../Toast";
 import { CallGroupContext } from "../../contexts/callGroupContext";
@@ -54,6 +55,8 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
   // O chat do canal em que estou aparece ao lado da chamada; o de outro canal toma o lugar dela (a chamada continua).
   // (com um texto vinculado ao canal de voz, o chat dele também fica ao lado da chamada)
   const roomChannelId = channelIdOfRoom(session.room);
+  // No celular o chat da chamada ocupa a tela (a chamada segue ativa por trás): o botão de fechar volta para ela.
+  const isDesktop = useIsDesktop();
   const chatIsHere = openChannelId !== null && roomChannelId !== null && callChatChannelIds(groups?.find((g) => g.channels.some((c) => c.id === roomChannelId)), roomChannelId).includes(openChannelId);
 
   // Na sala atual usamos a lista ao vivo do LiveKit, que é mais rápida que a consulta ao servidor.
@@ -102,7 +105,7 @@ export default function CallFrame({ session, user, onSwitch, onOpenSettings, doc
         onJoinQuickRoom={(room) => void goTo({ kind: "room", room })}
         onOpenSettings={onOpenSettings}
         chatLayout={chatIsHere ? "side" : "full"}
-        chatCloseLabel={chatIsHere ? "Fechar chat" : "Voltar à chamada"}
+        chatCloseLabel={chatIsHere && isDesktop ? "Fechar chat" : "Voltar à chamada"}
         dock={dock}
       >
         {(_actions: FrameActions, chat: ChatSlot) => (

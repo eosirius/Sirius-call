@@ -1195,7 +1195,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     threadId
       ? "min-w-0 flex-1"
       : layout === "side"
-      ? "h-[45%] w-full shrink-0 md:order-1 md:h-auto md:min-w-0 md:flex-1"
+      ? "h-full min-h-0 w-full md:order-1 md:h-auto md:min-w-0 md:flex-1"
       : "min-w-0 flex-1";
 
   return (

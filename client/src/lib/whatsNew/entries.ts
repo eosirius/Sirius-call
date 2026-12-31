@@ -21,6 +21,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
         title: "No celular",
         items: [
           "O celular ficou igual ao Discord mobile: as constelações, as salas de voz e os canais de texto ficam numa gaveta que abre pelo botão ☰ ou deslizando da borda esquerda da tela.",
+          "Numa chamada, abrir um chat de texto no celular mostra só o texto em tela cheia; a chamada continua e o botão \"Voltar à chamada\" traz a sala de volta.",
         ],
       },
       {

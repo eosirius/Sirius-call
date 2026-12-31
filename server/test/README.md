@@ -17,3 +17,4 @@ termina com erro e o `run.mjs` mostra as últimas linhas.
 Teste novo: crie `server/test/<nome>.test.mjs`, importe o que precisa de `../.test-build/...` (o JS compilado, com `.js` no fim) e use
 `assert`. Para chamar uma rota sem abrir porta, veja `routes25.test.mjs` (função `call`). Se o teste precisa de relógio fixo, variável
 de ambiente ou outro LiveKit de mentira, registre em `EXTRA` no `run.mjs`.
+- `routes103` = chat de texto sem a sala por cima no celular (e rótulo "Voltar à chamada")

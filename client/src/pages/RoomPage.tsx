@@ -137,11 +137,12 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
               chat.panel
             ) : (
               <div className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-3">
+                {/* No celular, com o chat aberto a sala fica oculta (só o texto na tela; a chamada segue ativa, o dock continua). */}
                 {/* Sem chat aberto, a sala ocupa o meio. Com o chat do canal aberto, no computador o chat vira o meio
                     e a sala vai para o painel da direita (nome, cronômetro, duas colunas e a lista de participantes). */}
                 <div
-                  className={`flex min-h-0 min-w-0 flex-1 flex-col ${
-                    chat.panel ? "md:order-2 md:w-[24rem] md:flex-none md:overflow-hidden md:rounded-2xl md:bg-surface-800 md:panel lg:w-[27rem]" : ""
+                  className={`min-h-0 min-w-0 flex-1 flex-col ${
+                    chat.panel ? "hidden md:order-2 md:flex md:w-[24rem] md:flex-none md:overflow-hidden md:rounded-2xl md:bg-surface-800 md:panel lg:w-[27rem]" : "flex"
                   }`}
                 >
                   {chat.panel && <CallPanelHeader title={session.title.replace(/^#\s*/, "")} className="hidden md:block" />}
