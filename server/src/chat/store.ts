@@ -99,6 +99,8 @@ export interface MessageStore {
   pinned(channelId: string): Promise<StoredMessage[]>;
   /** Devolve false se a mensagem não existia. */
   remove(channelId: string, id: number): Promise<boolean>;
+  /** Quantos tópicos ativos (sem arquivo manual e com resposta depois de `since`) há em cada canal dado. Canais sem tópico ativo não aparecem. */
+  countActiveThreads(channelIds: string[], since: number): Promise<Record<string, number>>;
   /** Soma (`on`) ou tira a reação de `userId`. A mensagem devolvida já tem a lista nova. */
   react(channelId: string, id: number, emoji: string, userId: string, on: boolean): Promise<ReactResult>;
   /**

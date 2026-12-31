@@ -64,6 +64,15 @@ export async function openFileMessageStore(dataDir: string): Promise<MessageStor
       return hits.sort((a, b) => b.createdAt - a.createdAt || b.id - a.id).slice(0, limit);
     },
 
+    async countActiveThreads(channelIds, since) {
+      const counts: Record<string, number> = {};
+      for (const channelId of channelIds) {
+        const n = listOf(channelId).filter((m) => m.thread && !m.threadId && m.thread.archivedAt === null && m.thread.lastAt > since).length;
+        if (n > 0) counts[channelId] = n;
+      }
+      return counts;
+    },
+
     async threads(channelId) {
       return listOf(channelId)
         .filter((m) => m.thread)

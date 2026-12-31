@@ -34,6 +34,8 @@ export interface ChannelView {
   /** Nome da sala de chamada no LiveKit (é com ele que o app compara "em que canal estou"). */
   room: string;
   participants: ParticipantView[];
+  /** Quantos tópicos ativos o canal tem agora (0 = nenhum). */
+  activeThreads: number;
 }
 
 export interface GroupView {
@@ -62,7 +64,7 @@ export interface GroupView {
 }
 
 /** Monta o que o app mostra: grupos da pessoa, cada canal com quem está conectado nele. */
-export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], subjectId: string): GroupView[] {
+export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], subjectId: string, threadCounts: Record<string, number> = {}): GroupView[] {
   const byName = new Map(rooms.map((r) => [r.name, r.participants]));
 
   return groups.map((group) => {
@@ -94,7 +96,7 @@ export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], su
           const theirs = standingOf(group, who);
           return { ...p, name: nameInGroup(group, who, p.name), role: theirs?.role ?? ("member" as const), roleIds: theirs?.roleIds ?? [] };
         });
-        return { id: channel.id, name: channel.name, room, participants };
+        return { id: channel.id, name: channel.name, room, participants, activeThreads: threadCounts[channel.id] ?? 0 };
       }),
     };
   });

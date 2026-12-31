@@ -11,6 +11,7 @@ import { canUseSticker, missingForSticker, parseSticker } from "./stickers.js";
 import type { DbStore } from "../storage/database.js";
 import { recordMessage } from "../profile/activity.js";
 import type { MessageStore, StoredMessage } from "./store.js";
+import { summarizeThread, type ThreadSummary } from "./threadState.js";
 
 /** Limites do chat: um servidor de amigos não precisa guardar nem aceitar mais do que isto. */
 export const CHAT_LIMITS = {
@@ -49,6 +50,10 @@ export interface ChatMessageView {
   mentions: { id: string; name: string }[];
   /** Menções coletivas que valeram (@todos ou @cargo): o app as destaca no texto (cargo com a cor dele). */
   mentionTags: MentionTag[];
+  /** Resposta dentro de um tópico: o id da mensagem de origem (null = mensagem normal do canal). */
+  threadId: number | null;
+  /** Só na mensagem de origem de um tópico: o resumo do tópico (null = sem tópico). */
+  thread: ThreadSummary | null;
   /** A constelação do canal (null nas conversas diretas): o app usa para aplicar o nível de aviso da constelação. */
   groupId: string | null;
   createdAt: number;
@@ -84,7 +89,17 @@ export type ChatError =
   /** Só mensagens com texto (ou legenda) podem ser editadas; figurinhas não. */
   | "not-editable"
   /** O canal já tem o máximo de mensagens fixadas. */
-  | "pin-limit";
+  | "pin-limit"
+  /** Tópicos só existem nos canais das constelações (não nas conversas diretas). */
+  | "no-threads"
+  /** O tópico não existe (ou a mensagem não pode ser origem de um). */
+  | "bad-thread"
+  /** O tópico está arquivado: só leitura até alguém reabrir. */
+  | "thread-archived"
+  /** Essa mensagem já tem um tópico. */
+  | "thread-exists"
+  /** Mensagens dentro de um tópico não podem ser fixadas. */
+  | "in-thread";
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; error: ChatError };
 
 const fail = (error: ChatError): { ok: false; error: ChatError } => ({ ok: false, error });
@@ -106,7 +121,7 @@ export function normalizeBody(input: unknown): ChatResult<string> {
  * O nome de quem escreveu, lido na hora: o apelido na constelação do canal, ou o nome atual da conta (vale mesmo para
  * mensagens antigas, de antes de a pessoa trocar de nome). Convidado e conta que não existe mais ficam com o nome gravado.
  */
-function authorNameOf(db: DbStore, message: { authorId: string; authorName: string; channelId: string }): string {
+export function authorNameOf(db: DbStore, message: { authorId: string; authorName: string; channelId: string }): string {
   if (isGuestId(message.authorId)) return message.authorName;
   const account = db.get().users.find((u) => u.id === message.authorId)?.username ?? message.authorName;
   const group = groupOfChannel(db, message.channelId);
@@ -118,9 +133,12 @@ function replyView(db: DbStore, channelId: string, reply: MessageReply): ReplyVi
 }
 
 export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageView {
+  // `thread` cru (com quem abriu etc.) não vai para o app: só o resumo.
+  const { thread: _thread, ...rest } = message;
+  void _thread;
   const who = { kind: isGuestId(message.authorId) ? ("guest" as const) : ("user" as const), subjectId: message.authorId };
   return {
-    ...message,
+    ...rest,
     attachment: message.attachment ?? null,
     sticker: message.sticker ?? null,
     reactions: (message.reactions ?? []).map((r) => ({ emoji: r.emoji, users: r.users })),
@@ -129,6 +147,8 @@ export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageV
     pinnedBy: message.pinnedBy ?? null,
     mentions: mentionsIn(db, message.channelId, message.body, message.authorId),
     mentionTags: mentionTagsIn(db, message.channelId, message.body, message.authorId),
+    threadId: message.threadId ?? null,
+    thread: message.thread ? summarizeThread(message.thread) : null,
     groupId: groupOfChannel(db, message.channelId)?.id ?? null,
     replyTo: message.replyTo ? replyView(db, message.channelId, message.replyTo) : null,
     authorName: authorNameOf(db, message),
@@ -197,6 +217,29 @@ interface Content {
   sticker: string | null;
   attachment: MessageAttachment | null;
   replyTo: MessageReply | null;
+  /** Escrita dentro de um tópico: o id da mensagem de origem (já conferido por `resolveThread`). */
+  threadId: number | null;
+}
+
+/** O que uma escrita devolve: a mensagem nova, quem recebe e, se foi num tópico, a origem já com a contagem nova. */
+export interface Posted {
+  message: ChatMessageView;
+  recipients: string[];
+  parent: ChatMessageView | null;
+}
+
+/**
+ * Confere o tópico onde se quer escrever. `undefined`/`null` = mensagem normal do canal. Tópico inexistente, arquivado (à mão ou
+ * por tempo) ou numa conversa direta recusa.
+ */
+async function resolveThread(store: MessageStore, access: ChannelAccess, channelId: string, rawThreadId: unknown, now: number): Promise<ChatResult<number | null>> {
+  if (rawThreadId === undefined || rawThreadId === null) return ok(null);
+  if (access.peerId) return fail("no-threads");
+  if (typeof rawThreadId !== "number" || !Number.isSafeInteger(rawThreadId) || rawThreadId <= 0) return fail("bad-thread");
+  const parent = await store.get(channelId, rawThreadId);
+  if (!parent || !parent.thread || parent.threadId) return fail("bad-thread");
+  if (summarizeThread(parent.thread, now).archived) return fail("thread-archived");
+  return ok(parent.id);
 }
 
 /**
@@ -214,11 +257,14 @@ function gateDm(access: ChannelAccess, content: { sticker: string | null; attach
 }
 
 /** Procura a mensagem respondida (precisa ser deste mesmo canal). `undefined` = não é uma resposta. */
-async function resolveReply(store: MessageStore, channelId: string, replyToId: unknown): Promise<ChatResult<MessageReply | null>> {
+async function resolveReply(store: MessageStore, channelId: string, replyToId: unknown, threadId: number | null): Promise<ChatResult<MessageReply | null>> {
   if (replyToId === undefined || replyToId === null) return ok(null);
   if (typeof replyToId !== "number" || !Number.isSafeInteger(replyToId) || replyToId <= 0) return fail("bad-reply");
   const target = await store.get(channelId, replyToId);
-  return target ? ok(replyOf(target)) : fail("bad-reply");
+  if (!target) return fail("bad-reply");
+  // Dentro de um tópico só se responde a mensagens dele (ou à origem); fora, não se responde a mensagens de tópico.
+  if (threadId !== null ? target.id !== threadId && target.threadId !== threadId : !!target.threadId) return fail("bad-reply");
+  return ok(replyOf(target));
 }
 
 /** O resumo curto da mensagem para a lista de conversas diretas (quem só mandou mídia ou figurinha não tem texto). */
@@ -237,18 +283,20 @@ async function storeMessage(
   access: ChannelAccess,
   content: Content,
   now: number
-): Promise<{ message: ChatMessageView; recipients: string[] }> {
+): Promise<Posted> {
   const stored = await store.add(
-    { channelId, authorId: actor.subjectId, authorName: actor.displayName, body: content.body, attachment: content.attachment, sticker: content.sticker, replyTo: content.replyTo, createdAt: now },
+    { channelId, authorId: actor.subjectId, authorName: actor.displayName, body: content.body, attachment: content.attachment, sticker: content.sticker, replyTo: content.replyTo, threadId: content.threadId, createdAt: now },
     CHAT_LIMITS.keepPerChannel
   );
+  // Resposta de tópico: soma na contagem da origem e renova as 24 h antes do arquivamento.
+  const parent = content.threadId !== null ? await store.touchThread(channelId, content.threadId, 1, now).catch(() => null) : null;
   // Conta a mensagem para as conquistas. Uma falha aqui não pode impedir o envio.
   await recordMessage(db, actor.subjectId, now).catch(() => undefined);
   // Conversa direta: guarda a prévia e conta como não lida para o outro lado.
   if (access.peerId) {
     await recordDmMessage(db, channelId, { id: stored.id, authorId: actor.subjectId, peerId: access.peerId, body: previewText(content), createdAt: stored.createdAt }, access.dmMode ?? "friends");
   }
-  return { message: toMessageView(db, stored), recipients: access.recipients };
+  return { message: toMessageView(db, stored), recipients: access.recipients, parent: parent ? toMessageView(db, parent) : null };
 }
 
 /** Escreve uma mensagem de texto num canal. Só membros do grupo escrevem; para quem não é, o canal "não existe". */
@@ -259,8 +307,9 @@ export async function postMessage(
   channelId: string,
   rawBody: unknown,
   replyToId?: unknown,
+  threadId?: unknown,
   now: number = Date.now()
-): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
+): Promise<ChatResult<Posted>> {
   const access = accessFor(db, actor.subjectId, channelId);
   if (!access) return fail("not-found");
   const body = normalizeBody(rawBody);
@@ -268,9 +317,11 @@ export async function postMessage(
   if (!access.canSend) return fail("no-permission");
   const blocked = gateDm(access, { sticker: null, attachment: null });
   if (blocked) return fail(blocked);
-  const reply = await resolveReply(store, channelId, replyToId);
+  const thread = await resolveThread(store, access, channelId, threadId, now);
+  if (!thread.ok) return thread;
+  const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
-  return ok(await storeMessage(db, store, actor, channelId, access, { body: body.value, sticker: null, attachment: null, replyTo: reply.value }, now));
+  return ok(await storeMessage(db, store, actor, channelId, access, { body: body.value, sticker: null, attachment: null, replyTo: reply.value, threadId: thread.value }, now));
 }
 
 /**
@@ -284,8 +335,9 @@ export async function postSticker(
   channelId: string,
   rawSticker: unknown,
   replyToId?: unknown,
+  threadId?: unknown,
   now: number = Date.now()
-): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
+): Promise<ChatResult<Posted>> {
   const access = accessFor(db, actor.subjectId, channelId);
   if (!access) return fail("not-found");
   if (!access.canSend) return fail("no-permission");
@@ -295,9 +347,11 @@ export async function postSticker(
   if (!canUseSticker(sticker, user)) return fail("locked-sticker");
   const blocked = gateDm(access, { sticker: rawSticker as string, attachment: null });
   if (blocked) return fail(blocked);
-  const reply = await resolveReply(store, channelId, replyToId);
+  const thread = await resolveThread(store, access, channelId, threadId, now);
+  if (!thread.ok) return thread;
+  const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
-  return ok(await storeMessage(db, store, actor, channelId, access, { body: "", sticker: rawSticker as string, attachment: null, replyTo: reply.value }, now));
+  return ok(await storeMessage(db, store, actor, channelId, access, { body: "", sticker: rawSticker as string, attachment: null, replyTo: reply.value, threadId: thread.value }, now));
 }
 
 /** Diz por que uma figurinha rara está bloqueada (para a mensagem de erro). */
@@ -315,8 +369,9 @@ export async function postMedia(
   attachment: MessageAttachment,
   rawCaption: unknown,
   replyToId?: unknown,
+  threadId?: unknown,
   now: number = Date.now()
-): Promise<ChatResult<{ message: ChatMessageView; recipients: string[] }>> {
+): Promise<ChatResult<Posted>> {
   const access = accessFor(db, actor.subjectId, channelId);
   if (!access) return fail("not-found");
   if (!access.canSend || !access.canAttach) return fail("no-permission");
@@ -328,9 +383,11 @@ export async function postMedia(
     if (!body.ok) return body;
     caption = body.value;
   }
-  const reply = await resolveReply(store, channelId, replyToId);
+  const thread = await resolveThread(store, access, channelId, threadId, now);
+  if (!thread.ok) return thread;
+  const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
-  return ok(await storeMessage(db, store, actor, channelId, access, { body: caption, sticker: null, attachment, replyTo: reply.value }, now));
+  return ok(await storeMessage(db, store, actor, channelId, access, { body: caption, sticker: null, attachment, replyTo: reply.value, threadId: thread.value }, now));
 }
 
 export interface HistoryPage {
@@ -359,13 +416,18 @@ export async function removeMessage(
   subjectId: string,
   channelId: string,
   messageId: number
-): Promise<ChatResult<{ recipients: string[]; attachment: MessageAttachment | null }>> {
+): Promise<ChatResult<{ recipients: string[]; attachments: MessageAttachment[]; threadId: number | null; parent: ChatMessageView | null }>> {
   const access = accessFor(db, subjectId, channelId);
   if (!access) return fail("not-found");
   const message = await store.get(channelId, messageId);
   if (!message) return fail("not-found");
   if (message.authorId !== subjectId && !access.canModerate(message.authorId)) return fail("forbidden");
   await store.remove(channelId, messageId);
+  const attachments: MessageAttachment[] = message.attachment ? [message.attachment] : [];
+  // Apagar a origem de um tópico apaga o tópico todo (as respostas e as mídias delas).
+  if (message.thread) for (const reply of await store.removeThread(channelId, message.id)) if (reply.attachment) attachments.push(reply.attachment);
+  // Apagar uma resposta tira uma da contagem da origem.
+  const parent = message.threadId ? await store.touchThread(channelId, message.threadId, -1, null).catch(() => null) : null;
   // Moderação (apagar a mensagem de outra pessoa) entra no registro do grupo; uma falha aqui não desfaz nem atrapalha a remoção.
   if (!access.peerId && message.authorId !== subjectId) await recordMessageRemoval(db, subjectId, channelId, message.authorId).catch(() => undefined);
   if (access.peerId) {
@@ -377,7 +439,7 @@ export async function removeMessage(
       latest ? { id: latest.id, authorId: latest.authorId, body: previewText({ body: latest.body, sticker: latest.sticker ?? null, attachment: latest.attachment ?? null }), createdAt: latest.createdAt } : null
     );
   }
-  return ok({ recipients: access.recipients, attachment: message.attachment ?? null });
+  return ok({ recipients: access.recipients, attachments, threadId: message.threadId ?? null, parent: parent ? toMessageView(db, parent) : null });
 }
 
 /**
@@ -392,7 +454,7 @@ export async function reactToMessage(
   messageId: number,
   rawEmoji: unknown,
   on: boolean
-): Promise<ChatResult<{ recipients: string[]; reactions: ChatMessageView["reactions"] }>> {
+): Promise<ChatResult<{ recipients: string[]; reactions: ChatMessageView["reactions"]; threadId: number | null }>> {
   const access = accessFor(db, subjectId, channelId);
   if (!access) return fail("not-found");
   if (access.dmMode === "declined") return fail("request-declined");
@@ -401,7 +463,7 @@ export async function reactToMessage(
   if (!emoji) return fail("bad-reaction");
   const result = await store.react(channelId, messageId, emoji, subjectId, on);
   if (!result.ok) return fail(result.reason === "limit" ? "reaction-limit" : "not-found");
-  return ok({ recipients: access.recipients, reactions: toMessageView(db, result.message).reactions });
+  return ok({ recipients: access.recipients, reactions: toMessageView(db, result.message).reactions, threadId: result.message.threadId ?? null });
 }
 
 /** Quantas mensagens um canal pode ter fixadas ao mesmo tempo. */
@@ -459,6 +521,7 @@ export async function pinMessage(
   if (!access.canPin) return fail("forbidden");
   const message = await store.get(channelId, messageId);
   if (!message) return fail("not-found");
+  if (message.threadId) return fail("in-thread");
   if (!!message.pinnedAt === on) return ok({ recipients: access.recipients, message: toMessageView(db, message) });
   if (on && (await store.pinned(channelId)).length >= MAX_PINS) return fail("pin-limit");
   const saved = await store.patch(channelId, messageId, on ? { pinnedAt: now, pinnedBy: subjectId } : { pinnedAt: null, pinnedBy: null });

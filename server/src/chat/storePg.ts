@@ -107,6 +107,20 @@ export function openPgMessageStore(pool: SqlPool): MessageStore {
       return result.rows.map(toStored);
     },
 
+    async countActiveThreads(channelIds, since) {
+      if (channelIds.length === 0) return {};
+      const result = await pool.query(
+        `SELECT channel_id, count(*)::int AS n FROM messages
+          WHERE channel_id = ANY($1) AND thread IS NOT NULL AND thread_id IS NULL
+            AND thread->>'archivedAt' IS NULL AND (thread->>'lastAt')::bigint > $2::bigint
+          GROUP BY channel_id`,
+        [channelIds, since]
+      );
+      const counts: Record<string, number> = {};
+      for (const row of result.rows) counts[String(row.channel_id)] = Number(row.n);
+      return counts;
+    },
+
     async threads(channelId) {
       const result = await pool.query(`SELECT ${COLUMNS} FROM messages WHERE channel_id = $1 AND thread IS NOT NULL ORDER BY (thread->>'lastAt')::bigint DESC, id DESC`, [channelId]);
       return result.rows.map(toStored);

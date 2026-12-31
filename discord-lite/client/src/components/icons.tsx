@@ -307,6 +307,15 @@ export const MessageIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Tópico (thread): dois balões de conversa ligados por uma linha que se ramifica. */
+export const ThreadIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 4v10a4 4 0 0 0 4 4h4" />
+    <circle cx="5" cy="4" r="1.5" />
+    <rect x="13" y="14" width="8" height="7" rx="2" />
+  </Svg>
+);
+
 export const PlayIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 4v16l14-8Z" />

@@ -115,6 +115,8 @@ export interface Channel {
   room: string;
   /** Quem está conectado agora. */
   participants: Participant[];
+  /** Quantos tópicos ativos o canal tem agora (ausente = nenhum). */
+  activeThreads?: number;
 }
 
 export interface Group {

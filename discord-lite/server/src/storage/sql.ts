@@ -176,6 +176,10 @@ export async function ensureSchema(pool: SqlPool): Promise<void> {
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at bigint");
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at bigint");
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by text");
+  // Tópicos (threads): `thread_id` nas respostas (id da mensagem de origem) e `thread` (jsonb) na mensagem de origem.
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS thread_id bigint");
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS thread jsonb");
+  await pool.query("CREATE INDEX IF NOT EXISTS messages_thread_idx ON messages (channel_id, thread_id, id)");
   // Arquivos de foto e vídeo das mensagens (o tamanho máximo vem de CHAT_IMAGE_MAX_MB e CHAT_VIDEO_MAX_MB).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS chat_media (

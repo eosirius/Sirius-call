@@ -1,6 +1,7 @@
-import type { ChatMessage, ChatPage, ChatReaction, DirectCallEvent } from "../api";
+import type { ChatMessage, ChatPage, ChatReaction, DirectCallEvent, ThreadSummary, ThreadView } from "../api";
 import { shouldNotify, type NotifyLevel } from "../notify/levels";
 import { isDirectChannel } from "./direct";
+import { parseThreadKey, threadKey } from "./threads";
 
 // O estado do chat no navegador: mensagens de cada canal, quantas ainda não foram lidas e se a conexão
 // de tempo real está de pé. É um "store" simples (sem React) para poder ser testado sozinho; os componentes
@@ -50,6 +51,12 @@ export class ChatStore {
   private pending = new Map<string, ChatMessage[]>();
   private unread = new Map<string, number>();
   private listeners = new Set<() => void>();
+  /** A mensagem que a busca pediu para abrir (o chat do canal rola até ela, carregando o histórico se preciso). */
+  private jump: { channelId: string; messageId: number } | null = null;
+  /** Os tópicos abertos neste navegador (chave de `threadKey`): os dados do tópico e a mensagem de origem. */
+  private threadInfo = new Map<string, ThreadView>();
+  /** Tópicos que foram apagados (a origem saiu): o painel aberto avisa e fecha. */
+  private goneThreads = new Set<string>();
   private friendsListeners = new Set<() => void>();
   private callListeners = new Set<(event: DirectCallEvent) => void>();
   private selfId: string | null = null;
@@ -97,21 +104,57 @@ export class ChatStore {
   }
 
   getChannel = (channelId: string): ChannelChat => this.channels.get(channelId) ?? EMPTY;
+  /** Os dados do tópico (null = ainda não carregou). Estável entre mudanças: serve ao useSyncExternalStore. */
+  getThreadInfo = (key: string): ThreadView | null => this.threadInfo.get(key) ?? null;
+  isThreadGone = (key: string): boolean => this.goneThreads.has(key);
+  /** O id da mensagem que a busca quer abrir neste canal (null = nenhuma). Estável entre chamadas: serve ao useSyncExternalStore. */
+  getJump = (channelId: string): number | null => (this.jump?.channelId === channelId ? this.jump.messageId : null);
   getUnread = (channelId: string): number => this.unread.get(channelId) ?? 0;
   getTotalUnread = (): number => this.totalUnread;
   getConnection = (): Connection => this.connectionState;
 
-  /** Canais com mensagens carregadas (para recuperar o que passou quando a conexão volta). */
+  /** Canais com mensagens carregadas (para recuperar o que passou quando a conexão volta). Os tópicos vêm em `loadedThreads`. */
   loadedChannels(): { channelId: string; lastId: number | null }[] {
     const result: { channelId: string; lastId: number | null }[] = [];
     for (const [channelId, chat] of this.channels) {
-      if (chat.status !== "ready") continue;
+      if (chat.status !== "ready" || parseThreadKey(channelId)) continue;
       result.push({ channelId, lastId: chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].id : null });
     }
     return result;
   }
 
+  /** Tópicos com respostas carregadas (o mesmo, para recuperar o que passou). */
+  loadedThreads(): { channelId: string; threadId: number; lastId: number | null }[] {
+    const result: { channelId: string; threadId: number; lastId: number | null }[] = [];
+    for (const [key, chat] of this.channels) {
+      const parsed = parseThreadKey(key);
+      if (!parsed || chat.status !== "ready") continue;
+      result.push({ ...parsed, lastId: chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].id : null });
+    }
+    return result;
+  }
+
+  /** Guarda os dados de um tópico recém-carregado (e limpa a marca de "apagado"). */
+  setThreadInfo(thread: ThreadView): void {
+    const key = threadKey(thread.channelId, thread.id);
+    this.goneThreads.delete(key);
+    this.threadInfo.set(key, thread);
+    this.emit();
+  }
+
   // ---- Escrita ----
+
+  /** Pede para o chat de `channelId` rolar até a mensagem (vindo da busca). Vale uma vez: o chat chama `clearJump`. */
+  requestJump(channelId: string, messageId: number): void {
+    this.jump = { channelId, messageId };
+    this.emit();
+  }
+
+  clearJump(): void {
+    if (!this.jump) return;
+    this.jump = null;
+    this.emit();
+  }
 
   /** Quem toca o som (e mostra o aviso do navegador) quando chega uma mensagem que deve avisar. */
   setNotifier(fn: ((message: ChatMessage, mentioned: boolean) => void) | null): void {
@@ -245,7 +288,8 @@ export class ChatStore {
 
   /** Uma mensagem nova (do tempo real, ou a que eu mesmo acabei de enviar). */
   receive(message: ChatMessage): void {
-    const { channelId } = message;
+    // Resposta de tópico: fica no "canal" do tópico, nunca na lista do canal.
+    const channelId = message.threadId ? threadKey(message.channelId, message.threadId) : message.channelId;
     const chat = this.getChannel(channelId);
 
     if (chat.status === "loading") {
@@ -259,6 +303,14 @@ export class ChatStore {
     }
 
     const mine = message.authorId === this.selfId;
+    if (message.threadId) {
+      // Resposta de tópico: não conta como não lida do canal (um tópico movimentado não pode inundar o contador); só avisa quem foi citado.
+      const mentionedHere = (message.mentions ?? []).some((m) => m.id === this.selfId);
+      if (!mine && mentionedHere && !(this.activeChannel === channelId && this.isVisible()) && shouldNotify(this.levelOf(message.channelId, message.groupId ?? null), true)) this.notifier?.(message, true);
+      this.clearTyping(channelId, message.authorId);
+      this.emit();
+      return;
+    }
     const seen = this.activeChannel === channelId && this.isVisible();
     // Quem acabou de mandar mensagem não está mais "escrevendo".
     this.clearTyping(channelId, message.authorId);
@@ -277,8 +329,23 @@ export class ChatStore {
     this.emit();
   }
 
-  removeMessage(channelId: string, id: number): void {
+  /** `threadId`: a mensagem apagada era resposta desse tópico. Sem ele, é do canal (e, se tinha tópico, o tópico some junto). */
+  removeMessage(channelId: string, id: number, threadId?: number | null): void {
     if (isDirectChannel(channelId)) this.signalFriends();
+    if (threadId) {
+      const key = threadKey(channelId, threadId);
+      const inThread = this.getChannel(key);
+      if (inThread.messages.some((m) => m.id === id)) this.set(key, { ...inThread, messages: inThread.messages.filter((m) => m.id !== id) });
+      return;
+    }
+    const gone = threadKey(channelId, id);
+    if (this.threadInfo.has(gone) || this.channels.has(gone)) {
+      this.threadInfo.delete(gone);
+      this.channels.delete(gone);
+      this.pending.delete(gone);
+      this.goneThreads.add(gone);
+      this.emit();
+    }
     const chat = this.getChannel(channelId);
     if (!chat.messages.some((m) => m.id === id)) return;
     this.set(channelId, { ...chat, messages: chat.messages.filter((m) => m.id !== id) });
@@ -286,21 +353,38 @@ export class ChatStore {
 
   /** A mensagem foi editada ou fixada/desafixada (por qualquer pessoa): troca pela versão nova. */
   updateMessage(message: ChatMessage): void {
-    const { channelId, id } = message;
+    const { id } = message;
+    const channelId = message.threadId ? threadKey(message.channelId, message.threadId) : message.channelId;
+    // A origem de um tópico mudou (título, respostas, arquivado, reação...): o painel do tópico aberto acompanha.
+    const patched = !!message.thread && !message.threadId && this.patchThreadParent(message);
     const chat = this.getChannel(channelId);
     const buffered = this.pending.get(channelId);
     const at = buffered?.findIndex((m) => m.id === id) ?? -1;
     if (buffered && at !== -1) this.pending.set(channelId, buffered.map((m, i) => (i === at ? message : m)));
     const index = chat.messages.findIndex((m) => m.id === id);
-    if (index === -1) return;
+    if (index === -1) {
+      if (patched) this.emit();
+      return;
+    }
     const messages = chat.messages.slice();
     messages[index] = message;
     this.set(channelId, { ...chat, messages });
     if (isDirectChannel(channelId)) this.signalFriends(); // a prévia da lista de conversas pode ser esta mensagem
   }
 
-  /** As reações de uma mensagem mudaram (de qualquer pessoa): troca a lista inteira. */
-  setReactions(channelId: string, id: number, reactions: ChatReaction[]): void {
+  /** A origem de um tópico chegou com o resumo novo: atualiza os dados do tópico aberto (se houver). */
+  private patchThreadParent(parent: ChatMessage): boolean {
+    const key = threadKey(parent.channelId, parent.id);
+    const info = this.threadInfo.get(key);
+    const summary: ThreadSummary | null | undefined = parent.thread;
+    if (!info || !summary) return false;
+    this.threadInfo.set(key, { ...info, ...summary, parent });
+    return true;
+  }
+
+  /** As reações de uma mensagem mudaram (de qualquer pessoa): troca a lista inteira. `threadId`: a mensagem é resposta desse tópico. */
+  setReactions(rawChannelId: string, id: number, reactions: ChatReaction[], threadId?: number | null): void {
+    const channelId = threadId ? threadKey(rawChannelId, threadId) : rawChannelId;
     const chat = this.getChannel(channelId);
     const index = chat.messages.findIndex((m) => m.id === id);
     if (index === -1) {
@@ -333,6 +417,8 @@ export class ChatStore {
   reset(): void {
     this.channels.clear();
     this.pending.clear();
+    this.threadInfo.clear();
+    this.goneThreads.clear();
     this.typing.clear();
     for (const timer of this.typingTimers.values()) clearTimeout(timer);
     this.typingTimers.clear();

@@ -7,7 +7,7 @@ import Avatar from "../Avatar";
 import type { HomeView } from "../../lib/friends/home";
 import HomeNav from "../friends/HomeNav";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChannelMenu } from "./ChannelContextMenu";
@@ -87,6 +87,7 @@ function TextChannelRow({ channel, onMenu }: { channel: Channel; onMenu: (e: Mou
   const { openChannelId, openChat, closeChat } = useChat();
   const unread = useUnread(channel.id);
   const open = openChannelId === channel.id;
+  const threads = channel.activeThreads ?? 0;
   return (
     <li>
       <button
@@ -100,6 +101,16 @@ function TextChannelRow({ channel, onMenu }: { channel: Channel; onMenu: (e: Mou
       >
         <HashIcon className="h-4 w-4 shrink-0 opacity-80" />
         <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+        {threads > 0 && (
+          <span
+            title={`${threads} ${threads === 1 ? "tópico ativo" : "tópicos ativos"}`}
+            className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold leading-none text-accent"
+          >
+            <ThreadIcon className="h-3.5 w-3.5" />
+            <span aria-hidden="true">{threads > 9 ? "9+" : threads}</span>
+            <span className="sr-only">{threads === 1 ? "1 tópico ativo" : `${threads} tópicos ativos`}</span>
+          </span>
+        )}
         {unread > 0 && (
           <span aria-hidden="true" className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
             {unread > 99 ? "99+" : unread}

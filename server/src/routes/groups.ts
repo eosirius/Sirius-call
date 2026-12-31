@@ -41,6 +41,7 @@ import { listMembers } from "../groups/members.js";
 import { accountNameOf, parseNickname, setNickname } from "../groups/nicknames.js";
 import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
+import { THREAD_LIMITS } from "../chat/threadState.js";
 import { applyGroupCallAccess } from "../services/groupAccess.js";
 import { sanitizeLabel } from "../lib/validate.js";
 import { requireAccount } from "../middleware/requireSession.js";
@@ -106,7 +107,15 @@ export async function viewsFor(subjectId: string) {
       console.error("Não consegui consultar o LiveKit (presença nos canais):", err);
     }
   }
-  return buildGroupViews(groups, rooms, subjectId);
+  // Tópicos ativos por canal (só um enfeite da lista: se falhar, os grupos continuam funcionando sem o número).
+  let threadCounts: Record<string, number> = {};
+  try {
+    const channelIds = groups.flatMap((g) => g.channels.map((c) => c.id));
+    threadCounts = await getMessageStore().countActiveThreads(channelIds, Date.now() - THREAD_LIMITS.autoArchiveMs);
+  } catch (err) {
+    console.error("Não consegui contar os tópicos ativos:", err);
+  }
+  return buildGroupViews(groups, rooms, subjectId, threadCounts);
 }
 
 // GET /api/groups  -> { groups: [{ id, name, isOwner, channels: [{ id, name, room, participants }] }] }
