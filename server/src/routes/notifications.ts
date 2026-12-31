@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { applyPatch, parsePatch, prefsOf } from "../notify/prefs.js";
+import { nativeProviders } from "../push/native.js";
 import { addSubscription, dropSubscription, pushPublicKey } from "../push/push.js";
+import type { NextFunction, Request, Response } from "express";
 import { requireAccount, requireSession } from "../middleware/requireSession.js";
 import { getDb } from "../storage/database.js";
 
@@ -11,13 +13,24 @@ notificationsRouter.use(requireSession, requireAccount);
 const subscribeLimiter = createRateLimiter({ max: 10, windowMs: 60 * 60 * 1000 });
 const prefsLimiter = createRateLimiter({ max: 30, windowMs: 60 * 1000 });
 
-// GET /api/notifications -> { prefs, push: { available, publicKey, devices } }
-// `available`: o servidor tem as chaves VAPID (sem elas não há aviso com o app fechado).
+// GET /api/notifications -> { prefs, push: { available, publicKey, devices, providers, deviceCounts } }
+// `available`: o servidor tem as chaves VAPID (sem elas não há Web Push). `providers`: o que o servidor sabe enviar
+// (web = VAPID, fcm = app Android, apns = app iOS). `deviceCounts`: aparelhos desta conta por tipo.
 notificationsRouter.get("/", (req, res) => {
   const user = getDb().get().users.find((u) => u.id === req.auth!.subjectId);
   res.json({
     prefs: prefsOf(user),
-    push: { available: pushPublicKey() !== null, publicKey: pushPublicKey(), devices: user?.pushSubs?.length ?? 0 },
+    push: {
+      available: pushPublicKey() !== null,
+      publicKey: pushPublicKey(),
+      devices: (user?.pushSubs?.length ?? 0) + (user?.nativePush?.length ?? 0),
+      providers: { web: pushPublicKey() !== null, ...nativeProviders() },
+      deviceCounts: {
+        web: user?.pushSubs?.length ?? 0,
+        fcm: user?.nativePush?.filter((d) => d.kind === "fcm").length ?? 0,
+        apns: user?.nativePush?.filter((d) => d.kind === "apns").length ?? 0,
+      },
+    },
   });
 });
 
@@ -45,7 +58,8 @@ notificationsRouter.put("/", async (req, res, next) => {
 });
 
 // POST /api/notifications/push  { endpoint, keys: { p256dh, auth } }  (a inscrição que o navegador do aparelho criou)
-notificationsRouter.post("/push", async (req, res, next) => {
+// (também em POST /api/push/vapid, o mesmo código, veja routes/push.ts)
+export async function subscribeWebPush(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (pushPublicKey() === null) {
       res.status(503).json({ error: "O aviso com o app fechado não está configurado neste servidor." });
@@ -64,14 +78,16 @@ notificationsRouter.post("/push", async (req, res, next) => {
   } catch (err) {
     next(err);
   }
-});
+}
+notificationsRouter.post("/push", subscribeWebPush);
 
 // DELETE /api/notifications/push  { endpoint }
-notificationsRouter.delete("/push", async (req, res, next) => {
+export async function unsubscribeWebPush(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     await dropSubscription(getDb(), req.auth!.subjectId, req.body?.endpoint);
     res.json({ ok: true });
   } catch (err) {
     next(err);
   }
-});
+}
+notificationsRouter.delete("/push", unsubscribeWebPush);

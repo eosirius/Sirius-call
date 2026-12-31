@@ -1491,8 +1491,12 @@ export interface NotificationsInfo {
     available: boolean;
     /** Chave pública para o navegador criar a inscrição. */
     publicKey: string | null;
-    /** Quantos aparelhos já estão inscritos nesta conta. */
+    /** Quantos aparelhos já estão inscritos nesta conta (navegador + apps). */
     devices: number;
+    /** O que este servidor sabe enviar: Web Push (VAPID), FCM (app Android) e APNs (app iOS). */
+    providers: { web: boolean; fcm: boolean; apns: boolean };
+    /** Aparelhos da conta por tipo. */
+    deviceCounts: { web: number; fcm: number; apns: number };
   };
 }
 
@@ -1516,6 +1520,19 @@ export async function saveNotifyPrefs(patch: {
 
 export function registerPushSubscription(subscription: PushSubscriptionJSON): Promise<{ ok: true }> {
   return postJson("/api/notifications/push", subscription);
+}
+
+/** App Android nativo: entrega o token do Firebase ao servidor (só conta; 503 se o servidor não tem o FCM). */
+export function registerFcmToken(token: string): Promise<{ ok: true }> {
+  return postJson("/api/push/fcm", { token });
+}
+
+export function removeFcmToken(token: string): Promise<{ ok: true }> {
+  return request("/api/push/fcm", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
 }
 
 export function removePushSubscription(endpoint: string): Promise<{ ok: true }> {

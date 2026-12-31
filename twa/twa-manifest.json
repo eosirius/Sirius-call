@@ -1,0 +1,31 @@
+{
+  "packageId": "com.siriuscall.twa",
+  "host": "sirius-call.onrender.com",
+  "name": "Sirius-call",
+  "launcherName": "Sirius-call",
+  "display": "standalone",
+  "orientation": "default",
+  "themeColor": "#09090b",
+  "themeColorDark": "#09090b",
+  "navigationColor": "#09090b",
+  "navigationColorDark": "#09090b",
+  "backgroundColor": "#09090b",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://sirius-call.onrender.com/icons/icon-512.png",
+  "maskableIconUrl": "https://sirius-call.onrender.com/icons/icon-maskable-512.png",
+  "webManifestUrl": "https://sirius-call.onrender.com/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "signingKey": {
+    "path": "./twa-release.keystore",
+    "alias": "sirius-call"
+  },
+  "generatorApp": "bubblewrap-cli",
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 24,
+  "enableSiteSettingsShortcut": true,
+  "splashScreenFadeOutDuration": 300
+}

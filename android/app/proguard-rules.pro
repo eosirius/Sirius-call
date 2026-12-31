@@ -1,1 +1,2 @@
 -keep class com.siriuscall.app.AndroidBridge { *; }
+-keep class com.siriuscall.app.SiriusMessagingService { *; }

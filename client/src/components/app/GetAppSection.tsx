@@ -24,7 +24,7 @@ interface GetAppSectionProps {
  */
 export default function GetAppSection({ variant }: GetAppSectionProps) {
   const full = variant === "full";
-  const { state, install } = useInstallApp();
+  const { state, install, isIos, isStandalone } = useInstallApp();
   const { desktop: desktopUrl, android: apkUrl } = useAppDownloads();
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -113,6 +113,20 @@ export default function GetAppSection({ variant }: GetAppSectionProps) {
     </div>
   );
 
+  // iPhone/iPad: não existe botão de instalar (a Apple só deixa pelo menu). O aviso com o app fechado também depende disso.
+  const ios = full && isIos && (
+    <div className="space-y-2">
+      <h4 className="text-sm font-semibold">No iPhone e no iPad</h4>
+      {isStandalone ? (
+        <p className="text-sm text-gray-300">O Sirius-call já está na Tela de Início. Ative o aviso com o app fechado em Configurações, Notificações.</p>
+      ) : (
+        <p className="text-sm text-gray-300">
+          No Safari, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>. Abra o Sirius-call pelo novo ícone: só assim o iPhone (iOS 16.4 ou mais novo) deixa o app avisar das mensagens com ele fechado.
+        </p>
+      )}
+    </div>
+  );
+
   if (!full) {
     if (!android && !windows) return null;
     return (
@@ -129,11 +143,10 @@ export default function GetAppSection({ variant }: GetAppSectionProps) {
       <p className="text-sm text-gray-300">O Sirius-call funciona direto no navegador, mas também dá para usá-lo como um app, com ícone próprio e janela só dele.</p>
       {android}
       {windows}
-      {!android && !windows && (
+      {ios}
+      {!android && !windows && !ios && (
         <p className="text-sm text-gray-400">
-          {onComputer
-            ? "O download do app de computador ainda não está disponível neste servidor."
-            : "No iPhone e no iPad, instalar como app ainda não está disponível. Por enquanto use o site no Safari."}
+          {onComputer ? "O download do app de computador ainda não está disponível neste servidor." : "Neste aparelho use o site pelo navegador."}
         </p>
       )}
     </div>

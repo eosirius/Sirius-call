@@ -3,7 +3,8 @@ import { useGroups } from "../../hooks/useGroups";
 import { fetchNotifications, saveNotifyPrefs, type Group } from "../../lib/api";
 import { NOTIFY_LEVELS, isLevel, type NotifyLevel } from "../../lib/notify/levels";
 import { setNotifyPrefs, useNotifyPrefs } from "../../lib/notify/prefsStore";
-import { currentPushState, disablePush, enablePush, type PushState } from "../../lib/push/subscribe";
+import { getAndroidBridge } from "../../lib/android";
+import { currentPushState, disablePush, enablePush, pushChannelLabel, pushNeedsIosInstall, pushSupport, type PushState } from "../../lib/push/subscribe";
 import { FormError } from "../auth/Field";
 import { Notice, PrimaryButton, SecondaryButton } from "../account/controls";
 
@@ -75,6 +76,7 @@ export default function NotificationsTab() {
   const [info, setInfo] = useState<string | null>(null);
   const [push, setPush] = useState<PushState | "loading">("loading");
   const [pushAvailable, setPushAvailable] = useState(false);
+  const [pushLabel, setPushLabel] = useState<string>("Web Push");
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -82,12 +84,15 @@ export default function NotificationsTab() {
     try {
       const data = await fetchNotifications();
       setNotifyPrefs(data.prefs);
-      setPushAvailable(data.push.available);
+      // O app Android nativo avisa pelo FCM; o navegador e o app instalado (PWA), pelo Web Push (VAPID).
+      setPushAvailable(pushSupport() === "native" ? data.push.providers.fcm : data.push.available);
       setPublicKey(data.push.publicKey);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível carregar as notificações.");
     }
-    setPush(await currentPushState());
+    const state = await currentPushState();
+    if (state === "on") setPushLabel(await pushChannelLabel());
+    setPush(state);
   }, []);
 
   useEffect(() => {
@@ -112,11 +117,13 @@ export default function NotificationsTab() {
       if (push === "on") {
         await disablePush();
         setInfo("Aviso com o app fechado desligado neste aparelho.");
-      } else if (publicKey) {
+      } else {
         await enablePush(publicKey);
         setInfo("Pronto: este aparelho vai avisar das mensagens mesmo com o app fechado.");
       }
-      setPush(await currentPushState());
+      const state = await currentPushState();
+      if (state === "on") setPushLabel(await pushChannelLabel());
+      setPush(state);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível mudar o aviso.");
       setPush(await currentPushState());
@@ -125,9 +132,14 @@ export default function NotificationsTab() {
     }
   }
 
+  const inAppNote = getAndroidBridge()
+    ? "Este app Android foi gerado sem o aviso com o app fechado (falta o Firebase). Gere o app de novo com o google-services.json, ou use o site instalado pelo navegador."
+    : "No aplicativo de computador o aviso funciona com o app aberto. Para avisar com ele fechado, use o site instalado pelo navegador.";
   const pushNote: Record<string, string> = {
-    unsupported: "Este navegador não oferece aviso com o app fechado.",
-    "in-app": "Nos aplicativos de computador e de Android o aviso funciona com o app aberto. Para avisar com ele fechado, use o site instalado pelo navegador.",
+    unsupported: pushNeedsIosInstall()
+      ? "No iPhone e no iPad o aviso com o app fechado só funciona com o Sirius-call na Tela de Início: toque em Compartilhar, escolha Adicionar à Tela de Início, abra o app pelo novo ícone e volte aqui para ativar (precisa do iOS 16.4 ou mais novo)."
+      : "Este navegador não oferece aviso com o app fechado.",
+    "in-app": inAppNote,
     denied: "Os avisos estão bloqueados para este site no navegador. Libere nas configurações dele para ativar.",
   };
 
@@ -145,12 +157,17 @@ export default function NotificationsTab() {
         {push === "loading" ? (
           <p className="text-sm text-gray-400">Carregando...</p>
         ) : !pushAvailable ? (
-          <p className="rounded-lg bg-surface-800 px-3 py-2 text-sm text-gray-300">O servidor ainda não está configurado para este tipo de aviso (faltam as chaves VAPID).</p>
+          <p className="rounded-lg bg-surface-800 px-3 py-2 text-sm text-gray-300">O servidor ainda não está configurado para este tipo de aviso ({pushSupport() === "native" ? "falta FCM_SERVICE_ACCOUNT_JSON" : "faltam as chaves VAPID"}).</p>
         ) : push === "off" || push === "on" ? (
           push === "on" ? (
-            <SecondaryButton onClick={() => void togglePush()} disabled={busy}>
-              Desligar neste aparelho
-            </SecondaryButton>
+            <>
+              <p role="status" className="rounded-lg bg-surface-800 px-3 py-2 text-sm text-ink">
+                Push nativo ativo ({pushLabel})
+              </p>
+              <SecondaryButton onClick={() => void togglePush()} disabled={busy}>
+                Desligar neste aparelho
+              </SecondaryButton>
+            </>
           ) : (
             <PrimaryButton onClick={() => void togglePush()} disabled={busy}>
               Ativar neste aparelho

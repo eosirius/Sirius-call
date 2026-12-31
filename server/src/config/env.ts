@@ -4,6 +4,8 @@ import path from "node:path";
 import type { MailConfig } from "../mail/mailer.js";
 import type { SmsConfig } from "../mail/sms.js";
 import { parseAndroidFingerprints, parseAndroidPackage } from "./assetlinks.js";
+import { parseApnsConfig, type ApnsConfig } from "../push/apns.js";
+import { parseFcmServiceAccount, type FcmConfig } from "../push/fcm.js";
 import { readMediaLimits } from "../chat/media.js";
 import { parseDownloadUrl } from "./downloads.js";
 
@@ -56,6 +58,29 @@ function readVapid(): { publicKey: string; privateKey: string; subject: string }
   if (!publicKey && !privateKey) return undefined;
   if (!publicKey || !privateKey) throw new Error("Defina VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY juntas (ou apague as duas).");
   return { publicKey, privateKey, subject: clean(process.env.VAPID_SUBJECT) || "mailto:admin@example.com" };
+}
+
+/**
+ * Aviso com o app Android fechado por FCM (HTTP v1). Opcional: FCM_SERVICE_ACCOUNT_JSON = o arquivo JSON da conta de serviço do
+ * Firebase, em base64 (`base64 -w0 conta.json`). Sem ela o app Android só avisa com o app aberto. Nunca imprimimos o valor.
+ */
+function readFcm(): FcmConfig | undefined {
+  const raw = clean(process.env.FCM_SERVICE_ACCOUNT_JSON);
+  return raw ? parseFcmServiceAccount(raw) : undefined;
+}
+
+/**
+ * Aviso para um app iOS nativo por APNs (ainda não existe app iOS; o PWA do iPhone usa Web Push). Opcional: as quatro variáveis
+ * APNS_KEY_ID, APNS_TEAM_ID, APNS_P8_BASE64 e APNS_BUNDLE_ID juntas (APNS_PRODUCTION=true para produção, senão sandbox).
+ */
+function readApns(): ApnsConfig | undefined {
+  const keyId = clean(process.env.APNS_KEY_ID);
+  const teamId = clean(process.env.APNS_TEAM_ID);
+  const p8Base64 = clean(process.env.APNS_P8_BASE64);
+  const bundleId = clean(process.env.APNS_BUNDLE_ID);
+  if (!keyId && !teamId && !p8Base64 && !bundleId) return undefined;
+  if (!keyId || !teamId || !p8Base64 || !bundleId) throw new Error("Defina APNS_KEY_ID, APNS_TEAM_ID, APNS_P8_BASE64 e APNS_BUNDLE_ID juntas (ou apague todas).");
+  return parseApnsConfig({ keyId, teamId, p8Base64, bundleId, production: clean(process.env.APNS_PRODUCTION) });
 }
 
 /** Configuração de e-mail (códigos de confirmação e recuperação de senha). Tudo opcional. */
@@ -122,6 +147,8 @@ export const env = {
   // as pessoas ligarem o 2FA e nunca a troque: segredos cifrados com uma chave só abrem com ela.
   twoFactorKey: readTwoFactorKey(),
   vapid: readVapid(),
+  fcm: readFcm(),
+  apns: readApns(),
   authCodeSecret:
     clean(process.env.AUTH_CODE_SECRET) ||
     createHash("sha256").update(`sirius-auth-codes:${required("LIVEKIT_API_SECRET")}`).digest("hex"),

@@ -6,3 +6,9 @@ local.properties
 *.iml
 captures/
 .cxx/
+
+# Segredos: nunca no git
+app/google-services.json
+keystore.properties
+*.jks
+*.keystore

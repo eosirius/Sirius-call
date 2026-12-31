@@ -35,6 +35,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 /**
  * O app: um WebView com o seu site (toda a lógica continua no site e no servidor) mais a transmissão de tela, que o
@@ -90,8 +91,15 @@ class MainActivity : ComponentActivity() {
         grantAllowed(request)
     }
 
-    private val notificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    // Pedido de aviso com o app fechado esperando a resposta da permissão de notificações.
+    private var pendingPushRequest = false
+
+    private val notificationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // Sem a permissão de notificações a transmissão funciona igual; só o aviso fixo fica escondido.
+        if (pendingPushRequest) {
+            pendingPushRequest = false
+            PushController.fetchToken(this, if (granted) null else getString(R.string.push_denied))
+        }
     }
 
     private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -102,6 +110,11 @@ class MainActivity : ComponentActivity() {
 
     private val screenListener = ScreenShareController.Listener { json ->
         webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('sirius-android-screen',{detail:$json}))", null)
+    }
+
+    // O token do FCM (ou um erro) volta para o site, que o entrega ao servidor.
+    private val pushListener = PushController.Listener { json ->
+        runOnUiThread { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('sirius-android-push-token',{detail:$json}))", null) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -201,15 +214,36 @@ class MainActivity : ComponentActivity() {
         )
 
         ScreenShareController.addListener(screenListener)
+        PushController.addListener(pushListener)
+        SiriusMessagingService.ensureChannel(this)
 
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) webView.loadUrl(startUrl(intent))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Tocar num aviso com o app já rodando: o site abre o canal (evento), sem recarregar.
+        val channelId = channelIdOf(intent)
+        if (channelId != null) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('sirius-android-open-channel',{detail:{channelId:${JSONObject.quote(channelId)}}}))",
+                null,
+            )
+            return
+        }
         // Um link do seu site (convite) aberto com o app já rodando.
         val uri = intent.data
         if (uri != null && isOurSite(uri)) webView.loadUrl(uri.toString())
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PushController.foreground = true
+    }
+
+    override fun onStop() {
+        PushController.foreground = false
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -221,6 +255,7 @@ class MainActivity : ComponentActivity() {
         splashHandler.removeCallbacksAndMessages(null)
         splashPulse?.cancel()
         ScreenShareController.removeListener(screenListener)
+        PushController.removeListener(pushListener)
         // Sem onPause/pauseTimers de propósito: a chamada precisa continuar com o app em segundo plano.
         webView.destroy()
         super.onDestroy()
@@ -286,8 +321,13 @@ class MainActivity : ComponentActivity() {
 
     private fun startUrl(intent: Intent?): String {
         val uri = intent?.data
-        return if (uri != null && isOurSite(uri)) uri.toString() else BuildConfig.SERVER_URL
+        if (uri != null && isOurSite(uri)) return uri.toString()
+        // App fechado e a pessoa tocou num aviso: abre direto no canal (o site lê ?canal=).
+        val channelId = channelIdOf(intent)
+        return if (channelId != null) BuildConfig.SERVER_URL + "/?canal=" + Uri.encode(channelId) else BuildConfig.SERVER_URL
     }
+
+    private fun channelIdOf(intent: Intent?): String? = intent?.getStringExtra(EXTRA_CHANNEL_ID)?.takeIf { isValidChannelId(it) }
 
     private fun isOurSite(uri: Uri): Boolean = uri.scheme == "https" && uri.host == BuildConfig.SERVER_HOST
 
@@ -325,6 +365,22 @@ class MainActivity : ComponentActivity() {
         if (allowed.isEmpty()) request.deny() else request.grant(allowed.toTypedArray())
     }
 
+    // ---- Aviso com o app fechado (FCM) ------------------------------------------------------------------------------
+
+    /** Chamado pela ponte (já na thread da tela): garante a permissão de notificações do Android e pede o token ao Firebase. */
+    fun requestPushToken() {
+        if (!PushController.supported(this)) {
+            PushController.fetchToken(this)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            pendingPushRequest = true
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        PushController.fetchToken(this)
+    }
+
     // ---- Transmissão de tela ----------------------------------------------------------------------------------------
 
     /** Chamado pela ponte (já na thread da tela): pede a permissão de captura do Android e, se vier, liga o serviço. */
@@ -352,9 +408,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val SPLASH_MIN_MS = 1000L
-        const val SPLASH_FADE_MS = 250L
-        const val SPLASH_SLOW_MS = 8000L
+    companion object {
+        /** Extra da notificação: o canal que o toque abre. */
+        const val EXTRA_CHANNEL_ID = "channelId"
+
+        /** Os ids de canal do site só têm letras, números e `: _ . -`. Qualquer outra coisa (vinda de fora do app) é ignorada. */
+        fun isValidChannelId(value: String): Boolean = value.length in 1..120 && value.all { it.isLetterOrDigit() || it == ':' || it == '_' || it == '.' || it == '-' }
+
+        private const val SPLASH_MIN_MS = 1000L
+        private const val SPLASH_FADE_MS = 250L
+        private const val SPLASH_SLOW_MS = 8000L
     }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
 import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatMessage, type ChatReaction, type UploadOptions } from "../lib/api";
+import { ANDROID_OPEN_CHANNEL_EVENT } from "../lib/android";
 import { getTauriBridge } from "../lib/desktop";
 import { ChatStore } from "../lib/chat/store";
 import { isDirectChannel } from "../lib/chat/direct";
@@ -8,6 +9,7 @@ import { parseThreadKey, threadKey } from "../lib/chat/threads";
 import { levelFor } from "../lib/notify/levels";
 import { getNotifyPrefs, onNotifyPrefsChange, resetNotifyPrefs, setNotifyPrefs } from "../lib/notify/prefsStore";
 import { runChatStream } from "../lib/chat/stream";
+import { watchNativePush } from "../lib/push/subscribe";
 import { playSound } from "../lib/sounds/engine";
 
 const PAGE_SIZE = 50;
@@ -136,14 +138,26 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
       const query = params.toString();
       window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
     }
-    if (!("serviceWorker" in navigator)) return;
+    // App Android: tocar num aviso com o app já aberto chega como evento da ponte.
+    const onAndroidOpen = (event: Event) => {
+      const channelId = (event as CustomEvent<{ channelId?: unknown }>).detail?.channelId;
+      if (typeof channelId === "string" && channelId) setOpenChannelId(channelId);
+    };
+    window.addEventListener(ANDROID_OPEN_CHANNEL_EVENT, onAndroidOpen);
+    if (!("serviceWorker" in navigator)) return () => window.removeEventListener(ANDROID_OPEN_CHANNEL_EVENT, onAndroidOpen);
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: unknown; channelId?: unknown } | null;
       if (data && data.type === "open-channel" && typeof data.channelId === "string") setOpenChannelId(data.channelId);
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
-    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener(ANDROID_OPEN_CHANNEL_EVENT, onAndroidOpen);
+      navigator.serviceWorker.removeEventListener("message", onMessage);
+    };
   }, []);
+
+  // App Android com aviso ligado: mantém o token do FCM em dia (o Firebase o renova de vez em quando).
+  useEffect(() => (user.kind === "user" ? watchNativePush() : undefined), [user.kind]);
 
   // Conexão de tempo real: abre ao entrar no app, reconecta sozinha, fecha ao sair.
   useEffect(() => {

@@ -47,6 +47,8 @@ export interface UserRecord {
   notify?: NotifyPrefs;
   /** Aparelhos que receberão aviso mesmo com o app fechado (Web Push). */
   pushSubs?: PushSubscriptionRecord[];
+  /** Apps nativos (hoje só o app Android, via FCM) que receberão aviso com o app fechado. Veja push/native.ts. */
+  nativePush?: NativePushRecord[];
 }
 
 export type NotifyLevel = "all" | "mentions" | "none";
@@ -58,6 +60,15 @@ export interface NotifyPrefs {
   groups: Record<string, NotifyLevel>;
   /** Por canal (id do canal); vale mais que o da constelação. */
   channels: Record<string, NotifyLevel>;
+}
+
+/** Um app nativo inscrito para aviso: o token que o FCM (Android) ou o APNs (iOS) deu ao aparelho. */
+export interface NativePushRecord {
+  kind: "fcm" | "apns";
+  token: string;
+  createdAt: number;
+  /** Para a pessoa reconhecer o aparelho. */
+  userAgent?: string;
 }
 
 /** Uma inscrição de Web Push: o endereço que o navegador do aparelho nos deu e as chaves para cifrar o aviso. */

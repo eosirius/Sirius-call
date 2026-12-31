@@ -8,6 +8,8 @@ import { requireAccount, requireSession } from "./middleware/requireSession.js";
 import { createAccountRouter } from "./routes/account.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { notificationsRouter } from "./routes/notifications.js";
+import { pushRouter } from "./routes/push.js";
+import { configureNativePush, nativeProviders } from "./push/native.js";
 import { configurePush } from "./push/push.js";
 import { createRecoveryRouter } from "./routes/recovery.js";
 import { pruneAuthCodes, type SecurityDeps } from "./auth/accountSecurity.js";
@@ -110,6 +112,11 @@ setInterval(() => void pruneAuthCodes(db).catch(() => 0), 60 * 60 * 1000).unref(
   const problem = configurePush(env.vapid ?? null);
   if (problem) console.warn(`Web Push desligado: ${problem}`);
   else if (env.vapid) console.log("Web Push ligado.");
+  // App nativo: FCM (Android) e APNs (iOS). Cada um só liga se as variáveis existem (e já foram conferidas ao ler o ambiente).
+  configureNativePush({ fcm: env.fcm ?? null, apns: env.apns ?? null });
+  const native = nativeProviders();
+  if (native.fcm) console.log("Aviso por FCM (app Android) ligado.");
+  if (native.apns) console.log("Aviso por APNs (app iOS) ligado.");
 }
 
 const app = express();
@@ -153,6 +160,7 @@ app.get("/.well-known/assetlinks.json", (_req, res) => {
 // Cadastro e convidado são abertos (só com limite de tentativas por IP). Grupos, salas e tokens exigem uma sessão válida.
 app.use("/api/auth", createAuthRouter({ twoFactorKey: env.twoFactorKey }));
 app.use("/api/notifications", notificationsRouter);
+app.use("/api/push", pushRouter);
 app.use("/api/auth", createRecoveryRouter(security));
 app.use("/api/account", requireSession, requireAccount, createAccountRouter(security));
 app.use("/api/invites", invitesRouter);

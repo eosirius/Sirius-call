@@ -7,6 +7,10 @@
     <string name="share_notification_stop">Parar</string>
     <string name="share_error">Não foi possível transmitir a tela.</string>
     <string name="share_invalid">Dados de transmissão inválidos.</string>
+    <string name="messages_channel_name">Mensagens</string>
+    <string name="messages_channel_description">Avisos de mensagens com o app fechado</string>
+    <string name="push_denied">A permissão de avisos foi negada. Libere nas configurações do Android.</string>
+    <string name="push_unavailable">Este app foi gerado sem o Firebase (falta o google-services.json).</string>
     <string name="splash_name_start">Sirius</string>
     <string name="splash_name_end">-call</string>
     <string name="splash_loading">Carregando...</string>

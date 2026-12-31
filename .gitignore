@@ -21,3 +21,6 @@ android/keystore.properties
 android/local.properties
 desktop/.env*
 server/data/
+android/app/google-services.json
+twa/*.keystore
+twa/*.jks

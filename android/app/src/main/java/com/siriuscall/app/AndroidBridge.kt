@@ -22,4 +22,24 @@ class AndroidBridge(private val activity: MainActivity) {
     fun stopScreenShare() {
         if (ScreenShareController.state != ScreenShareController.State.IDLE) ScreenShareController.requestStop()
     }
+
+    /** Este app foi gerado com o Firebase (aviso com o app fechado disponível)? */
+    @JavascriptInterface
+    fun pushSupported(): Boolean = PushController.supported(activity)
+
+    /** Pede a permissão de avisos do Android e o token do aparelho; a resposta chega pelo evento `sirius-android-push-token`. */
+    @JavascriptInterface
+    fun requestPushToken() {
+        activity.runOnUiThread { activity.requestPushToken() }
+    }
+
+    /** Desliga o aviso neste aparelho (apaga o token no Firebase). */
+    @JavascriptInterface
+    fun deletePushToken() {
+        PushController.deleteToken(activity)
+    }
+
+    /** O Android deixa este app mostrar avisos agora? */
+    @JavascriptInterface
+    fun notificationsAllowed(): Boolean = androidx.core.app.NotificationManagerCompat.from(activity).areNotificationsEnabled()
 }

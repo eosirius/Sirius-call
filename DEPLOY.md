@@ -107,6 +107,8 @@ Depois de trocar a senha (por qualquer caminho), as outras sessões da conta sã
    - `TRUST_PROXY` com o valor `1`
    - `TWO_FACTOR_KEY` (opcional: cifra o segredo do 2FA no banco; defina antes de alguém ativar e nunca mude)
    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (opcionais: aviso com o app fechado; gere com `npm run vapid:generate`; veja "Aviso com o app fechado")
+   - `FCM_SERVICE_ACCOUNT_JSON` (opcional: aviso com o app fechado no app Android nativo; veja "Aviso com o app fechado (FCM e APNs)")
+   - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_P8_BASE64`, `APNS_BUNDLE_ID`, `APNS_PRODUCTION` (opcionais: só para um app iOS futuro; hoje nada usa)
    - `DATABASE_URL` (a connection string do Neon; veja "Contas e onde elas ficam guardadas")
    - `RESEND_API_KEY` e `MAIL_FROM` (para "Esqueci minha senha" por e-mail; veja "Recuperar senha por e-mail ou SMS")
    - `DATA_DIR` (opcional, só vale sem `DATABASE_URL`, se tiver um disco persistente)
@@ -121,16 +123,46 @@ Observações:
 
 ---
 
-## Aviso com o app fechado (Web Push)
+## Aviso com o app fechado (Web Push, FCM e APNs)
 
-Com o par de chaves VAPID configurado, quem ativar em **Configurações → Notificações → Aviso com o app fechado** recebe um aviso no aparelho quando chega mensagem e o Sirius-call não está aberto. Sem as chaves o app funciona igual, só não avisa com ele fechado (a aba mostra isso).
+São três caminhos, um por tipo de aparelho. Cada pessoa ativa em **Configurações → Notificações → Aviso com o app fechado**, em cada aparelho; a tela mostra "Push nativo ativo (FCM / APNs / Web Push)" quando está ligado. Sem nenhuma chave o app funciona igual, só não avisa com ele fechado (a aba mostra isso).
+
+| Aparelho | Caminho | O que o servidor precisa |
+|---|---|---|
+| Chrome/Edge/Firefox no computador e no Android, site instalado (PWA) | Web Push (VAPID). Quem entrega é o próprio navegador (no Chrome é o FCM por baixo, sem você configurar nada) | `VAPID_*` |
+| iPhone/iPad (iOS 16.4 ou mais novo) | Web Push, **só com o site na Tela de Início** (Safari: Compartilhar → Adicionar à Tela de Início; abrir pelo ícone novo) | `VAPID_*` |
+| App Android nativo (`android/`) | FCM, token do Firebase entregue pelo app em `POST /api/push/fcm` | `FCM_SERVICE_ACCOUNT_JSON` + `google-services.json` no app |
+| App iOS nativo | APNs com chave `.p8` (`POST /api/push/apns`). **Ainda não existe app iOS**: o servidor já sabe enviar, mas nada o usa | `APNS_*` |
+
+### 1. Web Push (VAPID): navegador, PWA e iPhone
 
 1. Na raiz do projeto, no seu computador: `npm run vapid:generate`. Ele imprime `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`.
 2. Cole as três no **Environment** do Render (e no `server/.env` se quiser testar localmente) e reinicie. No log aparece "Web Push ligado.".
-3. Guarde a chave privada e **não a troque** depois: quem já ativou teria que ativar de novo.
-4. Cada pessoa ativa em cada aparelho. Funciona no navegador e no site instalado (PWA), exige HTTPS (o Render já tem). Nos apps de computador (Electron) e Android (WebView) o navegador embutido não tem Web Push: lá o aviso é só com o app aberto.
+3. **`VAPID_SUBJECT` precisa ser um contato seu de verdade** (`mailto:voce@seu-email.com` ou o endereço `https://` do site). O padrão `mailto:admin@example.com` pode ser recusado por alguns serviços de push.
+4. Guarde a chave privada e **não a troque** depois: quem já ativou teria que ativar de novo.
+5. Exige HTTPS (o Render já tem). Nos apps de computador (Electron e Tauri) e no app Android nativo o navegador embutido não tem Web Push: lá o aviso é só com o app aberto (o Tauri tem aviso nativo da janela; o app Android usa o FCM, abaixo).
+6. **iPhone:** o Safari cancela a inscrição de quem recebe um push sem mostrar aviso. Por isso o service worker (`client/public/sw.js`) **sempre** mostra o aviso no iPhone, mesmo com o app aberto.
 
-O aviso só sai para quem **não** está com o app aberto, nunca para o autor, e respeita o nível de cada pessoa (todas / só menções / nada) por constelação e por canal. O conteúdo vai cifrado (RFC 8291) e só passa pelos serviços de push do Google, Mozilla, Apple e Microsoft; o servidor recusa qualquer outro endereço.
+### 2. FCM: app Android nativo
+
+O Chrome do Android **não** precisa disto (ele já recebe pelo Web Push acima). Isto é só para o app nativo de `android/`, que é um WebView e não tem Web Push.
+
+1. Em https://console.firebase.google.com crie um projeto (o plano gratuito basta). **Adicionar app → Android**, pacote `com.siriuscall.app`. Baixe o `google-services.json` e coloque em `android/app/` (**nunca no git**; já está no `.gitignore`). Sem ele o app compila igual, só sem aviso com o app fechado.
+2. **Configurações do projeto → Contas de serviço → Gerar nova chave privada**: baixa um `.json`. Converta para uma linha base64 e cole no Render como `FCM_SERVICE_ACCOUNT_JSON`:
+   - Linux/macOS: `base64 -w0 chave.json` (macOS: `base64 -i chave.json`)
+   - Windows (PowerShell): `[Convert]::ToBase64String([IO.File]::ReadAllBytes("chave.json"))`
+   Depois **apague o `.json` baixado**. A chave só autoriza enviar avisos do seu projeto, mas trate como senha; nunca a cole em chat nem no git. Se vazar, revogue no console e gere outra.
+3. Reinicie o servidor. No log: "Aviso por FCM (app Android) ligado.". O envio usa a API HTTP v1 (OAuth2 com a conta de serviço); nenhuma biblioteca do Firebase entra no servidor.
+4. Gere o app de novo (`android/README.md`), instale e ative em Configurações → Notificações. O Android 13+ pergunta a permissão de avisos.
+5. Token que o Firebase diz estar morto (app desinstalado) é apagado sozinho do servidor.
+
+### 3. APNs: app iOS nativo (futuro)
+
+Só se um dia existir um app iOS. Em developer.apple.com → Keys, crie uma chave com **Apple Push Notifications service (APNs)** e baixe o `.p8` (só dá para baixar uma vez). Variáveis no Render: `APNS_KEY_ID` (10 caracteres), `APNS_TEAM_ID` (10 caracteres), `APNS_P8_BASE64` (o `.p8` em base64, como acima), `APNS_BUNDLE_ID` (o identificador do app iOS) e `APNS_PRODUCTION=true` (ou `false` para o ambiente de testes da Apple). Todas juntas, ou o servidor ignora e avisa no log. Nenhuma delas é impressa em lugar nenhum.
+
+### Regras comuns
+
+O aviso só sai para quem **não** está com o app aberto, nunca para o autor, e respeita o nível de cada pessoa (todas / só menções / nada) por constelação e por canal. O mesmo texto (`{ title, body, tag, channelId, threadId }`) vai para os três caminhos. No Web Push o conteúdo vai cifrado (RFC 8291) e só passa pelos serviços de push do Google, Mozilla, Apple e Microsoft; o servidor recusa qualquer outro endereço. Máximo de 5 aparelhos nativos e 5 de navegador por conta. Para evitar enchente no log, uma mesma falha de envio aparece no máximo uma vez por minuto. Convidado não recebe aviso com o app fechado.
 
 ---
 
@@ -180,6 +212,8 @@ O site pode oferecer o **app Android de verdade** (um `.apk`) com o botão **Bai
 
 - **App nativo (recomendado): `android/`.** É um app que abre o site e ainda **transmite a tela do celular** para a chamada (o navegador do Android não consegue). Você gera o `.apk` com o Android Studio: passo a passo em `android/README.md`. Neste caminho você **não precisa** de `ANDROID_PACKAGE` nem de `ANDROID_SHA256_FINGERPRINTS`.
 - **Só o site em tela cheia (PWABuilder).** Gera um `.apk` sem Android Studio, mas ele é o próprio Chrome: **não transmite tela**. Passos: pwabuilder.com, cole o endereço do site, **Package for stores**, **Android**, chave nova. Do `.zip` use o `.apk`, o `package_name` e o `sha256_cert_fingerprints` do `assetlinks.json` (guarde o `.zip` inteiro, a chave é necessária para atualizar).
+
+Há ainda um terceiro, **opcional**: uma **TWA** para a Play Store (o site em tela cheia, sem código nativo, com Web Push do Chrome; **sem** compartilhar tela). Veja `twa/README.md`. Para o app nativo na Play Store gere o `.aab` (`./gradlew bundleRelease`, com a sua chave em `android/keystore.properties`) ou use o GitHub Actions **"Android app"** (`.github/workflows/android.yml`, segredos `GOOGLE_SERVICES_JSON_BASE64`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
 
 Depois de gerar o arquivo, em qualquer dos dois jeitos:
 
