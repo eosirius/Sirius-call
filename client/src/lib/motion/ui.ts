@@ -32,3 +32,21 @@ export function fadeOutApp(ms = 200): Promise<void> {
 export function clearLeaving(): void {
   if (typeof document !== "undefined") document.documentElement.classList.remove("ui-leaving");
 }
+
+// Trocar de sala sem passar pelo lobby recria a tela inteira (a conexão nasce do zero). O fade de entrada `.ui-page` começa
+// invisível (`backwards`): se ele demora a andar, a janela fica preta e "viva" por segundos. Na troca não há o que esmaecer,
+// então a tela nova entra direto: quem troca marca aqui e o `AppFrame` que nasce em seguida consome a marca.
+let roomSwitchPending = false;
+
+/** Avisa que a próxima tela montada vem de uma troca de sala (sem fade de entrada) e tira qualquer esmaecimento que sobrou. */
+export function markRoomSwitch(): void {
+  roomSwitchPending = true;
+  clearLeaving();
+}
+
+/** Lê e apaga a marca de troca de sala. true = esta tela entra sem fade. */
+export function takeRoomSwitch(): boolean {
+  const pending = roomSwitchPending;
+  roomSwitchPending = false;
+  return pending;
+}

@@ -1,4 +1,4 @@
-import { fadeOutApp } from "./lib/motion/ui";
+import { fadeOutApp, markRoomSwitch } from "./lib/motion/ui";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { useSettings } from "./hooks/useSettings";
@@ -20,6 +20,7 @@ import AutoAway from "./components/status/AutoAway";
 import BirthdayGreeting from "./components/BirthdayGreeting";
 import WhatsNewController from "./components/WhatsNewController";
 import NewVersionNotice from "./components/NewVersionNotice";
+import RoomErrorBoundary from "./components/RoomErrorBoundary";
 import SplashScreen from "./components/SplashScreen";
 
 // A chamada (LiveKit, grade de vídeo, filtro de ruído) é a parte mais pesada do app. Só baixa depois do login.
@@ -163,6 +164,8 @@ function SignedInShell({ user, session, setSession, notice, setNotice, summary, 
       if (next.room === session.room) return;
       // Saiu da ligação direta para outra sala: a ligação acaba.
       if (isCallRoom(session.room)) void hangup();
+      // A tela nova entra direto (sem o fade que começa invisível) e nenhum esmaecimento antigo fica para trás.
+      markRoomSwitch();
       setSession(next);
     },
     [session, hangup, setSession]
@@ -209,6 +212,7 @@ function SignedInShell({ user, session, setSession, notice, setNotice, summary, 
 
   return (
     <>
+      <RoomErrorBoundary key={session.room} onExit={() => void leaveRoom()}>
       <Suspense fallback={<SplashScreen label="Entrando na chamada..." />}>
         <RoomPage
           // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
@@ -220,6 +224,7 @@ function SignedInShell({ user, session, setSession, notice, setNotice, summary, 
           onSwitch={handleSwitch}
         />
       </Suspense>
+      </RoomErrorBoundary>
       {desktop}
     </>
   );

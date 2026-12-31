@@ -43,6 +43,7 @@ import CommandPalette, { type SearchHandlers } from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
+import { takeRoomSwitch } from "../../lib/motion/ui";
 
 const MEMBERS_OPEN_KEY = "discord-lite:members-open";
 
@@ -121,6 +122,8 @@ interface AppFrameProps {
  */
 export default function AppFrame(props: AppFrameProps) {
   const { user, groups, viewed, onOpenSettings, onView, onJoinChannel } = props;
+  // Vindo de uma troca de sala, o quadro entra direto (o fade de entrada começa invisível e deixava a janela preta).
+  const [fadeIn] = useState(() => !takeRoomSwitch());
   const [paletteOpen, setPaletteOpen] = useState(false);
   // A lista lateral de membros (fixa no computador). O painel de tripulação com abas (em chamada, banidos, registro) abre por cima dela.
   const [membersOpen, setMembersOpen] = useState(loadMembersOpen);
@@ -496,7 +499,7 @@ export default function AppFrame(props: AppFrameProps) {
   );
 
   return (
-    <div className="ui-page relative flex h-full overflow-hidden">
+    <div className={`${fadeIn ? "ui-page " : ""}relative flex h-full overflow-hidden`}>
       <Sidebar
         user={user}
         groups={groups}
