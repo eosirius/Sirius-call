@@ -114,6 +114,22 @@ function readSmsConfig(): SmsConfig {
   };
 }
 
+/**
+ * Observabilidade (tudo opcional): LOG_LEVEL (debug|info|warn|error, padrão info), LOG_FORMAT (json|pretty; padrão json em
+ * produção e pretty no resto), METRICS_TOKEN (16+ caracteres; liga o GET /metrics, que só abre com esse token) e
+ * ERROR_WEBHOOK_URL (https; webhook do Discord ou do Slack que recebe um resumo dos erros). Nunca imprimimos os valores.
+ */
+function readObservability(): { logLevel: "debug" | "info" | "warn" | "error"; logFormat: "json" | "pretty"; metricsToken?: string; errorWebhookUrl?: string } {
+  const level = clean(process.env.LOG_LEVEL)?.toLowerCase();
+  const logLevel = level === "debug" || level === "info" || level === "warn" || level === "error" ? level : "info";
+  const fmt = clean(process.env.LOG_FORMAT)?.toLowerCase();
+  const logFormat = fmt === "json" || fmt === "pretty" ? fmt : process.env.NODE_ENV === "production" ? "json" : "pretty";
+  const metricsToken = clean(process.env.METRICS_TOKEN);
+  if (metricsToken && metricsToken.length < 16) throw new Error("METRICS_TOKEN precisa ter pelo menos 16 caracteres (ou apague a variável).");
+  const errorWebhookUrl = parseDownloadUrl(process.env.ERROR_WEBHOOK_URL) ?? undefined;
+  return { logLevel, logFormat, metricsToken, errorWebhookUrl };
+}
+
 export const env = {
   livekitUrl: required("LIVEKIT_URL"),
   livekitApiKey: required("LIVEKIT_API_KEY"),
@@ -146,6 +162,7 @@ export const env = {
   // Chave opcional que cifra, no banco, o segredo da verificação em duas etapas (TWO_FACTOR_KEY, 16+ caracteres). Defina ANTES de
   // as pessoas ligarem o 2FA e nunca a troque: segredos cifrados com uma chave só abrem com ela.
   twoFactorKey: readTwoFactorKey(),
+  observability: readObservability(),
   vapid: readVapid(),
   fcm: readFcm(),
   apns: readApns(),

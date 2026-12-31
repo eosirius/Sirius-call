@@ -9,6 +9,7 @@ import { activeTimeout, formatDuration, noteSent, slowmodeWait } from "../groups
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { MessageAttachment } from "./media.js";
 import { parseReactionEmoji, replyOf, type MessageReply, type ReplyKind } from "./social.js";
+import { applySlashCommand } from "./commands.js";
 import { canUseSticker, missingForSticker, parseSticker } from "./stickers.js";
 import type { DbStore } from "../storage/database.js";
 import { recordMessage } from "../profile/activity.js";
@@ -81,6 +82,8 @@ export type ChatError =
   | "bad-reply"
   | "bad-reaction"
   | "no-permission"
+  /** Comando de barra conhecido usado do jeito errado (o texto da explicação vai junto). */
+  | "bad-command"
   | "reaction-limit"
   /** Solicitação de mensagem: já mandou o máximo de mensagens e a pessoa ainda não aceitou. */
   | "request-limit"
@@ -393,9 +396,14 @@ export async function postMessage(
 ): Promise<ChatResult<Posted>> {
   const access = accessFor(db, actor.subjectId, channelId);
   if (!access) return fail("not-found");
-  const body = normalizeBody(rawBody);
-  if (!body.ok) return body;
+  const typed = normalizeBody(rawBody);
+  if (!typed.ok) return typed;
   if (!access.canSend) return fail("no-permission");
+  // Comandos de barra (/roll, /flip...): o servidor decide o resultado e o texto final segue por todas as barreiras abaixo.
+  const command = applySlashCommand(typed.value);
+  if (command.kind === "error") return fail("bad-command", { message: command.message });
+  const body = command.kind === "replace" ? normalizeBody(command.body) : typed;
+  if (!body.ok) return body;
   const blocked = gateDm(access, { sticker: null, attachment: null });
   if (blocked) return fail(blocked);
   const thread = await resolveThread(store, access, channelId, threadId, now);

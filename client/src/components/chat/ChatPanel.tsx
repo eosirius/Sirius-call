@@ -20,6 +20,8 @@ import EmojiStickerPicker from "./EmojiStickerPicker";
 import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
 import MentionPicker from "./MentionPicker";
+import CommandPicker from "./CommandPicker";
+import { commandQuery, matchCommands, type SlashCommand } from "../../lib/chat/commands";
 import PinnedPanel from "./PinnedPanel";
 import { SlowmodeNotice, TimeoutNotice } from "./ModerationNotices";
 import ThreadList from "./ThreadList";
@@ -430,6 +432,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const chat = useChannelChat(key);
   const connection = useChatConnection();
   const [draft, setDraft] = useState("");
+  const [commandDismissed, setCommandDismissed] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Aviso que não é erro (mensagem retida para revisão do AutoMod).
@@ -608,6 +611,22 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           .sort((a, b) => Number(b.name.toLowerCase().startsWith(mentionQuery.toLowerCase())) - Number(a.name.toLowerCase().startsWith(mentionQuery.toLowerCase())))
           .slice(0, 6);
   const mentionActive = Math.min(mentionIndex, Math.max(0, mentionList.length - 1));
+
+  // Comandos de barra: "/" no começo do texto. Só em mensagem de texto (com anexo a caixa é legenda).
+  const commandList: SlashCommand[] = staged || commandDismissed === `${caret}:${draft}` ? [] : matchCommands(commandQuery(draft, caret));
+  const commandActive = Math.min(mentionIndex, Math.max(0, commandList.length - 1));
+
+  function pickCommand(command: SlashCommand) {
+    const inserted = `/${command.name} `;
+    const rest = draft.slice(caret);
+    setDraft(`${inserted}${rest}`);
+    setMentionIndex(0);
+    setCaret(inserted.length);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(inserted.length, inserted.length);
+    });
+  }
 
   function pickMention(candidate: MentionCandidate) {
     if (!mentionMatch) return;
@@ -1063,6 +1082,11 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             <MentionPicker candidates={mentionList} active={mentionActive} onPick={pickMention} onHover={setMentionIndex} />
           </div>
         )}
+        {mentionList.length === 0 && commandList.length > 0 && (
+          <div className="absolute bottom-full left-2 z-20 mb-1">
+            <CommandPicker commands={commandList} active={commandActive} onPick={pickCommand} onHover={setMentionIndex} />
+          </div>
+        )}
         {notice && <div className="mb-2">{notice}</div>}
         {error && (
           <p role="alert" className="mb-1.5 rounded bg-red-500/10 px-2 py-1 text-xs text-red-400">
@@ -1187,8 +1211,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               }
             }}
             role={groupId ? "combobox" : undefined}
-            aria-expanded={groupId ? mentionList.length > 0 : undefined}
-            aria-controls={mentionList.length > 0 ? "mention-list" : undefined}
+            aria-expanded={groupId ? mentionList.length > 0 || commandList.length > 0 : undefined}
+            aria-controls={mentionList.length > 0 ? "mention-list" : commandList.length > 0 ? "command-list" : undefined}
             aria-autocomplete={groupId ? "list" : undefined}
             onChange={(e) => {
               setDraft(e.target.value);
@@ -1200,6 +1224,23 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={(e) => {
+              if (mentionList.length === 0 && commandList.length > 0 && !e.nativeEvent.isComposing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex((commandActive + (e.key === "ArrowDown" ? 1 : commandList.length - 1)) % commandList.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pickCommand(commandList[commandActive]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setCommandDismissed(`${caret}:${draft}`);
+                  return;
+                }
+              }
               if (mentionList.length > 0 && !e.nativeEvent.isComposing) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();

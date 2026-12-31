@@ -289,6 +289,8 @@ export interface AutomodRecord {
 export interface GroupRecord {
   id: string;
   name: string;
+  /** Webhooks de entrada dos canais (groups/webhooks.ts). Sem o campo = nenhum; sem migração. */
+  webhooks?: WebhookRecord[];
   /** Id da conta que criou e administra o grupo. */
   ownerId: string;
   /** Quem pode ver e entrar nos canais (inclui o dono). Os convites da Etapa 4 acrescentam gente aqui. */
@@ -443,7 +445,10 @@ export type AuditAction =
   | "stage.remove"
   | "stage.close"
   | "stage.open"
-  | "stage.edit";
+  | "stage.edit"
+  | "webhook.create"
+  | "webhook.delete"
+  | "webhook.regenerate";
 
 /** Uma linha do registro de moderação. Os nomes são os de quando aconteceu (ficam mesmo que a pessoa saia ou troque de nome). */
 export interface AuditEntry {
@@ -457,6 +462,24 @@ export interface AuditEntry {
   targetName: string | null;
   /** Complemento curto: o cargo novo, o nome do canal... (conforme a ação). */
   detail: string | null;
+}
+
+/**
+ * Webhook de entrada: um endereço secreto (`/api/webhooks/<id>/<token>`) que posta texto num canal de texto da constelação
+ * (para integrar GitHub, Render, scripts...). Só o hash SHA-256 do token fica gravado; o token aparece uma vez, ao criar.
+ * A mensagem sai com `authorId` = `wh_<id>` (nunca é uma conta: não tem cargo, não menciona @todos, qualquer moderador apaga).
+ */
+export interface WebhookRecord {
+  /** 16 caracteres hexadecimais. */
+  id: string;
+  channelId: string;
+  name: string;
+  /** SHA-256 (hex) do token. */
+  tokenHash: string;
+  createdBy: string;
+  createdAt: number;
+  /** Última mensagem postada (atualizado no máximo a cada 10 min, para não gravar o banco a cada uso). */
+  lastUsedAt?: number;
 }
 
 /** Um convite para entrar num grupo. O código é o segredo: quem o tem, entra (enquanto valer). */

@@ -24,3 +24,6 @@ server/data/
 android/app/google-services.json
 twa/*.keystore
 twa/*.jks
+
+# Build temporário dos testes do servidor (npm run test:server)
+server/.test-build/

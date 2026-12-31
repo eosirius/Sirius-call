@@ -6,6 +6,7 @@ import Modal from "../Modal";
 import IconPicker from "./IconPicker";
 
 const WelcomeScreenEditor = lazy(() => import("./WelcomeScreenEditor"));
+const WebhooksEditor = lazy(() => import("./WebhooksEditor"));
 
 interface EditGroupDialogProps {
   group: Group;
@@ -19,7 +20,7 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
   const [name, setName] = useState(group.name);
   const [choice, setChoice] = useState<IconChoice>({ kind: "keep" });
   const { loading, error, run } = useAsyncAction();
-  const [tab, setTab] = useState<"general" | "welcome">("general");
+  const [tab, setTab] = useState<"general" | "welcome" | "webhooks">("general");
 
   const trimmed = name.trim();
   const changed = trimmed !== group.name || choice.kind !== "keep";
@@ -34,7 +35,7 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
     }, "Não foi possível salvar.");
   }
 
-  const tabButton = (id: "general" | "welcome", text: string) => (
+  const tabButton = (id: "general" | "welcome" | "webhooks", text: string) => (
     <button
       type="button"
       role="tab"
@@ -49,12 +50,19 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
   );
 
   return (
-    <Modal title="Editar constelação" size={tab === "welcome" ? "lg" : "md"} onClose={onClose}>
+    <Modal title="Editar constelação" size={tab === "welcome" || tab === "webhooks" ? "lg" : "md"} onClose={onClose}>
       <div role="tablist" aria-label="Seções" className="mb-4 flex gap-1">
         {tabButton("general", "Geral")}
         {tabButton("welcome", "Acolhimento")}
+        {tabButton("webhooks", "Webhooks")}
       </div>
-      {tab === "welcome" ? (
+      {tab === "webhooks" ? (
+        <div role="tabpanel" id="edit-group-panel-webhooks" aria-labelledby="edit-group-tab-webhooks">
+          <Suspense fallback={<p className="py-6 text-center text-sm text-gray-400">Carregando...</p>}>
+            <WebhooksEditor group={group} />
+          </Suspense>
+        </div>
+      ) : tab === "welcome" ? (
         <div role="tabpanel" id="edit-group-panel-welcome" aria-labelledby="edit-group-tab-welcome">
           <Suspense fallback={<p className="py-6 text-center text-sm text-gray-400">Carregando...</p>}>
             <WelcomeScreenEditor group={group} onSaved={onSaved} />

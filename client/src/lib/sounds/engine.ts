@@ -86,8 +86,11 @@ const DEEP_PARTIALS: [number, number, number][] = [
   [3, 0.14, 0.4],
 ];
 
+// Timbre retrô: uma onda quadrada só, sem parciais (o som de chip de videogame antigo)
+const RETRO_PARTIALS: [number, number, number][] = [[1, 1, 1]];
+
 function playNote(audio: AudioContext, start: number, step: NoteStep): void {
-  const partials = step.timbre === "soft" ? SOFT_PARTIALS : step.timbre === "deep" ? DEEP_PARTIALS : GLASS_PARTIALS;
+  const partials = step.timbre === "soft" ? SOFT_PARTIALS : step.timbre === "deep" ? DEEP_PARTIALS : step.timbre === "retro" ? RETRO_PARTIALS : GLASS_PARTIALS;
   for (const [multiple, level, length] of partials) {
     const freq = step.freq * multiple;
     if (freq > 8000) continue;
@@ -96,7 +99,7 @@ function playNote(audio: AudioContext, start: number, step: NoteStep): void {
     const peak = step.gain * level;
     const end = start + step.decay * length;
 
-    osc.type = "sine";
+    osc.type = step.timbre === "retro" ? "square" : "sine";
     osc.frequency.value = freq;
     // Ataque de 8 ms (sem "estalo") e queda exponencial até o silêncio
     env.gain.setValueAtTime(0.0001, start);
@@ -120,7 +123,7 @@ function playSweep(audio: AudioContext, start: number, step: SweepStep): void {
   const env = audio.createGain();
   const end = start + step.duration;
 
-  osc.type = "sine";
+  osc.type = step.wave ?? "sine";
   osc.frequency.setValueAtTime(step.from, start);
   osc.frequency.exponentialRampToValueAtTime(step.to, end);
   env.gain.setValueAtTime(0.0001, start);
@@ -151,6 +154,9 @@ export function playSound(name: SoundName, { force = false, profile }: { force?:
     } else if (!force && !current.enabled) return;
     else if (!force && name === "achievementUnlocked" && isDoNotDisturb()) return; // Não perturbar: nem o som de conquista
     if (current.volume <= 0) return;
+    // Pacote "Nenhum": silêncio total (efeitos e notificação), mesmo no "Ouvir".
+    const chosen = profile ?? current.profile;
+    if (chosen === "none") return;
 
     const now = Date.now();
     if (now - (lastPlayed.get(name) ?? 0) < (name === "notify" ? NOTIFY_GUARD_MS : REPEAT_GUARD_MS)) return;
@@ -163,7 +169,7 @@ export function playSound(name: SoundName, { force = false, profile }: { force?:
     const audio = getContext();
     if (!audio || !master) return;
     const start = audio.currentTime + 0.02;
-    for (const step of stepsFor(name, profile ?? current.profile)) {
+    for (const step of stepsFor(name, chosen)) {
       if (step.kind === "note") playNote(audio, start + step.at, step);
       else playSweep(audio, start + step.at, step);
     }

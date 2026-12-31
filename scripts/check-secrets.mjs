@@ -35,6 +35,7 @@ function walk(dir) {
     if (/^(?:.*\/)?\.env(?:\.(?!example$).+)?$/.test(rel)) found.push(`${rel}: arquivo .env (confira se está no .gitignore e NÃO foi enviado ao GitHub)`);
     const lines = readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
+      if (line.includes("segredo-falso")) return; // valor de mentira de teste, marcado de propósito na própria linha
       for (const rule of RULES) if (rule.re.test(line) && !(rule.ignore && rule.ignore.test(line))) found.push(`${rel}:${i + 1}: ${rule.name}`);
     });
   }

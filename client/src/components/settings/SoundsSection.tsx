@@ -1,13 +1,13 @@
 import { useSettings } from "../../hooks/useSettings";
 import { playSound } from "../../lib/sounds/engine";
-import { SOUND_PROFILES, type SoundProfile } from "../../lib/sounds/settings";
+import { SOUND_PROFILES } from "../../lib/sounds/settings";
 
 const listenButton =
   "shrink-0 rounded-lg bg-surface-600 px-3 py-1.5 text-xs font-medium outline-none transition hover:bg-surface-600/70 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * Os sons do app, num lugar só (aparece em Configurações → Sons e também em Áudio e vídeo, dentro da chamada):
- * efeitos (entrar, sair, mutar, compartilhar), o volume, o estilo (padrão, suave e discreto ou grave) e o som de
+ * efeitos (entrar, sair, mutar, compartilhar), o volume, o pacote de sons (Espacial, Suave, Grave, Retrô, Minimalista ou Nenhum) e o som de
  * notificação, que começa desligado e só toca se a pessoa ligar aqui.
  */
 export default function SoundsSection() {
@@ -51,9 +51,9 @@ export default function SoundsSection() {
 
       <section aria-labelledby="sounds-style">
         <h3 id="sounds-style" className="mb-1 text-xs font-semibold uppercase text-gray-300">
-          Estilo dos sons
+          Pacote de sons
         </h3>
-        <p className="mb-2 px-1 text-xs text-gray-400">Vale para os efeitos e para o som de notificação. Toque em Ouvir para escutar cada estilo.</p>
+        <p className="mb-2 px-1 text-xs text-gray-400">Vale para os efeitos e para o som de notificação. Toque em Ouvir para escutar cada pacote.</p>
         <div role="radiogroup" aria-labelledby="sounds-style" className="space-y-2">
           {SOUND_PROFILES.map((p) => {
             const active = sounds.profile === p.id;
@@ -66,7 +66,7 @@ export default function SoundsSection() {
                     className="mt-1"
                     checked={active}
                     onChange={() => {
-                      setSounds({ ...sounds, profile: p.id as SoundProfile });
+                      setSounds({ ...sounds, profile: p.id });
                       playSound("selfJoin", { force: true, profile: p.id });
                     }}
                   />
@@ -75,7 +75,13 @@ export default function SoundsSection() {
                     <span className="block text-xs text-gray-400">{p.description}</span>
                   </span>
                 </label>
-                <button type="button" onClick={() => playSound("selfJoin", { force: true, profile: p.id })} className={listenButton} aria-label={`Ouvir o estilo ${p.name}`}>
+                <button
+                  type="button"
+                  disabled={p.id === "none"}
+                  onClick={() => playSound("selfJoin", { force: true, profile: p.id })}
+                  className={listenButton}
+                  aria-label={p.id === "none" ? "Sem som para ouvir" : `Ouvir o pacote ${p.name}`}
+                >
                   Ouvir
                 </button>
               </div>

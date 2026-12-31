@@ -41,7 +41,7 @@ export interface NoteStep {
   decay: number;
   gain: number;
   /** "soft" tem menos brilho (graves e ensurdecer); "glass" é o timbre cristalino padrão; "deep" é redondo, com corpo nos graves. */
-  timbre?: "glass" | "soft" | "deep";
+  timbre?: "glass" | "soft" | "deep" | "retro";
   /** Sem eco (o perfil suave toca "seco", sem a cauda de cristal). */
   dry?: boolean;
 }
@@ -54,13 +54,15 @@ export interface SweepStep {
   at: number;
   duration: number;
   gain: number;
+  /** Onda do varrido: "square" é o "bip" de videogame antigo (pacote Retrô). O padrão é senoide. */
+  wave?: "sine" | "square";
 }
 
 export type SoundStep = NoteStep | SweepStep;
 
 function notes(
   freqs: number[],
-  { gap, decay, gain, timbre }: { gap: number; decay: number; gain: number; timbre?: "glass" | "soft" | "deep" }
+  { gap, decay, gain, timbre }: { gap: number; decay: number; gain: number; timbre?: "glass" | "soft" | "deep" | "retro" }
 ): SoundStep[] {
   return freqs.map((freq, i) => ({ kind: "note", freq, at: i * gap, decay, gain, timbre }));
 }
@@ -115,7 +117,11 @@ export const SOUNDS: Record<SoundName, SoundStep[]> = {
   ],
 };
 
-export type SoundProfileId = "default" | "soft" | "deep";
+/**
+ * Os pacotes de som. "default" é o Espacial (sinos de cristal), "soft" o Suave, "deep" o Grave, "retro" os bips de videogame
+ * antigo, "minimal" só um toquinho curto por evento e "none" silencia tudo (efeitos e notificação).
+ */
+export type SoundProfileId = "default" | "soft" | "deep" | "retro" | "minimal" | "none";
 
 /** Sons que, no perfil suave, perdem notas do meio (ficam só começo e fim). */
 function trimMiddle(steps: SoundStep[]): SoundStep[] {
@@ -142,7 +148,21 @@ export function stepsFor(name: SoundName, profile: SoundProfileId): SoundStep[] 
   if (hit) return hit;
 
   let out: SoundStep[];
-  if (profile === "soft") {
+  if (profile === "none") {
+    out = [];
+  } else if (profile === "retro") {
+    // Bips de 8 bits: onda quadrada, secos (sem eco), curtos e mais rápidos; a quadrada é bem mais "alta" que a senoide, então o volume cai.
+    out = base.map((step): SoundStep =>
+      step.kind === "note"
+        ? { ...step, at: step.at * 0.6, gain: Math.min(0.3, step.gain * 0.8), decay: Math.min(0.2, Math.max(0.08, step.decay * 0.3)), timbre: "retro", dry: true }
+        : { ...step, at: step.at * 0.6, duration: step.duration * 0.7, gain: step.gain * 0.8, wave: "square" }
+    );
+  } else if (profile === "minimal") {
+    // Só um toquinho: o primeiro e o último tom, grudados, curtíssimos, sem varridos e sem eco.
+    out = trimMiddle(base)
+      .filter((step) => step.kind === "note")
+      .map((step, i): SoundStep => ({ ...(step as NoteStep), at: i * 0.055, gain: Math.min(0.4, (step as NoteStep).gain * 0.9), decay: 0.1, timbre: "soft", dry: true }));
+  } else if (profile === "soft") {
     out = trimMiddle(base).map((step): SoundStep =>
       step.kind === "note"
         ? { ...step, gain: step.gain * 0.42, decay: Math.max(0.12, step.decay * 0.55), timbre: "soft", dry: true }

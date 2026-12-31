@@ -52,6 +52,7 @@ import { can, standingOf } from "../groups/roles.js";
 import { THREAD_LIMITS } from "../chat/threadState.js";
 import { applyGroupCallAccess, applyStageAccess } from "../services/groupAccess.js";
 import { sanitizeLabel } from "../lib/validate.js";
+import { WEBHOOK_LIMITS, createWebhook, deleteWebhook, listWebhooks, regenerateWebhook } from "../groups/webhooks.js";
 import { requireAccount } from "../middleware/requireSession.js";
 import { closeRoom, getRoomSnapshot, muteSubjectInRooms, notifyRoom, removeSubjectFromRooms } from "../services/livekit.js";
 import { AUTO_PROMOTE_OPTIONS, STAGE_LIMITS, closeStage, inviteToStage, lowerHand, newStageRecord, openStage, parseStageText, raiseHand, removeFromStage, updateStage } from "../groups/stage.js";
@@ -97,6 +98,7 @@ const ERRORS: Record<GroupError, { status: number; message: string }> = {
   "stage-closed": { status: 409, message: "O palco está fechado." },
   "stage-full": { status: 409, message: "A fila do palco está cheia." },
   "cannot-join": { status: 409, message: "Esta pessoa não pode entrar em chamadas agora (cargo ou timeout)." },
+  "webhook-limit": { status: 409, message: `Limite de webhooks atingido (${WEBHOOK_LIMITS.perChannel} por canal e ${WEBHOOK_LIMITS.perGroup} por constelação).` },
   "target-limit": { status: 409, message: `Essa pessoa já comanda o máximo de constelações (${GROUP_LIMITS.groupsPerOwner}) e não pode assumir outra.` },
 };
 
@@ -385,6 +387,65 @@ groupsRouter.delete("/:groupId/channels/:channelId", requireAccount, async (req,
 
     await closeRoom(result.value.roomName);
     await getMessageStore().removeChannels([channelIdOfRoom(result.value.roomName)]);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- Webhooks de entrada (só o Comandante) -------------------------------------------------------------------------
+
+const webhookLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
+
+/** O endereço que a pessoa cola no outro serviço. Só aparece ao criar ou gerar de novo. */
+const webhookPath = (id: string, token: string): string => `/api/webhooks/${id}/${token}`;
+
+// GET /api/groups/:groupId/webhooks
+groupsRouter.get("/:groupId/webhooks", requireAccount, (req, res, next) => {
+  try {
+    const result = listWebhooks(getDb(), req.auth!.subjectId, req.params.groupId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ webhooks: result.value, limits: WEBHOOK_LIMITS });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/channels/:channelId/webhooks  { name }  ->  { webhook, token, path }
+groupsRouter.post("/:groupId/channels/:channelId/webhooks", requireAccount, async (req, res, next) => {
+  try {
+    if (!webhookLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Calma! Muitos pedidos de webhook em pouco tempo." });
+      return;
+    }
+    const result = await createWebhook(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, req.body?.name);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.status(201).json({ webhook: result.value.webhook, token: result.value.token, path: webhookPath(result.value.webhook.id, result.value.token) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/webhooks/:webhookId/regenerate  ->  { webhook, token, path } (o token antigo para de valer)
+groupsRouter.post("/:groupId/webhooks/:webhookId/regenerate", requireAccount, async (req, res, next) => {
+  try {
+    if (!webhookLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Calma! Muitos pedidos de webhook em pouco tempo." });
+      return;
+    }
+    const result = await regenerateWebhook(getDb(), req.auth!.subjectId, req.params.groupId, req.params.webhookId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ webhook: result.value.webhook, token: result.value.token, path: webhookPath(result.value.webhook.id, result.value.token) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/groups/:groupId/webhooks/:webhookId
+groupsRouter.delete("/:groupId/webhooks/:webhookId", requireAccount, async (req, res, next) => {
+  try {
+    const result = await deleteWebhook(getDb(), req.auth!.subjectId, req.params.groupId, req.params.webhookId);
+    if (!result.ok) return sendGroupError(res, result.error);
     res.json({ ok: true });
   } catch (err) {
     next(err);

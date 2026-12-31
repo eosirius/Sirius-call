@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchWelcome, submitWelcomeAnswers, WELCOME_LIMITS, type Group, type WelcomeMemberView } from "../../lib/api";
+import { uiMotionEnabled } from "../../lib/motion/ui";
 import { SkipIcon, WelcomeIcon } from "../icons";
 import Modal from "../Modal";
 import GroupIcon from "./GroupIcon";
@@ -80,7 +81,7 @@ export default function WelcomeScreen({ group, onClose, onDone }: WelcomeScreenP
     const first = welcome.questions.find((q) => q.required && answers[q.id] === undefined);
     if (first) {
       setMissing(first.id);
-      document.getElementById(`welcome-q-${first.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      document.getElementById(`welcome-q-${first.id}`)?.scrollIntoView({ block: "center", behavior: uiMotionEnabled() ? "smooth" : "auto" });
       return;
     }
     void send({ answers });

@@ -223,6 +223,39 @@ Depois de gerar o arquivo, em qualquer dos dois jeitos:
 
 No celular, o botão **Baixar o app Android** aparece na tela de entrada e em **Configurações → Aplicativo**. Ao abrir o arquivo, o Android pede para permitir instalar apps vindos do navegador (uma vez) e o Play Protect pode avisar que o app não é conhecido: escolha **Instalar assim mesmo**. Como no Windows, o repositório precisa ser público (ou use outro link `https://` público).
 
+## Logs, métricas e avisos de erro (opcional)
+
+Tudo isto funciona **sem instalar nada** e sem custo. Sem as variáveis abaixo, o app roda igual: só ganha logs melhores.
+
+| Variável | O que faz |
+|---|---|
+| `LOG_LEVEL` | `debug`, `info` (padrão), `warn` ou `error`. |
+| `LOG_FORMAT` | `json` (padrão em produção): cada linha do log é um JSON com `time`, `level`, `msg` e `requestId`, pronto para o Render, o Grafana Loki ou o Datadog. `pretty` (padrão no PC): legível. |
+| `METRICS_TOKEN` | 16+ caracteres. Liga o `GET /metrics` (formato Prometheus). Só abre com `Authorization: Bearer <o token>`; sem a variável a rota não existe (404). |
+| `ERROR_WEBHOOK_URL` | Endereço `https` de um webhook do **Discord** (Servidor → Integrações → Webhooks) ou do **Slack**. Cada erro do servidor vira uma mensagem curta (no máximo 1 igual por minuto e 10 por hora). Nunca leva dados de pessoas, e segredos são tirados do texto. |
+
+- Todo pedido recebe um `X-Request-Id` (se o navegador mandar um simples, ele é mantido). O mesmo id aparece nas linhas de log daquele pedido e no aviso de erro: dá para achar o que aconteceu com um único id.
+- O log de acesso guarda só método, **nome da rota** (`/api/chat/:canal/messages`, nunca o valor do id), status e tempo. Sem IP, sem corpo, sem cabeçalhos.
+- `GET /healthz` (o processo está vivo) e `GET /readyz` (banco responde e o servidor não está encerrando; 503 se não). No Render, use `/readyz` em *Health Check Path*.
+- Métricas: pedidos por rota e status, tempo de resposta (histograma), pedidos em andamento, conexões de tempo real, erros por tipo, memória, CPU e atraso do laço de eventos.
+- Na pasta `observability/` há um `prometheus.yml` e um `alerts.yml` de exemplo e o `grafana-dashboard.json` (Grafana → Dashboards → Import). O Grafana Cloud tem plano gratuito que aceita as métricas e os logs.
+- Erro que escapou de tudo: promessa recusada é registrada e o servidor segue; exceção não tratada é registrada, termina as gravações e o servidor reinicia sozinho (o Render faz isso).
+- **Sentry e OpenTelemetry**: não estão incluídos, porque exigem instalar bibliotecas. O `ERROR_WEBHOOK_URL` cobre o essencial (saber na hora que algo quebrou). Se quiser o Sentry depois, o ponto único para ligá-lo é `reportError` em `server/src/observability/alerts.ts`.
+
+## Webhooks de entrada (avisos de outros serviços no chat)
+
+Não precisa de variável nem de configuração no Render. Quem é Comandante abre **Editar constelação → Webhooks**, escolhe o canal, dá um nome e clica em **Criar**. O endereço aparece **uma vez** (`https://sirius-call.onrender.com/api/webhooks/<id>/<token>`): copie e cole no outro serviço. Perdeu? Use "Gerar token novo" (o antigo para de valer na hora).
+
+Teste de fora (troque o endereço):
+
+```
+curl -X POST "https://sirius-call.onrender.com/api/webhooks/<id>/<token>" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"Deploy concluído ✅","username":"Render"}'
+```
+
+A mensagem aparece no canal como "Render [bot]". Limites: 10 mensagens por minuto por webhook, 10 webhooks por canal e 25 por constelação, texto de até 2000 caracteres. Endereço errado (20 vezes em 5 minutos, por IP) bloqueia o IP por um tempo. Webhook não menciona @todos nem cargos; quem modera pode apagar as mensagens dele. O token nunca fica gravado (só o hash) e some de qualquer log.
+
 ## Se algo der errado
 
 | Sintoma | Causa provável |

@@ -1,0 +1,38 @@
+# Alertas de exemplo (Prometheus). Ajuste os limites ao seu uso: o app é de 4 a 10 amigos, então o tráfego é baixo.
+groups:
+  - name: sirius-call
+    rules:
+      - alert: SiriusForaDoAr
+        expr: up{job="sirius-call"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations: { summary: "Sirius-call não responde ao /metrics há 3 minutos" }
+
+      - alert: SiriusErros5xx
+        expr: sum(rate(sirius_http_requests_total{status=~"5.."}[5m])) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Mais de 3 erros 5xx por minuto nos últimos 5 minutos" }
+
+      - alert: SiriusLento
+        expr: histogram_quantile(0.95, sum by (le) (rate(sirius_http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "95% dos pedidos levam mais de 2 s" }
+
+      - alert: SiriusLacoDeEventosTravado
+        expr: sirius_eventloop_lag_p99_seconds > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "O servidor está engasgando (atraso do laço de eventos acima de 0,5 s)" }
+
+      - alert: SiriusMemoriaAlta
+        expr: sirius_process_resident_memory_bytes > 450 * 1024 * 1024
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "Memória acima de 450 MB (o plano gratuito do Render tem 512 MB)" }
+
+      - alert: SiriusErrosNaoTratados
+        expr: increase(sirius_errors_total{kind=~"uncaught|rejection"}[10m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "Exceção ou promessa recusada sem tratamento no servidor" }

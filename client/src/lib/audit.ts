@@ -73,6 +73,12 @@ export function describeAudit(entry: AuditEntry): string {
       return `${actor} reabriu o palco ${entry.detail ?? ""}`.trim();
     case "stage.edit":
       return `${actor} editou o palco (${entry.detail ?? "dados"})`;
+    case "webhook.create":
+      return `${actor} criou o webhook ${entry.detail ?? ""}`.trim();
+    case "webhook.delete":
+      return `${actor} apagou o webhook ${entry.detail ?? ""}`.trim();
+    case "webhook.regenerate":
+      return `${actor} gerou um token novo para o webhook ${entry.detail ?? ""}`.trim();
     default:
       return `${actor} fez uma ação de moderação`;
   }

@@ -338,6 +338,42 @@ function postJson<T>(path: string, body: unknown, extraHeaders: Record<string, s
 
 // ---- Endpoints ----------------------------------------------------------------------------------
 
+// Webhooks de entrada (só o Comandante). O token só vem ao criar ou gerar de novo.
+export interface WebhookView {
+  id: string;
+  channelId: string;
+  name: string;
+  createdAt: number;
+  createdBy: string;
+  lastUsedAt: number | null;
+}
+export interface WebhookSecret {
+  webhook: WebhookView;
+  token: string;
+  /** "/api/webhooks/<id>/<token>": junte com o endereço do site. */
+  path: string;
+}
+export const WEBHOOK_LIMITS = { perChannel: 10, perGroup: 25 } as const;
+
+const webhooksPath = (groupId: string) => `/api/groups/${encodeURIComponent(groupId)}/webhooks`;
+
+export async function fetchWebhooks(groupId: string): Promise<WebhookView[]> {
+  return (await request<{ webhooks: WebhookView[] }>(webhooksPath(groupId))).webhooks;
+}
+export function createWebhook(groupId: string, channelId: string, name: string): Promise<WebhookSecret> {
+  return postJson<WebhookSecret>(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}/webhooks`, { name });
+}
+export function regenerateWebhook(groupId: string, webhookId: string): Promise<WebhookSecret> {
+  return postJson<WebhookSecret>(`${webhooksPath(groupId)}/${encodeURIComponent(webhookId)}/regenerate`, {});
+}
+export async function deleteWebhook(groupId: string, webhookId: string): Promise<void> {
+  await request<{ ok: true }>(`${webhooksPath(groupId)}/${encodeURIComponent(webhookId)}`, { method: "DELETE" });
+}
+/** O endereço completo para colar no outro serviço. */
+export function webhookUrl(path: string): string {
+  return `${API_BASE || window.location.origin}${path}`;
+}
+
 export function fetchConfig(): Promise<ServerConfig> {
   return request<ServerConfig>("/api/config");
 }
@@ -817,7 +853,10 @@ export type AuditAction =
   | "stage.remove"
   | "stage.close"
   | "stage.open"
-  | "stage.edit";
+  | "stage.edit"
+  | "webhook.create"
+  | "webhook.delete"
+  | "webhook.regenerate";
 
 /** Uma linha do registro de moderação (os nomes são os de quando aconteceu). */
 export interface AuditEntry {

@@ -25,7 +25,9 @@
     "tauri:dev": "cd tauri && cargo tauri dev --config tauri.dev.conf.json",
     "tauri:build": "cd tauri && cargo tauri build",
     "check:secrets": "node scripts/check-secrets.mjs",
-    "vapid:generate": "node scripts/generate-vapid.mjs"
+    "check:motion": "node scripts/check-motion.mjs",
+    "vapid:generate": "node scripts/generate-vapid.mjs",
+    "test:server": "npm test -w server --"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

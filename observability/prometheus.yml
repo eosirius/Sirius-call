@@ -1,0 +1,18 @@
+# Exemplo de configuração do Prometheus para o Sirius-call.
+# O servidor expõe GET /metrics SÓ com METRICS_TOKEN definido, e só abre com `Authorization: Bearer <token>`.
+# Troque o endereço e o token (arquivo à parte, nunca no repositório).
+global:
+  scrape_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: sirius-call
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/sirius-metrics-token   # um arquivo com só o valor de METRICS_TOKEN
+    static_configs:
+      - targets: ["sirius-call.onrender.com"]

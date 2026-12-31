@@ -233,6 +233,7 @@ export async function deleteChannel(
     if (group.channels.length <= 1) return fail("last-channel");
 
     group.channels = group.channels.filter((c) => c.id !== channelId);
+    if (group.webhooks) group.webhooks = group.webhooks.filter((w) => w.channelId !== channelId); // os webhooks do canal morrem com ele
     pushAudit(data, group, { at: now, action: "channel.delete", actorId, detail: channel.name });
     return ok({ roomName: channelRoomName(channelId) });
   });

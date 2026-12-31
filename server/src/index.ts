@@ -18,6 +18,7 @@ import { createSmsSender } from "./mail/sms.js";
 import { friendsRouter } from "./routes/friends.js";
 import { groupsRouter } from "./routes/groups.js";
 import { chatRouter } from "./routes/chat.js";
+import { webhooksRouter } from "./routes/webhooks.js";
 import { searchRouter } from "./routes/search.js";
 import { chatMediaRouter } from "./routes/chatMedia.js";
 import { stickersRouter } from "./routes/stickers.js";
@@ -26,6 +27,11 @@ import { invitesRouter } from "./routes/invites.js";
 import { activityRouter } from "./routes/activity.js";
 import { profileRouter } from "./routes/profile.js";
 import { securityHeaders } from "./middleware/securityHeaders.js";
+import { configureAlerts, installProcessHandlers, reportError } from "./observability/alerts.js";
+import { healthHandlers, metricsHandler, observeRequests, routeLabel } from "./observability/http.js";
+import { configureLogging, installConsoleBridge } from "./observability/logger.js";
+import { addGauge } from "./observability/metrics.js";
+import { getChatHub } from "./chat/hub.js";
 import { callsRouter, startCallSweeper } from "./routes/calls.js";
 import { roomsRouter } from "./routes/rooms.js";
 import { tokenRouter } from "./routes/token.js";
@@ -46,6 +52,11 @@ import { openPgPhotoStore } from "./profile/photoStorePg.js";
 import { getRoomSnapshot, logLiveKitDiagnostics } from "./services/livekit.js";
 import { type DbStore, initDatabase, initPgDatabase } from "./storage/database.js";
 import { connectPostgres, describeDatabase, ensureSchema, explainDbError, withTimeout } from "./storage/sql.js";
+
+// Log estruturado e aviso de erro: valem para tudo o que vem abaixo (inclusive o console.log antigo, que vira uma linha JSON em produção).
+configureLogging({ level: env.observability.logLevel, format: env.observability.logFormat });
+installConsoleBridge();
+configureAlerts({ webhookUrl: env.observability.errorWebhookUrl, service: "sirius-call" });
 
 // Onde ficam os dados, antes de aceitar qualquer pedido: no Postgres (com DATABASE_URL) ou em arquivos.
 // Se o banco configurado não responder, paramos com erro em vez de cair para arquivos, o que esconderia a perda de dados.
@@ -121,6 +132,8 @@ setInterval(() => void pruneAuthCodes(db).catch(() => 0), 60 * 60 * 1000).unref(
 
 const app = express();
 app.disable("x-powered-by");
+// Primeiro de tudo: dá um id a cada pedido (X-Request-Id), mede e registra o acesso.
+app.use(observeRequests());
 app.use(securityHeaders);
 
 // Atrás de um proxy (Render), o IP real vem num cabeçalho. Só confiamos nele se o dono configurar.
@@ -132,6 +145,20 @@ app.use(express.json({ limit: "10kb" }));
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
+
+// Saúde e métricas para o Render, o Grafana e quem monitora. /healthz = vivo; /readyz = banco ok e não encerrando;
+// /metrics (formato Prometheus) só existe com METRICS_TOKEN e só abre com `Authorization: Bearer <token>`.
+let ready = true;
+const health = healthHandlers({
+  ping: async () => {
+    if (pool) await pool.query("select 1");
+  },
+  isReady: () => ready,
+});
+app.get("/healthz", health.live);
+app.get("/readyz", health.ready);
+app.get("/metrics", metricsHandler(env.observability.metricsToken));
+addGauge("sirius_sse_connections", "Conexões de tempo real (chat) abertas agora.", () => getChatHub().size());
 
 // O client pergunta isto para saber como saem os códigos de e-mail/SMS e quais botões de baixar o app mostrar.
 app.get("/api/config", (_req, res) => {
@@ -173,6 +200,7 @@ app.use("/api/groups", requireSession, groupsRouter);
 app.use("/api/chat-media", chatMediaRouter);
 app.use("/api/stickers", requireSession, stickersRouter);
 app.use("/api/chat", requireSession, chatRouter);
+app.use("/api/webhooks", webhooksRouter); // sem sessão: o endereço secreto é a credencial
 app.use("/api/search", requireSession, searchRouter);
 app.use("/api/token", requireSession, tokenRouter);
 app.use("/api/rooms", requireSession, roomsRouter);
@@ -197,9 +225,15 @@ app.use((_req, res) => {
 });
 
 // Tratamento central de erros: o detalhe vai para o log, o cliente recebe uma mensagem genérica.
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Erro no servidor:", err);
+app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+  void reportError(err, { kind: "http", route: routeLabel(req, 500), method: req.method });
   res.status(500).json({ error: "Erro interno do servidor." });
+});
+
+// O que escapar de tudo (promessa sem tratamento, exceção): registra e avisa; a exceção termina as gravações e reinicia limpo.
+installProcessHandlers(async () => {
+  await db.flush();
+  await messages.flush();
 });
 
 const server = app.listen(env.port, () => {
@@ -225,6 +259,7 @@ let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  ready = false; // /readyz passa a responder 503: o balanceador para de mandar pedidos novos
   console.log(`${signal} recebido: finalizando gravações...`);
   server.close();
   const timeout = setTimeout(() => process.exit(1), 10_000);

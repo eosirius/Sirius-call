@@ -1,5 +1,6 @@
 import { useSettings } from "../../hooks/useSettings";
 import { BACKDROPS, BASIC_THEMES, isBasicTheme, THEMES } from "../../lib/theme/themes";
+import AccessibilitySection from "./AccessibilitySection";
 import DensitySection from "./DensitySection";
 import ThemePreview from "./ThemePreview";
 
@@ -153,6 +154,7 @@ export default function AppearanceTab() {
       )}
     </section>
     <DensitySection />
+    <AccessibilitySection />
     </>
   );
 }

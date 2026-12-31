@@ -1,12 +1,15 @@
 const STORAGE_KEY = "discord-lite:sound-settings";
 
-/** O "jeito" dos efeitos: o padrão (sinos de cristal), suave e discreto, ou grave. */
-export type SoundProfile = "default" | "soft" | "deep";
+/** O pacote de sons: Espacial (padrão, sinos de cristal), Suave, Grave, Retrô, Minimalista ou Nenhum. */
+export type SoundProfile = "default" | "soft" | "deep" | "retro" | "minimal" | "none";
 
 export const SOUND_PROFILES: { id: SoundProfile; name: string; description: string }[] = [
-  { id: "default", name: "Padrão", description: "Sinos de cristal, claros e alegres." },
+  { id: "default", name: "Espacial", description: "Sinos de cristal, claros e brilhantes, com um eco curtinho. É o som do Sirius-call." },
   { id: "soft", name: "Suave e discreto", description: "Bem baixinho, curto e sem eco: quase um toque. Ótimo para não chamar atenção." },
   { id: "deep", name: "Grave", description: "Mais graves e redondos, com o corpo de uma nota baixa. Soma bem com fones e caixas de som." },
+  { id: "retro", name: "Retrô", description: "Bips de videogame antigo (8 bits): secos, rápidos e divertidos." },
+  { id: "minimal", name: "Minimalista", description: "Só um toquinho curto por evento, sem melodia. Avisa e sai da frente." },
+  { id: "none", name: "Nenhum", description: "Silêncio: nenhum efeito e nenhum som de notificação, mesmo com eles ligados." },
 ];
 
 /** Escolhas dos efeitos sonoros (entrar, sair, mutar, compartilhar) e do som de notificação. */
@@ -29,7 +32,7 @@ function clampVolume(value: unknown): number {
 }
 
 function asProfile(value: unknown): SoundProfile {
-  return value === "soft" || value === "deep" || value === "default" ? value : DEFAULT_SOUND_SETTINGS.profile;
+  return value === "soft" || value === "deep" || value === "default" || value === "retro" || value === "minimal" || value === "none" ? value : DEFAULT_SOUND_SETTINGS.profile;
 }
 
 /** Lê as escolhas salvas. Qualquer dado estranho cai de volta no padrão. */
