@@ -1,89 +1,57 @@
-import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
-import { SearchIcon, UsersIcon } from "../icons";
-import { StarMark } from "../Logo";
-import ChannelStrip from "./ChannelStrip";
-import ConstellationMenu from "./ConstellationMenu";
+import type { Group } from "../../lib/api";
+import GroupIcon from "../groups/GroupIcon";
+import { MenuIcon, SearchIcon, UsersIcon } from "../icons";
 
 interface TopBarProps {
-  user: AuthUser;
-  groups: Group[] | null;
   viewed: Group | null;
-  currentRoom?: string;
-  quickRoom?: { name: string; participants: Participant[] };
-  busy: boolean;
-  onView: (groupId: string) => void;
-  onAddGroup: () => void;
-  onQuickRoom: () => void;
-  onInvite: (group: Group) => void;
-  onEdit: (group: Group) => void;
-  onManageMembers: (group: Group) => void;
-  onChanged: () => Promise<void>;
-  onJoinChannel: (channel: Channel) => void;
+  /** Quantas mensagens e avisos esperam (a bolinha do botão da gaveta). */
+  attention: number;
+  onOpenDrawer: () => void;
   onOpenPalette: () => void;
   onToggleMembers: () => void;
   membersOpen: boolean;
 }
 
 const iconButton =
-  "flex h-9 w-9 items-center justify-center rounded-full text-gray-300 outline-none transition hover:bg-surface-700 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink";
+  "relative flex h-10 w-10 items-center justify-center rounded-full text-gray-300 outline-none transition hover:bg-surface-700 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink";
 
 /**
- * O horizonte, no alto da tela (só no celular; no computador a barra lateral faz esse papel). Uma linha só, para sobrar
- * espaço à chamada e nada ficar empilhado: a estrela, o seletor da constelação (a figura; toque para trocar de
- * constelação ou gerir a atual), a faixa rolável de canais de voz e os atalhos de membros e busca.
+ * O cabeçalho do celular (no computador a barra lateral faz esse papel). Como no Discord mobile, as constelações e os canais
+ * (salas de voz e de texto) NÃO ficam aqui: moram na gaveta que abre pelo botão da esquerda ou deslizando da borda. Aqui só
+ * há o botão da gaveta, a constelação atual e os atalhos de membros e busca.
  */
 export default function TopBar(props: TopBarProps) {
-  const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
+  const { viewed, attention } = props;
   return (
-    <header className="relative z-20 mx-2 mt-2 shrink-0 rounded-2xl bg-surface-800/75 px-2 py-1 panel md:hidden">
-      <div className="flex items-center gap-1.5">
-        <span className="flex shrink-0 items-center px-1" title="Sirius-call">
-          <StarMark className="h-6 w-6" />
-          <span className="sr-only">Sirius-call</span>
-        </span>
+    <header className="relative z-20 mx-2 mt-2 flex shrink-0 items-center gap-1 rounded-2xl bg-surface-800/75 px-1.5 py-1 panel md:hidden">
+      <button type="button" onClick={props.onOpenDrawer} aria-label="Abrir constelações e canais" title="Constelações e canais" className={iconButton}>
+        <MenuIcon className="h-5 w-5" />
+        {attention > 0 && (
+          <span aria-hidden="true" className="absolute right-1 top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
+            {attention > 99 ? "99+" : attention}
+          </span>
+        )}
+        {attention > 0 && <span className="sr-only">{attention === 1 ? "1 novidade" : `${attention} novidades`}</span>}
+      </button>
 
-        <div className="shrink-0">
-          <ConstellationMenu
-            groups={groups}
-            viewed={viewed}
-            user={user}
-            onView={props.onView}
-            onAddGroup={props.onAddGroup}
-            onQuickRoom={props.onQuickRoom}
-            onInvite={props.onInvite}
-            onEdit={props.onEdit}
-            onManageMembers={props.onManageMembers}
-            onChanged={props.onChanged}
-            compact
-          />
-        </div>
+      <button type="button" onClick={props.onOpenDrawer} aria-label="Trocar de constelação ou canal" className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ink">
+        {viewed ? <GroupIcon groupId={viewed.id} icon={viewed.icon} glyphClassName="h-5 w-5" boxClassName="h-7 w-7" /> : null}
+        <span className="min-w-0 truncate text-sm font-semibold text-ink">{viewed ? viewed.name : "Sirius-call"}</span>
+      </button>
 
-        <ChannelStrip
-          group={viewed}
-          currentRoom={currentRoom}
-          quickRoom={quickRoom}
-          disabled={busy}
-          onJoinChannel={props.onJoinChannel}
-          onChanged={props.onChanged}
-          className="min-w-0 flex-1"
-        />
-
-        <div className="ml-auto flex shrink-0 items-center">
-          <button
-            type="button"
-            onClick={props.onToggleMembers}
-            aria-label={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"}
-            aria-pressed={props.membersOpen}
-            title={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"}
-            className={iconButton}
-          >
-            <UsersIcon className="h-5 w-5" />
-          </button>
-          <button type="button" onClick={props.onOpenPalette} aria-label="Buscar e comandos" title="Buscar e comandos" className={iconButton}>
-            <SearchIcon className="h-5 w-5" />
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        onClick={props.onToggleMembers}
+        aria-label={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"}
+        aria-pressed={props.membersOpen}
+        title={props.membersOpen ? "Esconder lista de membros" : "Mostrar lista de membros"}
+        className={iconButton}
+      >
+        <UsersIcon className="h-5 w-5" />
+      </button>
+      <button type="button" onClick={props.onOpenPalette} aria-label="Buscar e comandos" title="Buscar e comandos" className={iconButton}>
+        <SearchIcon className="h-5 w-5" />
+      </button>
     </header>
   );
 }

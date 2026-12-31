@@ -7,6 +7,9 @@
 /** Quanto tempo uma janela ou menu leva para sair (ms). Tem que ser igual ao da saída em CSS (`--ui-exit`). */
 export const EXIT_MS = 160;
 
+/** Tempo máximo que o app pode ficar esmaecido por `fadeOutApp` se a tela nova não limpar (ms). */
+export const LEAVING_SAFETY_MS = 900;
+
 /** As animações de interface estão valendo agora? (false = tudo entra e sai na hora, sem esperar a saída terminar.) */
 export function uiMotionEnabled(): boolean {
   if (typeof document === "undefined") return false;
@@ -23,8 +26,8 @@ export function uiMotionEnabled(): boolean {
 export function fadeOutApp(ms = 200): Promise<void> {
   if (!uiMotionEnabled()) return Promise.resolve();
   document.documentElement.classList.add("ui-leaving");
-  // Rede de segurança: se a tela nova não chegar a limpar isto, o app não fica invisível.
-  window.setTimeout(clearLeaving, 4000);
+  // Rede de segurança: se a tela nova não chegar a limpar isto, o app não fica invisível (curta: 4 s de janela preta é bug).
+  window.setTimeout(clearLeaving, LEAVING_SAFETY_MS);
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 

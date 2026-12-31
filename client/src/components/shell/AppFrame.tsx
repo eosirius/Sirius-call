@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useChat } from "../../hooks/useChat";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useChat, useTotalUnread } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
 import { useChannelSwitchShortcut } from "../../hooks/useChannelSwitchShortcut";
 import { useToast } from "../../hooks/useToast";
@@ -43,7 +43,8 @@ import CommandPalette, { type SearchHandlers } from "./CommandPalette";
 import MembersPanel from "./MembersPanel";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
-import { takeRoomSwitch } from "../../lib/motion/ui";
+import { opensDrawer } from "../../lib/shell/drawer";
+import { clearLeaving, takeRoomSwitch } from "../../lib/motion/ui";
 
 const MEMBERS_OPEN_KEY = "discord-lite:members-open";
 
@@ -122,8 +123,14 @@ interface AppFrameProps {
  */
 export default function AppFrame(props: AppFrameProps) {
   const { user, groups, viewed, onOpenSettings, onView, onJoinChannel } = props;
-  // Vindo de uma troca de sala, o quadro entra direto (o fade de entrada começa invisível e deixava a janela preta).
-  const [fadeIn] = useState(() => !takeRoomSwitch());
+  // Dentro da chamada o quadro NUNCA entra com fade: o fade começa invisível e, se a tela demora a pintar (a sala conecta
+  // enquanto isso), a janela inteira ficava preta por segundos. Só o lobby (sem sala) entra com fade.
+  const [fadeIn] = useState(() => {
+    const switched = takeRoomSwitch();
+    return !switched && !props.currentRoom;
+  });
+  // Qualquer quadro que nasce limpa um esmaecimento de saída que tenha sobrado (rede de segurança além do tempo limite).
+  useEffect(() => clearLeaving(), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // A lista lateral de membros (fixa no computador). O painel de tripulação com abas (em chamada, banidos, registro) abre por cima dela.
   const [membersOpen, setMembersOpen] = useState(loadMembersOpen);
@@ -143,6 +150,10 @@ export default function AppFrame(props: AppFrameProps) {
   const firstRun = useFirstRun();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  // No celular a barra lateral é uma gaveta (constelações, salas de voz e canais de texto, como no Discord mobile).
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerTouch = useRef<{ x: number; y: number } | null>(null);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   useShortcutsHelpKey(useCallback(() => setShortcutsOpen(true), []));
 
   // O que a busca já traz escrito: vazio no Ctrl+K, `em:canal ` no Ctrl+Shift+F.
@@ -498,8 +509,38 @@ export default function AppFrame(props: AppFrameProps) {
     [viewGroup, openChat, chatStore, friends.enabled, messageMember]
   );
 
+  // A gaveta fecha sozinha quando a pessoa escolhe algo nela (um chat, uma sala, uma tela de Amigos) e com Esc.
+  useEffect(() => setDrawerOpen(false), [openChannelId, currentRoom, showHome, homeView]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
+  // Quem está esperando: mensagens novas dos canais e avisos de amigos (a bolinha do botão da gaveta).
+  const attention = useTotalUnread() + (friends.overview?.attention ?? 0);
+  // Ação da gaveta que abre outra coisa: a gaveta fecha antes.
+  const thenClose = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => {
+    setDrawerOpen(false);
+    fn(...args);
+  };
+
   return (
-    <div className={`${fadeIn ? "ui-page " : ""}relative flex h-full overflow-hidden`}>
+    <div
+      className={`${fadeIn ? "ui-page " : ""}relative flex h-full overflow-hidden`}
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        drawerTouch.current = t ? { x: t.clientX, y: t.clientY } : null;
+      }}
+      onTouchEnd={(e) => {
+        const start = drawerTouch.current;
+        const t = e.changedTouches[0];
+        drawerTouch.current = null;
+        if (start && t && !drawerOpen && opensDrawer(start.x, t.clientX - start.x, t.clientY - start.y)) setDrawerOpen(true);
+      }}
+    >
       <Sidebar
         user={user}
         groups={groups}
@@ -508,39 +549,30 @@ export default function AppFrame(props: AppFrameProps) {
         quickRoom={props.quickRoom}
         busy={props.busy}
         onView={viewGroup}
-        onAddGroup={actions.openAddGroup}
-        onQuickRoom={actions.openQuickRoom}
-        onInvite={setInvitingTo}
-        onEdit={setEditing}
-        onManageMembers={() => setManaging(true)}
+        onAddGroup={thenClose(actions.openAddGroup)}
+        onQuickRoom={thenClose(actions.openQuickRoom)}
+        onInvite={thenClose(setInvitingTo)}
+        onEdit={thenClose(setEditing)}
+        onManageMembers={thenClose(() => setManaging(true))}
         onChanged={props.refresh}
-        onJoinChannel={onJoinChannel}
-        onOpenPalette={actions.openPalette}
-        onOpenNotifications={() => setNotificationsOpen(true)}
-        onToggleMembers={actions.toggleMembers}
+        onJoinChannel={thenClose(onJoinChannel)}
+        onOpenPalette={thenClose(actions.openPalette)}
+        onOpenNotifications={thenClose(() => setNotificationsOpen(true))}
+        onToggleMembers={thenClose(actions.toggleMembers)}
         membersOpen={membersOpen}
-        onToggleFriends={actions.toggleFriends}
-        home={showHome ? { view: homeView, openChannelId: directId, onView: openHomeView, onOpenDirect: openChat, onLeave: leaveHome } : null}
-        onOpenSettings={onOpenSettings}
+        onToggleFriends={thenClose(actions.toggleFriends)}
+        home={showHome ? { view: homeView, openChannelId: directId, onView: openHomeView, onOpenDirect: openChat, onLeave: thenClose(leaveHome) } : null}
+        onOpenSettings={thenClose(onOpenSettings)}
         onLogout={onLogout}
+        drawerOpen={drawerOpen}
+        onCloseDrawer={closeDrawer}
       />
 
       <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <TopBar
-          user={user}
-          groups={groups}
           viewed={viewed}
-          currentRoom={currentRoom}
-          quickRoom={props.quickRoom}
-          busy={props.busy}
-          onView={viewGroup}
-          onAddGroup={actions.openAddGroup}
-          onQuickRoom={actions.openQuickRoom}
-          onInvite={setInvitingTo}
-          onEdit={setEditing}
-          onManageMembers={() => setManaging(true)}
-          onChanged={props.refresh}
-          onJoinChannel={onJoinChannel}
+          attention={attention}
+          onOpenDrawer={() => setDrawerOpen(true)}
           onOpenPalette={actions.openPalette}
           onToggleMembers={actions.toggleMembers}
           membersOpen={membersOpen}

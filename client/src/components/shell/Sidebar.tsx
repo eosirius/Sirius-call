@@ -1,4 +1,4 @@
-import { Fragment, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useChat, useUnread } from "../../hooks/useChat";
 import { useAchievements } from "../../hooks/useAchievements";
 import { useUnreadNotifications } from "../../hooks/useNotificationCenter";
@@ -7,6 +7,7 @@ import { createChannel, type AuthUser, type Channel, type Group, type Participan
 import { categorySections, textRowTitle, voiceChannels } from "../../lib/channels";
 import { useCollapsedCategories } from "../../hooks/useCollapsedCategories";
 import { can } from "../../lib/roles";
+import { closesDrawer, DRAWER_CLASS } from "../../lib/shell/drawer";
 import { formatSpan } from "../../lib/moderation";
 import Avatar from "../Avatar";
 import type { HomeView } from "../../lib/friends/home";
@@ -52,6 +53,9 @@ interface SidebarProps {
   onOpenSettings: (tab?: SettingsTabId) => void;
   /** Só no lobby: mostra o botão de sair da conta. */
   onLogout?: () => void;
+  /** No celular a barra vira uma gaveta que desliza da esquerda (no computador estes dois são ignorados). */
+  drawerOpen?: boolean;
+  onCloseDrawer?: () => void;
 }
 
 const railButton =
@@ -152,7 +156,7 @@ function TextChannelRow({ group, channel, onMenu, collapsed = false }: { group: 
 
 /**
  * A barra lateral do computador (a partir de md): a constelação no alto, os atalhos e as constelações numa coluna de ícones,
- * as salas de voz e os canais de texto, e quem sou eu embaixo. No celular quem faz esse papel é a TopBar.
+ * as salas de voz e os canais de texto, e quem sou eu embaixo. No celular ela vira uma gaveta que desliza da esquerda (abre pelo botão da TopBar ou deslizando da borda), igual ao Discord mobile.
  */
 export default function Sidebar(props: SidebarProps) {
   const { user, groups, viewed, currentRoom, quickRoom, busy } = props;
@@ -166,9 +170,34 @@ export default function Sidebar(props: SidebarProps) {
   const collapsedIds = useCollapsedCategories();
   const canCreate = viewed !== null && can(viewed, "channels.create");
   const inCall = currentRoom !== undefined;
+  const drawerOpen = props.drawerOpen ?? false;
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   return (
-    <aside aria-label="Navegação" className="relative z-20 m-3 mr-0 hidden w-[19.5rem] shrink-0 rounded-2xl bg-surface-800/90 panel md:flex">
+    <>
+    {/* Fundo escuro da gaveta (só no celular): tocar nele fecha. */}
+    <div
+      aria-hidden="true"
+      onClick={props.onCloseDrawer}
+      className={`fixed inset-0 z-30 bg-black/60 transition-opacity duration-200 md:hidden ${drawerOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+    />
+    <aside
+      aria-label="Navegação"
+      data-drawer={drawerOpen ? "open" : "closed"}
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+      }}
+      onTouchEnd={(e) => {
+        const start = touchStart.current;
+        const t = e.changedTouches[0];
+        touchStart.current = null;
+        if (drawerOpen && start && t && closesDrawer(t.clientX - start.x, t.clientY - start.y)) props.onCloseDrawer?.();
+      }}
+      className={`fixed inset-y-0 left-0 z-40 flex ${DRAWER_CLASS} shrink-0 rounded-r-2xl bg-surface-800 panel transition-[transform,visibility] duration-200 ease-out ${
+        drawerOpen ? "visible translate-x-0" : "invisible -translate-x-full"
+      } md:visible md:relative md:inset-auto md:z-20 md:m-3 md:mr-0 md:w-[19.5rem] md:translate-x-0 md:rounded-2xl md:bg-surface-800/90 md:transition-none`}
+    >
       {/* coluna de ícones */}
       <nav aria-label="Atalhos" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-surface-600/50 py-3">
         <span className="mb-2 flex h-10 w-10 items-center justify-center" title="Sirius-call">
@@ -469,5 +498,6 @@ export default function Sidebar(props: SidebarProps) {
       </div>
       {channelMenu.element}
     </aside>
+    </>
   );
 }

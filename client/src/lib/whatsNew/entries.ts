@@ -18,6 +18,12 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     title: "Novidades de 31 de dezembro",
     groups: [
       {
+        title: "No celular",
+        items: [
+          "O celular ficou igual ao Discord mobile: as constelações, as salas de voz e os canais de texto ficam numa gaveta que abre pelo botão ☰ ou deslizando da borda esquerda da tela.",
+        ],
+      },
+      {
         title: "No chat",
         items: [
           "Em Configurações → Temas dá para escolher Ctrl+Enter para enviar (o Enter só quebra a linha).",
