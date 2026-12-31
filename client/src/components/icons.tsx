@@ -384,3 +384,17 @@ export const DataSaverIcon = (p: IconProps) => (
     <path d="M19 20V4" />
   </Svg>
 );
+
+export const ClockIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </Svg>
+);
+
+export const HourglassIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6 3h12M6 21h12" />
+    <path d="M7.5 3c0 5 4.5 6 4.5 9s-4.5 4-4.5 9M16.5 3c0 5-4.5 6-4.5 9s4.5 4 4.5 9" />
+  </Svg>
+);

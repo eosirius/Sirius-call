@@ -12,6 +12,7 @@ import Avatar from "../Avatar";
 import Badge from "../Badge";
 import StatusDot, { STATUS_LABEL } from "../friends/StatusDot";
 import FriendAction from "../friends/FriendAction";
+import { TimeoutBadge } from "./TimeoutControl";
 import ProfileCard from "../profile/ProfileCard";
 import { CrownIcon, MessageIcon, UsersIcon } from "../icons";
 
@@ -233,6 +234,7 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                               </span>
                               {m.role === "owner" && <CrownIcon className="h-4 w-4 shrink-0 text-accent-hover" />}
                               <Badge badge={m.badge} compact />
+                              <TimeoutBadge until={m.timeoutUntil} />
                             </span>
                             {(m.status === "in-call" || m.role === "moderator") && (
                               <span className="block truncate text-xs text-gray-400">

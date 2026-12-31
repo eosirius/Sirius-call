@@ -4,7 +4,7 @@ import SkeletonRows from "../Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useChannelChat, useChat, useChatConnection, useJumpRequest, useTyping } from "../../hooks/useChat";
 import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
-import { createChatThread, sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
+import { ApiError, createChatThread, HELD_STATUS, sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
 import { isThreadArchived, repliesLabel, threadKey } from "../../lib/chat/threads";
 import { can, nameColorClass } from "../../lib/roles";
 import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
@@ -21,6 +21,7 @@ import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
 import MentionPicker from "./MentionPicker";
 import PinnedPanel from "./PinnedPanel";
+import { SlowmodeNotice, TimeoutNotice } from "./ModerationNotices";
 import ThreadList from "./ThreadList";
 import MessageReactions, { QUICK_REACTIONS } from "./MessageReactions";
 import ReactionPicker from "./ReactionPicker";
@@ -431,6 +432,11 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Aviso que não é erro (mensagem retida para revisão do AutoMod).
+  const [info, setInfo] = useState<string | null>(null);
+  // Modo lento: a hora em que esta pessoa pode enviar de novo (só para a tela; quem decide é o servidor).
+  const [slowUntil, setSlowUntil] = useState(0);
+  const [, setClockBump] = useState(0);
   const [newBelow, setNewBelow] = useState(false);
   // Foto ou vídeo escolhido, esperando o envio (com a legenda que estiver no campo de texto).
   const [staged, setStaged] = useState<(PreparedMedia & { name: string; previewUrl: string }) | null>(null);
@@ -457,9 +463,23 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const maySend = !group || can(group, "chat.send");
   const mayAttach = !group || can(group, "chat.attach");
   const mayReact = !group || can(group, "chat.react");
+  // Moderação: modo lento do canal e timeout da pessoa (quem modera mensagens não passa por modo lento).
+  const slowmodeMs = group?.channels.find((c) => c.id === channelId)?.slowmodeMs ?? 0;
+  const slowExempt = !group || can(group, "messages.moderate");
+  const slowmodeOn = slowmodeMs > 0 && !slowExempt;
+  const slowActive = slowmodeOn && slowUntil > Date.now();
+  const timeoutUntil = group?.myTimeoutUntil ?? null;
+  const inTimeout = timeoutUntil !== null && timeoutUntil > Date.now();
   const textOnly = restriction === "text-only";
   const noFiles = textOnly || !mayAttach;
   const blocked = restriction === "blocked" || !maySend;
+  // Ao fim do timeout ou da espera do modo lento a tela se atualiza sozinha (um único temporizador, não um relógio por segundo).
+  useEffect(() => {
+    const ends = [timeoutUntil ?? 0, slowmodeOn ? slowUntil : 0].filter((t) => t > Date.now());
+    if (ends.length === 0) return;
+    const id = setTimeout(() => setClockBump((n) => n + 1), Math.max(50, Math.min(...ends) - Date.now() + 30));
+    return () => clearTimeout(id);
+  }, [timeoutUntil, slowmodeOn, slowUntil]);
   const fileInput = useRef<HTMLInputElement>(null);
   const pickerBox = useRef<HTMLDivElement>(null);
   const stagedUrl = useRef<string | null>(null);
@@ -733,7 +753,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
 
   async function submit(media: (PreparedMedia & { name: string; previewUrl: string }) | null = staged) {
     const body = draft.trim();
-    if ((!body && !media) || sending) return;
+    if ((!body && !media) || sending || slowActive || inTimeout) return;
     if (body.length > MAX_CHARS) {
       setError(`A mensagem passa de ${MAX_CHARS} caracteres.`);
       return;
@@ -753,8 +773,17 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       setCaret(0);
       lastTypingPing.current = 0;
       stickToBottom.current = true;
+      if (slowmodeOn) setSlowUntil(Date.now() + slowmodeMs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível enviar a mensagem.");
+      if (err instanceof ApiError && err.status === HELD_STATUS) {
+        // AutoMod: conta nova, a mensagem foi para a revisão dos moderadores. Não é erro: limpa o campo e avisa.
+        setInfo(err.message);
+        setReplyTo(null);
+        setDraft("");
+        setCaret(0);
+      } else {
+        setError(err instanceof Error ? err.message : "Não foi possível enviar a mensagem.");
+      }
       setProgress(null);
     } finally {
       setSending(false);
@@ -763,7 +792,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   }
 
   async function submitSticker(id: string) {
-    if (sending) return;
+    if (sending || slowActive || inTimeout) return;
     if (textOnly) {
       setError("Figurinhas só depois de a pessoa aceitar a solicitação de mensagem.");
       return;
@@ -775,6 +804,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       setReplyTo(null);
       stickToBottom.current = true;
       setPickerOpen(false);
+      if (slowmodeOn) setSlowUntil(Date.now() + slowmodeMs);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível enviar a figurinha.");
     } finally {
@@ -1014,7 +1044,8 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           {notice ?? <p className="rounded-lg bg-surface-800 px-3 py-2 text-center text-sm text-gray-300">Você não tem permissão para enviar mensagens neste canal.</p>}
         </div>
       )}
-      {!blocked && (
+      {!blocked && inTimeout && timeoutUntil !== null && <TimeoutNotice until={timeoutUntil} />}
+      {!blocked && !inTimeout && (
       <form
         className="relative border-t border-surface-600/60 p-2"
         onSubmit={(e) => {
@@ -1038,6 +1069,12 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             {error}
           </p>
         )}
+        {info && (
+          <p role="status" className="mb-1.5 rounded bg-accent/10 px-2 py-1 text-xs text-accent">
+            {info}
+          </p>
+        )}
+        {slowmodeOn && <SlowmodeNotice intervalMs={slowmodeMs} until={slowUntil} />}
         {replyTo && (
           <div className="mb-2 flex items-center gap-2 rounded-xl bg-surface-700 px-3 py-1.5">
             <ReplyIcon className="h-4 w-4 shrink-0 text-accent" />
@@ -1158,6 +1195,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
               setCaret(e.target.selectionStart ?? e.target.value.length);
               setMentionIndex(0);
               if (error) setError(null);
+              if (info) setInfo(null);
               if (e.target.value.trim().length > 0) pingTyping();
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
@@ -1202,7 +1240,7 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
           </button>
           <button
             type="submit"
-            disabled={sending || (draft.trim().length === 0 && !staged) || remaining < 0}
+            disabled={sending || slowActive || (draft.trim().length === 0 && !staged) || remaining < 0}
             aria-label="Enviar mensagem"
             title="Enviar (Enter)"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-surface-900 outline-none transition hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-ink disabled:cursor-not-allowed disabled:opacity-40"

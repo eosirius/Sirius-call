@@ -5,6 +5,7 @@ import { subjectOfIdentity } from "../profile/activity.js";
 import { getPublicProfile } from "../profile/profile.js";
 import type { DbStore } from "../storage/database.js";
 import { channelRoomName } from "./groups.js";
+import { activeTimeout } from "./moderation.js";
 import { nicknameOf } from "./nicknames.js";
 import { fail, ok, type GroupResult } from "./result.js";
 import { can, outranks, rankOf, standingOf, type Role } from "./roles.js";
@@ -52,6 +53,10 @@ export interface MemberView {
   canDisconnect: boolean;
   /** Quem pediu pode BANIR esta pessoa (só contas, e com nível maior). */
   canBan: boolean;
+  /** Até quando esta pessoa está em timeout (ms), ou null. Todos veem (é o ⏱ ao lado do nome). */
+  timeoutUntil: number | null;
+  /** Quem pediu pode pôr esta pessoa em timeout (ou tirar). */
+  canTimeout: boolean;
   /** Quem pediu (o Comandante) pode passar o comando a esta pessoa (só contas). */
   canTransfer: boolean;
   /** Quem pediu pode mudar o cargo desta pessoa (só o Comandante, e só de contas). */
@@ -122,6 +127,8 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
       canKick: below && can(actorRole, "members.kick"),
       canDisconnect: below && can(actorRole, "calls.disconnect"),
       canBan: below && !guest && can(actorRole, "members.ban"),
+      timeoutUntil: activeTimeout(group, id, Date.now())?.until ?? null,
+      canTimeout: below && can(actorRole, "members.timeout"),
       canTransfer: id !== actorId && !guest && can(actorRole, "owner.transfer"),
       canSetRole: below && actorRole?.role === "owner" && !guest,
     });

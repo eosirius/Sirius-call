@@ -188,6 +188,59 @@ export interface ChannelRecord {
   id: string;
   name: string;
   createdAt: number;
+  /** Modo lento: intervalo mínimo (ms) entre mensagens de cada pessoa neste canal. Sem o campo ou 0 = desligado. */
+  slowmodeMs?: number;
+}
+
+/** Uma pessoa em "timeout" na constelação: sem escrever, reagir nem entrar em chamadas até `until`. */
+export interface TimeoutRecord {
+  /** Quando acaba (ms). */
+  until: number;
+  /** Quem aplicou (id da pessoa, ou "automod"). */
+  by: string;
+  at: number;
+  reason: string | null;
+}
+
+export type AutomodRuleType = "words" | "links" | "spam" | "mentions" | "new-users";
+/** O que fazer quando a regra pega: apagar (a mensagem nem chega a sair), só avisar no registro ou dar timeout. */
+export type AutomodAction = "delete" | "alert" | "timeout";
+
+/** Uma regra do AutoMod (uma por tipo). Os campos que valem dependem do tipo (groups/automod.ts). */
+export interface AutomodRuleRecord {
+  type: AutomodRuleType;
+  enabled: boolean;
+  action: AutomodAction;
+  /** Duração do timeout (ms), quando `action` é "timeout". */
+  durationMs?: number;
+  /** words: as palavras (sem acento e em minúsculas; `*` vale por qualquer sequência de letras). */
+  words?: string[];
+  /** links: os domínios permitidos (sem eles, todo link é barrado). */
+  allowedDomains?: string[];
+  /** spam: quantas mensagens... */
+  count?: number;
+  /** ...em quantos segundos. */
+  windowSec?: number;
+  /** mentions: o máximo de menções por mensagem. */
+  max?: number;
+  /** new-users: contas com menos horas que isso têm as mensagens retidas para revisão. */
+  hours?: number;
+}
+
+/** Mensagem de conta nova retida para um moderador aprovar ou recusar. */
+export interface HeldMessageRecord {
+  id: string;
+  at: number;
+  authorId: string;
+  authorName: string;
+  channelId: string;
+  channelName: string;
+  body: string;
+}
+
+export interface AutomodRecord {
+  rules: AutomodRuleRecord[];
+  held: HeldMessageRecord[];
 }
 
 export interface GroupRecord {
@@ -232,6 +285,10 @@ export interface GroupRecord {
   roleAssignments?: Record<string, string[]>;
   /** O que TODOS os membros podem (o "@todos" do editor de cargos). Sem o campo = o padrão (groups/roles.ts, MEMBER_DEFAULT). */
   everyonePermissions?: string[];
+  /** Quem está em timeout (id da pessoa -> registro). Vale pelo relógio: o que já passou de `until` não conta (groups/moderation.ts). */
+  timeouts?: Record<string, TimeoutRecord>;
+  /** AutoMod: regras e fila de mensagens retidas (groups/automod.ts). Sem o campo = tudo desligado. */
+  automod?: AutomodRecord;
 }
 
 /** Um cargo personalizado de uma constelação: criado e dado pelo Comandante. */
@@ -285,7 +342,14 @@ export type AuditAction =
   | "role.delete"
   | "role.assign"
   | "invite.revoke"
-  | "message.remove";
+  | "message.remove"
+  | "member.timeout"
+  | "member.untimeout"
+  | "channel.slowmode"
+  | "automod.edit"
+  | "automod.trigger"
+  | "automod.alert"
+  | "automod.review";
 
 /** Uma linha do registro de moderação. Os nomes são os de quando aconteceu (ficam mesmo que a pessoa saia ou troque de nome). */
 export interface AuditEntry {

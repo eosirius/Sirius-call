@@ -11,6 +11,7 @@ import { formatEvent, getChatHub } from "../chat/hub.js";
 import { announceNewMessage } from "../push/announce.js";
 import { notifyFriendsOfPresence } from "../friends/notify.js";
 import { getMessageStore } from "../chat/store.js";
+import { applyGroupCallAccess } from "../services/groupAccess.js";
 import { getDb } from "../storage/database.js";
 
 export const chatRouter = Router();
@@ -42,7 +43,22 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   "thread-archived": { status: 409, message: "Este tópico está arquivado. Peça a quem modera para reabri-lo." },
   "thread-exists": { status: 409, message: "Essa mensagem já tem um tópico." },
   "in-thread": { status: 400, message: "Mensagens de um tópico não podem ser fixadas." },
+  timeout: { status: 403, message: "Você está em timeout nesta constelação." },
+  slowmode: { status: 429, message: "Modo lento ativo neste canal. Espere um pouco para mandar outra mensagem." },
+  automod: { status: 422, message: "O AutoMod barrou esta mensagem." },
+  held: { status: 202, message: "Sua mensagem foi enviada para a revisão dos moderadores." },
 };
+
+/** Responde a uma falha de envio: o texto pronto que veio do servidor (modo lento, AutoMod...) e, no modo lento, o Retry-After. */
+function sendFailure(res: Response, result: Extract<Awaited<ReturnType<typeof postMessage>>, { ok: false }>): void {
+  if (result.timedOutGroupId) void applyGroupCallAccess(getDb(), result.timedOutGroupId); // o AutoMod deu timeout: sai das chamadas
+  if (result.retryAfterMs !== undefined) res.set("Retry-After", String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))));
+  if (result.error === "held") {
+    res.status(202).json({ held: true, notice: result.message ?? ERRORS.held.message });
+    return;
+  }
+  sendError(res, result.error, result.message);
+}
 
 function sendError(res: Response, error: ChatError, message?: string): void {
   const entry = ERRORS[error];
@@ -130,7 +146,7 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
         const missing = stickerLockedBy(getDb(), auth.subjectId, sticker);
         return sendError(res, result.error, missing ? `Figurinha rara: ganhe a conquista "${missing}" para usá-la.` : undefined);
       }
-      return sendError(res, result.error);
+      return sendFailure(res, result);
     }
 
     const { message, recipients, parent } = result.value;
@@ -411,7 +427,7 @@ chatRouter.post(
       if (!result.ok) {
         await media.remove(key).catch(() => undefined);
         key = null;
-        return sendError(res, result.error);
+        return sendFailure(res, result);
       }
       key = null;
       const { message, recipients, parent } = result.value;

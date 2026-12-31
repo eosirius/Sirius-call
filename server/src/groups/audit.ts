@@ -5,11 +5,14 @@
 import type { AuditAction, AuditEntry, Database, GroupRecord } from "../storage/types.js";
 import { isGuestId } from "../auth/sessions.js";
 
+/** "Quem" do registro quando foi o AutoMod (não é id de ninguém). */
+export const AUTOMOD_ACTOR = "automod";
 export const AUDIT_LIMIT = 300;
 export const AUDIT_PAGE = { default: 50, max: 100 } as const;
 
 /** O nome de alguém para o registro: conta, convidado (pela sessão) ou "Alguém" se já não dá para saber. */
 export function displayNameOf(data: Database, id: string): string {
+  if (id === AUTOMOD_ACTOR) return "AutoMod";
   if (isGuestId(id)) return data.sessions.find((s) => s.subjectId === id)?.displayName ?? "Convidado";
   return data.users.find((u) => u.id === id)?.username ?? "Alguém";
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { disconnectMember, muteMember, type Group } from "../../lib/api";
 import { can, roleRank } from "../../lib/roles";
@@ -11,6 +11,8 @@ import GroupIcon from "../groups/GroupIcon";
 import AuditLog from "./AuditLog";
 import BansList from "./BansList";
 import MembersList from "./MembersList";
+
+const AutomodTab = lazy(() => import("./AutomodTab"));
 
 interface MembersPanelProps {
   /** Constelação vista agora. */
@@ -27,7 +29,7 @@ interface MembersPanelProps {
  * Duas abas: quem está em chamada agora (por canal) e a lista completa, com cargos e, para quem pode, gestão.
  */
 export default function MembersPanel({ group, onClose, onChanged, besideMembers = false }: MembersPanelProps) {
-  const [requestedTab, setTab] = useState<"call" | "all" | "bans" | "audit">("call");
+  const [requestedTab, setTab] = useState<"call" | "all" | "bans" | "audit" | "automod">("call");
   const disconnect = useAsyncAction();
   // Quem está com o cartão de perfil aberto (clique no nome).
   const [openIdentity, setOpenIdentity] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export default function MembersPanel({ group, onClose, onChanged, besideMembers 
     ["call", "Em chamada"],
     ["all", "Todos"],
     ...(group && can(group, "members.ban") ? ([["bans", "Banidos"]] as const) : []),
+    ...(group && can(group, "messages.moderate") ? ([["automod", "AutoMod"]] as const) : []),
     ...(group && can(group, "audit.view") ? ([["audit", "Registro"]] as const) : []),
   ] as const;
   const tab = tabs.some(([id]) => id === requestedTab) ? requestedTab : "call";
@@ -97,6 +100,10 @@ export default function MembersPanel({ group, onClose, onChanged, besideMembers 
         <MembersList key={group.id} group={group} onChanged={onChanged} />
       ) : tab === "bans" ? (
         <BansList key={group.id} group={group} />
+      ) : tab === "automod" ? (
+        <Suspense fallback={<p className="text-sm text-gray-400">Carregando...</p>}>
+          <AutomodTab key={group.id} group={group} />
+        </Suspense>
       ) : tab === "audit" ? (
         <AuditLog key={group.id} group={group} />
       ) : total === 0 ? (

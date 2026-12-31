@@ -57,6 +57,7 @@ export async function createThread(
   if (!access) return fail("not-found");
   if (access.peerId) return fail("no-threads");
   if (!access.canSend) return fail("no-permission");
+  if (access.timeoutUntil !== null && access.timeoutUntil > now) return fail("timeout");
   const message = await store.get(channelId, messageId);
   if (!message) return fail("not-found");
   if (message.threadId) return fail("bad-thread");

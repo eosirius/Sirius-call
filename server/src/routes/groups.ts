@@ -38,6 +38,10 @@ import {
 import { AUDIT_PAGE, readAudit } from "../groups/audit.js";
 import { createRole, deleteRole, parsePermissionList, parseRoleInput, reorderRoles, setEveryonePermissions, setMemberCustomRoles, updateRole } from "../groups/customRoles.js";
 import { listMembers } from "../groups/members.js";
+import { AUTOMOD_LIMITS, automodOf, deleteAutomodRule, findHeld, finishHeld, isAutomodType, listHeld, setAutomodRule } from "../groups/automod.js";
+import { clearMemberTimeout, setChannelSlowmode, setMemberTimeout, SLOWMODE_OPTIONS, TIMEOUT_LIMITS } from "../groups/moderation.js";
+import { postHeldMessage } from "../chat/chat.js";
+import { announceNewMessage } from "../push/announce.js";
 import { accountNameOf, parseNickname, setNickname } from "../groups/nicknames.js";
 import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
@@ -262,18 +266,42 @@ groupsRouter.post("/:groupId/channels", requireAccount, async (req, res, next) =
   }
 });
 
-// PATCH /api/groups/:groupId/channels/:channelId  { name }   (quem tem "channels.edit": o Comandante e cargos com a permissão)
-// Troca o nome do canal (chat e chamada de voz são o mesmo canal).
+// PATCH /api/groups/:groupId/channels/:channelId  { name?, slowmodeMs? }   (quem tem "channels.edit": o Comandante e cargos com a permissão)
+// Troca o nome do canal (chat e chamada de voz são o mesmo canal) e/ou o modo lento (0 = desligado; só os valores de SLOWMODE_OPTIONS).
+const slowmodeLimiter = createRateLimiter({ max: 10, windowMs: 60 * 1000 });
 groupsRouter.patch("/:groupId/channels/:channelId", requireAccount, async (req, res, next) => {
   try {
-    const name = sanitizeLabel(req.body?.name);
-    if (!name) {
+    const wantsName = req.body?.name !== undefined;
+    const wantsSlowmode = req.body?.slowmodeMs !== undefined;
+    if (!wantsName && !wantsSlowmode) {
+      res.status(400).json({ error: "Nada para mudar: mande o nome e/ou o modo lento." });
+      return;
+    }
+    const name = wantsName ? sanitizeLabel(req.body?.name) : null;
+    if (wantsName && !name) {
       res.status(400).json({ error: "Nome do canal inválido (use de 1 a 32 caracteres)." });
       return;
     }
-    const result = await renameChannel(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, name);
-    if (!result.ok) return sendGroupError(res, result.error);
-    res.json({ channel: { id: result.value.id, name: result.value.name } });
+    if (wantsSlowmode && !SLOWMODE_OPTIONS.includes(req.body?.slowmodeMs)) {
+      res.status(400).json({ error: "Modo lento inválido." });
+      return;
+    }
+    if (wantsSlowmode && !slowmodeLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças de modo lento. Espere um minuto." });
+      return;
+    }
+    let channel;
+    if (name) {
+      const renamed = await renameChannel(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, name);
+      if (!renamed.ok) return sendGroupError(res, renamed.error);
+      channel = renamed.value;
+    }
+    if (wantsSlowmode) {
+      const slowed = await setChannelSlowmode(getDb(), req.auth!.subjectId, req.params.groupId, req.params.channelId, req.body.slowmodeMs);
+      if (!slowed.ok) return sendGroupError(res, slowed.error);
+      channel = slowed.value;
+    }
+    res.json({ channel: { id: channel!.id, name: channel!.name, slowmodeMs: channel!.slowmodeMs ?? 0 } });
   } catch (err) {
     next(err);
   }
@@ -573,6 +601,137 @@ groupsRouter.post("/:groupId/transfer", requireAccount, async (req, res, next) =
     next(err);
   }
 });
+
+// POST /api/groups/:groupId/members/:userId/timeout  { durationMs, reason? }   (quem tem "members.timeout", só em quem tem nível menor)
+// TIMEOUT: a pessoa não escreve, não reage e não entra em chamadas até acabar (e sai da chamada em que estiver). Vale de 1 min a 28 dias.
+const timeoutLimiter = createRateLimiter({ max: 60, windowMs: 60 * 1000 });
+groupsRouter.post("/:groupId/members/:userId/timeout", requireAccount, async (req, res, next) => {
+  try {
+    if (!timeoutLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitos timeouts em pouco tempo. Espere um minuto." });
+      return;
+    }
+    const result = await setMemberTimeout(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId, req.body?.durationMs, req.body?.reason);
+    if (!result.ok) {
+      if (result.error === "bad-input") {
+        res.status(400).json({ error: `Duração inválida: use de ${TIMEOUT_LIMITS.minMs / 60_000} minuto a ${TIMEOUT_LIMITS.maxMs / 86_400_000} dias.` });
+        return;
+      }
+      return sendGroupError(res, result.error);
+    }
+    await applyGroupCallAccess(getDb(), req.params.groupId); // tira a pessoa da chamada em que estiver
+    res.json({ ok: true, until: result.value.until });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/groups/:groupId/members/:userId/timeout   (mesma permissão e regra de nível): acaba com o timeout antes da hora.
+groupsRouter.delete("/:groupId/members/:userId/timeout", requireAccount, async (req, res, next) => {
+  try {
+    if (!timeoutLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitos timeouts em pouco tempo. Espere um minuto." });
+      return;
+    }
+    const result = await clearMemberTimeout(getDb(), req.auth!.subjectId, req.params.groupId, req.params.userId);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ ok: true, cleared: result.value.cleared });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- AutoMod (quem tem "messages.moderate") -------------------------------------------------------------------------
+
+const automodLimiter = createRateLimiter({ max: 30, windowMs: 60 * 1000 });
+
+// GET /api/groups/:groupId/automod  -> { rules, held, limits }
+groupsRouter.get("/:groupId/automod", requireAccount, (req, res, next) => {
+  try {
+    const held = listHeld(getDb(), req.auth!.subjectId, req.params.groupId);
+    if (!held.ok) return sendGroupError(res, held.error);
+    const group = getDb().get().groups.find((g) => g.id === req.params.groupId)!;
+    res.json({ rules: automodOf(group).rules, held: held.value, limits: AUTOMOD_LIMITS });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/groups/:groupId/automod/rules/:type  { enabled, action?, durationMs?, words?, allowedDomains?, count?, windowSec?, max?, hours? }
+groupsRouter.put("/:groupId/automod/rules/:type", requireAccount, async (req, res, next) => {
+  try {
+    if (!isAutomodType(req.params.type)) {
+      res.status(404).json({ error: "Regra desconhecida." });
+      return;
+    }
+    if (!automodLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças no AutoMod. Espere um minuto." });
+      return;
+    }
+    const result = await setAutomodRule(getDb(), req.auth!.subjectId, req.params.groupId, req.params.type, req.body);
+    if (!result.ok) {
+      if (result.error === "bad-input") {
+        res.status(400).json({ error: "Configuração da regra inválida (confira os limites)." });
+        return;
+      }
+      return sendGroupError(res, result.error);
+    }
+    res.json({ rule: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/groups/:groupId/automod/rules/:type  -> volta ao padrão (desligada)
+groupsRouter.delete("/:groupId/automod/rules/:type", requireAccount, async (req, res, next) => {
+  try {
+    if (!isAutomodType(req.params.type)) {
+      res.status(404).json({ error: "Regra desconhecida." });
+      return;
+    }
+    if (!automodLimiter.consume(req.auth!.subjectId)) {
+      res.status(429).json({ error: "Muitas mudanças no AutoMod. Espere um minuto." });
+      return;
+    }
+    const result = await deleteAutomodRule(getDb(), req.auth!.subjectId, req.params.groupId, req.params.type);
+    if (!result.ok) return sendGroupError(res, result.error);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/automod/held/:heldId/approve | reject
+// Aprovar publica a mensagem retida no canal (como se a pessoa a tivesse mandado agora); recusar só descarta.
+function heldDecision(approve: boolean) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!automodLimiter.consume(req.auth!.subjectId)) {
+        res.status(429).json({ error: "Muitas decisões em pouco tempo. Espere um minuto." });
+        return;
+      }
+      const actorId = req.auth!.subjectId;
+      const found = findHeld(getDb(), actorId, req.params.groupId, req.params.heldId);
+      if (!found.ok) return sendGroupError(res, found.error);
+      let published = false;
+      if (approve) {
+        const posted = await postHeldMessage(getDb(), getMessageStore(), found.value);
+        if (posted.ok) {
+          published = true;
+          announceNewMessage(posted.value.message, posted.value.recipients);
+        }
+        // A pessoa saiu do grupo ou o canal acabou: a mensagem não tem para onde ir e sai da fila mesmo assim.
+      }
+      const done = await finishHeld(getDb(), actorId, req.params.groupId, req.params.heldId, approve && published);
+      if (!done.ok) return sendGroupError(res, done.error);
+      res.json({ ok: true, published });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+groupsRouter.post("/:groupId/automod/held/:heldId/approve", requireAccount, heldDecision(true));
+groupsRouter.post("/:groupId/automod/held/:heldId/reject", requireAccount, heldDecision(false));
 
 // GET /api/groups/:groupId/audit?before=<id>&limit=<n>  -> { entries, hasMore }   (Comandante e Oficiais)
 // Registro de moderação: do mais novo para o mais antigo. Guardamos só as últimas 300 entradas (AUDIT_LIMIT).

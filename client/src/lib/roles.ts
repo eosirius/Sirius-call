@@ -114,6 +114,7 @@ export const PERMISSION_GROUPS: readonly { title: string; items: readonly { id: 
       { id: "messages.moderate", label: "Apagar mensagens de outros", hint: "Remover mensagens de quem tem cargo menor." },
       { id: "calls.disconnect", label: "Tirar da chamada", hint: "Desconectar ou mutar alguém na chamada." },
       { id: "members.kick", label: "Expulsar membros", hint: "Tirar alguém da constelação (volta só com convite)." },
+      { id: "members.timeout", label: "Dar timeout", hint: "Silenciar alguém por um tempo (sem chat nem chamada)." },
       { id: "members.ban", label: "Banir membros", hint: "Expulsar e impedir que volte por convite." },
       { id: "audit.view", label: "Ver o registro", hint: "Abrir o registro de moderação." },
       { id: "invites.manage", label: "Gerir convites", hint: "Criar e revogar convites." },

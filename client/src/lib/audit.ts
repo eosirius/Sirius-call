@@ -49,6 +49,20 @@ export function describeAudit(entry: AuditEntry): string {
       return `${actor} revogou um convite criado por ${target}`;
     case "message.remove":
       return `${actor} apagou uma mensagem de ${target} em ${channel}`;
+    case "member.timeout":
+      return `${actor} deu timeout a ${target}${entry.detail ? ` (${entry.detail})` : ""}`;
+    case "member.untimeout":
+      return `${actor} tirou o timeout de ${target}`;
+    case "channel.slowmode":
+      return `${actor} mudou o modo lento de ${entry.detail ?? "um canal"}`;
+    case "automod.edit":
+      return `${actor} mudou o AutoMod (${entry.detail ?? "regras"})`;
+    case "automod.trigger":
+      return `AutoMod barrou ${target}: ${entry.detail ?? ""}`.trim();
+    case "automod.alert":
+      return `AutoMod avisou sobre ${target}: ${entry.detail ?? ""}`.trim();
+    case "automod.review":
+      return `${actor} ${entry.detail?.startsWith("aprovada") ? "aprovou" : "recusou"} uma mensagem retida de ${target}${entry.detail ? ` (${entry.detail.split(" · ")[1] ?? ""})` : ""}`;
     default:
       return `${actor} fez uma ação de moderação`;
   }

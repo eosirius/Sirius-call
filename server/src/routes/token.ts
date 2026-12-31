@@ -7,6 +7,7 @@ import { getCallRegistry } from "./calls.js";
 import { getPublicProfile } from "../profile/profile.js";
 import { createRoomToken, type PublishAccess } from "../services/livekit.js";
 import { callAccessOf } from "../services/groupAccess.js";
+import { activeTimeout, formatDuration } from "../groups/moderation.js";
 import { getDb } from "../storage/database.js";
 
 export const tokenRouter = Router();
@@ -51,7 +52,8 @@ tokenRouter.post("/", async (req, res, next) => {
       }
       const callAccess = callAccessOf(found.group, auth.subjectId);
       if (!callAccess?.connect) {
-        res.status(403).json({ error: "Seu cargo nesta constelação não permite entrar nas chamadas." });
+        const timeout = activeTimeout(found.group, auth.subjectId);
+        res.status(403).json({ error: timeout ? `Você está em timeout: faltam ${formatDuration(timeout.until - Date.now())} para poder entrar nas chamadas.` : "Seu cargo nesta constelação não permite entrar nas chamadas." });
         return;
       }
       access = { speak: callAccess.speak, video: callAccess.video };

@@ -7,6 +7,9 @@ import Avatar from "../Avatar";
 import Badge from "../Badge";
 import FriendAction from "../friends/FriendAction";
 import ConfirmButton from "../groups/ConfirmButton";
+import TimeoutControl, { TimeoutBadge } from "../members/TimeoutControl";
+import Toast from "../Toast";
+import { useToast } from "../../hooks/useToast";
 import ProfileCard from "../profile/ProfileCard";
 import RoleTag from "../RoleTag";
 import TransferDialog from "./TransferDialog";
@@ -35,6 +38,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
   const [members, setMembers] = useState<GroupMember[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [transferTo, setTransferTo] = useState<GroupMember | null>(null);
+  const { toast, show: showToast } = useToast();
   const load = useAsyncAction();
   const act = useAsyncAction();
   const { run: runLoad } = load;
@@ -99,6 +103,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                   {m.realName && <span className="text-gray-400" title="Nome da conta"> ({m.realName})</span>}
                   {isMe && <span className="text-gray-400"> (você)</span>}
                 </span>
+                <TimeoutBadge until={m.timeoutUntil} />
                 <Badge badge={m.badge} compact />
                 <RoleTag role={m.role} />
               </button>
@@ -115,7 +120,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                     subtitle={m.guest ? "Convidado" : undefined}
                   />
                   {!m.guest && !isMe && <FriendAction userId={m.id} />}
-                  {(m.canSetRole || (m.canDisconnect && inCall(group, m.id)) || m.canKick || m.canBan || m.canTransfer) && (
+                  {(m.canSetRole || (m.canDisconnect && inCall(group, m.id)) || m.canKick || m.canBan || m.canTransfer || m.canTimeout) && (
                     <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
                       {m.canSetRole && (
                         <button
@@ -126,6 +131,17 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
                         >
                           {m.role === "moderator" ? "Tirar cargo de Oficial" : "Tornar Oficial"}
                         </button>
+                      )}
+                      {m.canTimeout && (
+                        <TimeoutControl
+                          groupId={group.id}
+                          member={m}
+                          onDone={(message) => {
+                            showToast(message, "success");
+                            void Promise.all([reload(), onChanged()]);
+                          }}
+                          onError={(err) => showToast(err instanceof Error ? err.message : "Não foi possível mudar o timeout.", "error")}
+                        />
                       )}
                       {m.canDisconnect && inCall(group, m.id) && (
                         <ConfirmButton
@@ -161,6 +177,7 @@ export default function MembersList({ group, onChanged }: MembersListProps) {
           );
         })}
       </ul>
+      <Toast toast={toast} />
       {transferTo && (
         <TransferDialog
           group={group}

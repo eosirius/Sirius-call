@@ -13,6 +13,7 @@ import GroupIcon from "../groups/GroupIcon";
 import { CrownIcon, LinkIcon, SearchIcon, UsersIcon } from "../icons";
 import RoleTag from "../RoleTag";
 import MemberRolesDialog from "../roles/MemberRolesDialog";
+import { TimeoutBadge } from "./TimeoutControl";
 import { roleTextClass } from "../../lib/roles";
 
 interface MembersManagerProps {
@@ -184,6 +185,7 @@ export default function MembersManager({ group, onClose, onChanged }: MembersMan
                             <span className="truncate">{m.name}</span>
                             {isMe && <span className="text-xs font-normal text-gray-400">(você)</span>}
                             <Badge badge={m.badge} compact />
+                            <TimeoutBadge until={m.timeoutUntil} />
                           </p>
                           <p className="truncate text-xs text-gray-400">
                             {m.guest ? "Convidado" : m.username ? `@${m.username}` : (m.realName ?? "")}

@@ -262,7 +262,7 @@ export async function leaveGroup(db: DbStore, subjectId: string, groupId: string
  * A regra comum de toda moderação sobre uma pessoa: quem pede precisa da permissão, o alvo precisa ser do grupo,
  * não pode ser o próprio ator e precisa ter nível estritamente menor.
  */
-function moderationTarget(
+export function moderationTarget(
   groups: GroupRecord[],
   actorId: string,
   groupId: string,

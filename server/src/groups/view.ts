@@ -1,6 +1,7 @@
 import type { GroupRecord } from "../storage/types.js";
 import { subjectOfIdentity } from "../profile/activity.js";
 import { channelRoomName } from "./groups.js";
+import { activeTimeout } from "./moderation.js";
 import { nameInGroup, nicknameOf } from "./nicknames.js";
 import { roleViews, type RoleView } from "./customRoles.js";
 import { everyoneOf, permissionsOf, standingOf, staffOf, type Permission, type Role } from "./roles.js";
@@ -36,6 +37,8 @@ export interface ChannelView {
   participants: ParticipantView[];
   /** Quantos tópicos ativos o canal tem agora (0 = nenhum). */
   activeThreads: number;
+  /** Modo lento do canal em ms (0 = desligado). */
+  slowmodeMs: number;
 }
 
 export interface GroupView {
@@ -60,6 +63,8 @@ export interface GroupView {
   /** O que TODOS podem aqui (a configuração do Comandante). */
   everyone: Permission[];
   memberCount: number;
+  /** Até quando quem pediu está em timeout nesta constelação (ms), ou null. */
+  myTimeoutUntil: number | null;
   channels: ChannelView[];
 }
 
@@ -88,6 +93,7 @@ export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], su
       roleHolders,
       everyone: everyoneOf(group),
       memberCount: group.memberIds.length,
+      myTimeoutUntil: activeTimeout(group, subjectId, Date.now())?.until ?? null,
       channels: group.channels.map((channel) => {
         const room = channelRoomName(channel.id);
         // Em cada canal vale o apelido que a pessoa tem NESTA constelação (o nome vindo do LiveKit é o de quando ela entrou).
@@ -96,7 +102,7 @@ export function buildGroupViews(groups: GroupRecord[], rooms: RoomPresence[], su
           const theirs = standingOf(group, who);
           return { ...p, name: nameInGroup(group, who, p.name), role: theirs?.role ?? ("member" as const), roleIds: theirs?.roleIds ?? [] };
         });
-        return { id: channel.id, name: channel.name, room, participants, activeThreads: threadCounts[channel.id] ?? 0 };
+        return { id: channel.id, name: channel.name, room, participants, activeThreads: threadCounts[channel.id] ?? 0, slowmodeMs: channel.slowmodeMs ?? 0 };
       }),
     };
   });

@@ -3,11 +3,12 @@ import { useChat, useUnread } from "../../hooks/useChat";
 import { useFriends } from "../../hooks/useFriends";
 import { createChannel, type AuthUser, type Channel, type Group, type Participant } from "../../lib/api";
 import { can } from "../../lib/roles";
+import { formatSpan } from "../../lib/moderation";
 import Avatar from "../Avatar";
 import type { HomeView } from "../../lib/friends/home";
 import HomeNav from "../friends/HomeNav";
 import InlineCreateForm from "../groups/InlineCreateForm";
-import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, SpeakerIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
+import { BoltIcon, GearIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
 import type { SettingsTabId } from "../settings/settingsTabs";
 import { useChannelMenu } from "./ChannelContextMenu";
@@ -101,6 +102,13 @@ function TextChannelRow({ channel, onMenu }: { channel: Channel; onMenu: (e: Mou
       >
         <HashIcon className="h-4 w-4 shrink-0 opacity-80" />
         <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+        {(channel.slowmodeMs ?? 0) > 0 && (
+          <span title={`Modo lento: ${formatSpan(channel.slowmodeMs ?? 0)} entre mensagens`} className="flex shrink-0 items-center gap-0.5 text-[11px] leading-none text-gray-400">
+            <HourglassIcon className="h-3.5 w-3.5" />
+            <span aria-hidden="true">{formatSpan(channel.slowmodeMs ?? 0)}</span>
+            <span className="sr-only">Modo lento de {formatSpan(channel.slowmodeMs ?? 0)}</span>
+          </span>
+        )}
         {threads > 0 && (
           <span
             title={`${threads} ${threads === 1 ? "tópico ativo" : "tópicos ativos"}`}

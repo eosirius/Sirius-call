@@ -22,6 +22,7 @@ export type Permission =
   | "roles.manage"
   | "invites.manage"
   | "members.kick"
+  | "members.timeout"
   | "calls.disconnect"
   | "messages.moderate"
   | "members.ban"
@@ -45,6 +46,7 @@ export const PERMISSIONS: readonly Permission[] = [
   "roles.manage",
   "invites.manage",
   "members.kick",
+  "members.timeout",
   "calls.disconnect",
   "messages.moderate",
   "members.ban",
@@ -74,6 +76,7 @@ export const ASSIGNABLE_PERMISSIONS: readonly Permission[] = [
   "channels.delete",
   "invites.manage",
   "members.kick",
+  "members.timeout",
   "calls.disconnect",
   "messages.moderate",
   "members.ban",
@@ -96,6 +99,7 @@ const MODERATOR_GRANTS: ReadonlySet<Permission> = new Set<Permission>([
   "channels.create",
   "invites.manage",
   "members.kick",
+  "members.timeout",
   "calls.disconnect",
   "messages.moderate",
   "members.ban",

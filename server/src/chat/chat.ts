@@ -4,6 +4,8 @@ import { findChannelForMember, recordMessageRemoval } from "../groups/groups.js"
 import { mentionsIn, mentionTagsIn, type MentionTag } from "./mentions.js";
 import { groupOfChannel, nameInGroup } from "../groups/nicknames.js";
 import { can, outranks, standingOf } from "../groups/roles.js";
+import { enforceAutomod, evaluateAutomod } from "../groups/automod.js";
+import { activeTimeout, formatDuration, noteSent, slowmodeWait } from "../groups/moderation.js";
 import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js";
 import type { MessageAttachment } from "./media.js";
 import { parseReactionEmoji, replyOf, type MessageReply, type ReplyKind } from "./social.js";
@@ -99,10 +101,28 @@ export type ChatError =
   /** Essa mensagem já tem um tópico. */
   | "thread-exists"
   /** Mensagens dentro de um tópico não podem ser fixadas. */
-  | "in-thread";
-export type ChatResult<T> = { ok: true; value: T } | { ok: false; error: ChatError };
+  | "in-thread"
+  /** A pessoa está em timeout nesta constelação. */
+  | "timeout"
+  /** Modo lento: ainda não passou o intervalo desde a última mensagem. */
+  | "slowmode"
+  /** O AutoMod barrou a mensagem. */
+  | "automod"
+  /** O AutoMod reteve a mensagem (conta nova) para um moderador revisar. */
+  | "held";
 
-const fail = (error: ChatError): { ok: false; error: ChatError } => ({ ok: false, error });
+/** Detalhes que algumas falhas levam para a rota responder melhor. */
+export interface ChatFailExtra {
+  /** Texto pronto para a pessoa (substitui o padrão do erro). */
+  message?: string;
+  /** Modo lento: quanto falta (ms). */
+  retryAfterMs?: number;
+  /** O AutoMod deu timeout: a rota precisa tirar a pessoa das chamadas do grupo. */
+  timedOutGroupId?: string;
+}
+export type ChatResult<T> = { ok: true; value: T } | ({ ok: false; error: ChatError } & ChatFailExtra);
+
+const fail = (error: ChatError, extra: ChatFailExtra = {}): { ok: false; error: ChatError } & ChatFailExtra => ({ ok: false, error, ...extra });
 const ok = <T>(value: T): { ok: true; value: T } => ({ ok: true, value });
 
 // Caracteres de controle (menos quebra de linha e tab) não têm lugar numa conversa.
@@ -186,12 +206,21 @@ export interface ChannelAccess {
   dmMode: DmMode | null;
   /** Só em solicitação de mensagem pendente: quantas mensagens quem mandou já enviou. */
   requestSent: number;
+  /** Constelação do canal (null nas conversas diretas) e o nome do canal. */
+  groupId: string | null;
+  channelName: string;
+  /** Modo lento do canal (ms; 0 = desligado). */
+  slowmodeMs: number;
+  /** Até quando a pessoa está em timeout nesta constelação (null = não está). */
+  timeoutUntil: number | null;
+  /** Quem modera mensagens não passa por modo lento nem por AutoMod. */
+  exempt: boolean;
 }
 
 /** O acesso de `subjectId` ao canal, ou null se o canal "não existe" para ele. */
 export function accessFor(db: DbStore, subjectId: string, channelId: string): ChannelAccess | null {
   const dm = dmAccess(db, subjectId, channelId);
-  if (dm) return { recipients: [subjectId, dm.peerId], canModerate: () => false, canSend: true, canAttach: true, canReact: true, canPin: dm.mode === "friends" || dm.mode === "accepted", peerId: dm.peerId, dmMode: dm.mode, requestSent: dm.sent };
+  if (dm) return { recipients: [subjectId, dm.peerId], canModerate: () => false, canSend: true, canAttach: true, canReact: true, canPin: dm.mode === "friends" || dm.mode === "accepted", peerId: dm.peerId, dmMode: dm.mode, requestSent: dm.sent, groupId: null, channelName: "", slowmodeMs: 0, timeoutUntil: null, exempt: true };
   const found = findChannelForMember(db, subjectId, channelId);
   if (!found) return null;
   const { group } = found;
@@ -208,6 +237,11 @@ export function accessFor(db: DbStore, subjectId: string, channelId: string): Ch
     peerId: null,
     dmMode: null,
     requestSent: 0,
+    groupId: group.id,
+    channelName: found.channel.name,
+    slowmodeMs: found.channel.slowmodeMs ?? 0,
+    timeoutUntil: activeTimeout(group, subjectId, Date.now())?.until ?? null,
+    exempt: can(role, "messages.moderate"),
   };
 }
 
@@ -274,6 +308,53 @@ function previewText(content: Pick<Content, "body" | "sticker" | "attachment">):
   return content.attachment?.kind === "video" ? "Vídeo" : "Foto";
 }
 
+/**
+ * O que só vale nos canais de constelação, na hora de enviar: timeout, modo lento e AutoMod.
+ * Roda por último (depois das conferências de cargo, figurinha, resposta e tópico) e só anota o envio se a mensagem passou.
+ */
+async function groupSendGate(
+  db: DbStore,
+  actor: Actor,
+  channelId: string,
+  access: ChannelAccess,
+  content: { text: string; kind: "text" | "sticker" | "media" },
+  now: number
+): Promise<ChatResult<true>> {
+  const groupId = access.groupId;
+  if (!groupId) return ok(true as const);
+  const until = access.timeoutUntil ?? 0;
+  if (until > now) return fail("timeout", { message: `Você está em timeout: faltam ${formatDuration(until - now)} para poder escrever de novo.` });
+  if (access.exempt) return ok(true as const);
+
+  const wait = slowmodeWait(channelId, actor.subjectId, access.slowmodeMs, now);
+  if (wait > 0) return fail("slowmode", { retryAfterMs: wait, message: `Modo lento: espere ${formatDuration(wait)} para mandar outra mensagem neste canal.` });
+
+  const group = db.get().groups.find((g) => g.id === groupId);
+  if (group?.automod && group.automod.rules.length > 0) {
+    const user = db.get().users.find((u) => u.id === actor.subjectId);
+    const session = user ? undefined : db.get().sessions.find((s) => s.subjectId === actor.subjectId);
+    const since = user?.createdAt ?? session?.createdAt;
+    const hits = evaluateAutomod({ group, subjectId: actor.subjectId, text: content.text, kind: content.kind, accountAgeMs: since === undefined ? null : now - since, now });
+    const outcome = await enforceAutomod(db, hits, { groupId, subjectId: actor.subjectId, authorName: actor.displayName, channelId, channelName: access.channelName, text: content.text, now });
+    if (outcome.kind === "blocked") return fail("automod", { message: outcome.message, ...(outcome.timedOut ? { timedOutGroupId: groupId } : {}) });
+    if (outcome.kind === "held") return fail("held", { message: outcome.message });
+  }
+  noteSent(channelId, actor.subjectId, access.slowmodeMs, now);
+  return ok(true as const);
+}
+
+/** Libera uma mensagem retida (aprovada por um moderador): grava como se a pessoa a tivesse mandado agora. */
+export async function postHeldMessage(
+  db: DbStore,
+  store: MessageStore,
+  held: { authorId: string; authorName: string; channelId: string; body: string },
+  now: number = Date.now()
+): Promise<ChatResult<Posted>> {
+  const access = accessFor(db, held.authorId, held.channelId);
+  if (!access) return fail("not-found"); // a pessoa saiu do grupo ou o canal acabou
+  return ok(await storeMessage(db, store, { subjectId: held.authorId, displayName: held.authorName }, held.channelId, access, { body: held.body, sticker: null, attachment: null, replyTo: null, threadId: null }, now));
+}
+
 /** Grava a mensagem e faz o que vem junto (conquistas, não lidas das conversas diretas). Quem chama já conferiu o acesso. */
 async function storeMessage(
   db: DbStore,
@@ -321,6 +402,8 @@ export async function postMessage(
   if (!thread.ok) return thread;
   const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
+  const gate = await groupSendGate(db, actor, channelId, access, { text: body.value, kind: "text" }, now);
+  if (!gate.ok) return gate;
   return ok(await storeMessage(db, store, actor, channelId, access, { body: body.value, sticker: null, attachment: null, replyTo: reply.value, threadId: thread.value }, now));
 }
 
@@ -351,6 +434,8 @@ export async function postSticker(
   if (!thread.ok) return thread;
   const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
+  const gate = await groupSendGate(db, actor, channelId, access, { text: "", kind: "sticker" }, now);
+  if (!gate.ok) return gate;
   return ok(await storeMessage(db, store, actor, channelId, access, { body: "", sticker: rawSticker as string, attachment: null, replyTo: reply.value, threadId: thread.value }, now));
 }
 
@@ -387,6 +472,8 @@ export async function postMedia(
   if (!thread.ok) return thread;
   const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
+  const gate = await groupSendGate(db, actor, channelId, access, { text: caption, kind: "media" }, now);
+  if (!gate.ok) return gate;
   return ok(await storeMessage(db, store, actor, channelId, access, { body: caption, sticker: null, attachment, replyTo: reply.value, threadId: thread.value }, now));
 }
 
@@ -459,6 +546,7 @@ export async function reactToMessage(
   if (!access) return fail("not-found");
   if (access.dmMode === "declined") return fail("request-declined");
   if (!access.canReact) return fail("no-permission");
+  if (access.timeoutUntil !== null && access.timeoutUntil > Date.now()) return fail("timeout", { message: `Você está em timeout: faltam ${formatDuration(access.timeoutUntil - Date.now())} para poder reagir.` });
   const emoji = parseReactionEmoji(rawEmoji);
   if (!emoji) return fail("bad-reaction");
   const result = await store.react(channelId, messageId, emoji, subjectId, on);

@@ -3,6 +3,9 @@ import type { NotifyLevel, NotifyPrefs } from "./notify/levels";
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
 /** Erro de uma chamada ao servidor. `status` é o código HTTP (0 quando o servidor nem respondeu). */
+/** Status que a API usa para "recebi, mas a mensagem ficou na fila de revisão do AutoMod". */
+export const HELD_STATUS = 202;
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -78,6 +81,7 @@ export type Permission =
   | "roles.manage"
   | "invites.manage"
   | "members.kick"
+  | "members.timeout"
   | "calls.disconnect"
   | "messages.moderate"
   | "members.ban"
@@ -117,6 +121,8 @@ export interface Channel {
   participants: Participant[];
   /** Quantos tópicos ativos o canal tem agora (ausente = nenhum). */
   activeThreads?: number;
+  /** Modo lento do canal em ms (ausente ou 0 = desligado). */
+  slowmodeMs?: number;
 }
 
 export interface Group {
@@ -141,6 +147,8 @@ export interface Group {
   /** O que TODOS os membros podem nesta constelação. */
   everyone: Permission[];
   memberCount: number;
+  /** Até quando VOCÊ está em timeout nesta constelação (ms), ou null. */
+  myTimeoutUntil?: number | null;
   channels: Channel[];
 }
 
@@ -189,6 +197,10 @@ export interface GroupMember {
   canDisconnect: boolean;
   /** Você pode BANIR esta pessoa (só contas; sai da constelação e não volta por convite enquanto banida). */
   canBan: boolean;
+  /** Até quando esta pessoa está em timeout (ms), ou null. */
+  timeoutUntil: number | null;
+  /** Você pode pôr esta pessoa em timeout (ou tirar). */
+  canTimeout: boolean;
   /** Você (o Comandante) pode passar o comando a esta pessoa (só contas). */
   canTransfer: boolean;
   /** Você pode dar ou tirar o cargo de Oficial desta pessoa. */
@@ -559,6 +571,81 @@ export async function renameChannel(groupId: string, channelId: string, name: st
   });
 }
 
+/** Liga, muda ou desliga o modo lento de um canal (ms; 0 = desligado). Exige "channels.edit". */
+export async function setChannelSlowmode(groupId: string, channelId: string, slowmodeMs: number): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slowmodeMs }),
+  });
+}
+
+/** Põe alguém em timeout por `durationMs` (de 1 minuto a 28 dias). Exige "members.timeout". Devolve até quando vale (ms). */
+export async function setMemberTimeout(groupId: string, userId: string, durationMs: number, reason?: string): Promise<number> {
+  const data = await postJson<{ until: number }>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/timeout`, { durationMs, ...(reason ? { reason } : {}) });
+  return data.until;
+}
+
+/** Tira o timeout antes da hora. */
+export async function clearMemberTimeout(groupId: string, userId: string): Promise<void> {
+  await request<unknown>(`/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/timeout`, { method: "DELETE" });
+}
+
+export type AutomodRuleType = "words" | "links" | "spam" | "mentions" | "new-users";
+export type AutomodAction = "delete" | "alert" | "timeout";
+
+/** Uma regra do AutoMod. Os campos que valem dependem do tipo. */
+export interface AutomodRule {
+  type: AutomodRuleType;
+  enabled: boolean;
+  action: AutomodAction;
+  durationMs?: number;
+  words?: string[];
+  allowedDomains?: string[];
+  count?: number;
+  windowSec?: number;
+  max?: number;
+  hours?: number;
+}
+
+/** Uma mensagem de conta nova retida, esperando um moderador. */
+export interface HeldMessage {
+  id: string;
+  at: number;
+  authorId: string;
+  authorName: string;
+  channelId: string;
+  channelName: string;
+  body: string;
+}
+
+export interface AutomodState {
+  rules: AutomodRule[];
+  held: HeldMessage[];
+}
+
+const automodPath = (groupId: string) => `/api/groups/${encodeURIComponent(groupId)}/automod`;
+
+export async function fetchAutomod(groupId: string): Promise<AutomodState> {
+  return request<AutomodState>(automodPath(groupId));
+}
+
+/** Grava (ou troca) a regra do tipo. Exige "messages.moderate". */
+export async function saveAutomodRule(groupId: string, rule: AutomodRule): Promise<AutomodRule> {
+  const data = await request<{ rule: AutomodRule }>(`${automodPath(groupId)}/rules/${rule.type}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(rule),
+  });
+  return data.rule;
+}
+
+/** Aprova (publica no canal) ou recusa uma mensagem retida. */
+export async function decideHeldMessage(groupId: string, heldId: string, approve: boolean): Promise<boolean> {
+  const data = await postJson<{ published: boolean }>(`${automodPath(groupId)}/held/${encodeURIComponent(heldId)}/${approve ? "approve" : "reject"}`, {});
+  return data.published;
+}
+
 export function deleteChannel(groupId: string, channelId: string): Promise<void> {
   return request<void>(
     `/api/groups/${encodeURIComponent(groupId)}/channels/${encodeURIComponent(channelId)}`,
@@ -640,7 +727,14 @@ export type AuditAction =
   | "role.delete"
   | "role.assign"
   | "invite.revoke"
-  | "message.remove";
+  | "message.remove"
+  | "member.timeout"
+  | "member.untimeout"
+  | "channel.slowmode"
+  | "automod.edit"
+  | "automod.trigger"
+  | "automod.alert"
+  | "automod.review";
 
 /** Uma linha do registro de moderação (os nomes são os de quando aconteceu). */
 export interface AuditEntry {
@@ -1126,7 +1220,9 @@ export function fetchChatMessages(channelId: string, options: { before?: number;
 }
 
 export async function sendChatMessage(channelId: string, body: string, replyTo?: number, threadId?: number): Promise<ChatMessage> {
-  const data = await postJson<{ message: ChatMessage }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}), ...(threadId ? { threadId } : {}) });
+  const data = await postJson<{ message?: ChatMessage; held?: boolean; notice?: string }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}), ...(threadId ? { threadId } : {}) });
+  // AutoMod: mensagem de conta nova retida para os moderadores (202). A tela mostra o aviso e limpa o campo.
+  if (!data.message) throw new ApiError(data.notice ?? "Sua mensagem foi enviada para a revisão dos moderadores.", HELD_STATUS);
   return data.message;
 }
 

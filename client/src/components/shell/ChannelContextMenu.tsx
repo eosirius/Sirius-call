@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import { createPortal } from "react-dom";
 import { useChat } from "../../hooks/useChat";
 import { useClosing } from "../../hooks/useClosing";
-import { deleteChannel, type Channel, type Group } from "../../lib/api";
+import { deleteChannel, setChannelSlowmode, type Channel, type Group } from "../../lib/api";
+import { formatSpan, SLOWMODE_CHOICES } from "../../lib/moderation";
 import { can } from "../../lib/roles";
 import CreateChannelDialog from "../groups/CreateChannelDialog";
 import RenameChannelDialog from "../groups/RenameChannelDialog";
-import { CheckIcon, PencilIcon, PlusIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, HourglassIcon, PencilIcon, PlusIcon } from "../icons";
 
 const WIDTH = 224;
+const ITEMS = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
 const base =
   "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45";
 const normal = `${base} text-gray-100 hover:bg-surface-600 focus-visible:bg-surface-600`;
@@ -44,6 +46,7 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [armed, setArmed] = useState(false);
+  const [slowOpen, setSlowOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unread = store.getUnread(channel.id);
 
@@ -52,10 +55,10 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
     const left = x + WIDTH + 8 > window.innerWidth ? Math.max(8, window.innerWidth - WIDTH - 8) : x;
     const top = y + h + 8 > window.innerHeight ? Math.max(8, window.innerHeight - h - 8) : y;
     setPos({ top, left });
-  }, [x, y, armed, error]);
+  }, [x, y, armed, error, slowOpen]);
 
   useEffect(() => {
-    box.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    box.current?.querySelector<HTMLElement>(ITEMS)?.focus();
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -63,7 +66,7 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
         return;
       }
       if (!["ArrowDown", "ArrowUp", "Home", "End", "Tab"].includes(e.key)) return;
-      const items = Array.from(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
+      const items = Array.from(box.current?.querySelectorAll<HTMLElement>(ITEMS) ?? []);
       if (items.length === 0) return;
       e.preventDefault();
       const at = items.indexOf(document.activeElement as HTMLElement);
@@ -108,6 +111,17 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
     }
   }
 
+  async function chooseSlowmode(ms: number) {
+    setError(null);
+    try {
+      await setChannelSlowmode(group.id, channel.id, ms);
+      await onChanged();
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível mudar o modo lento.");
+    }
+  }
+
   const canRename = can(group, "channels.edit");
   const canCreate = can(group, "channels.create");
   const canDelete = can(group, "channels.delete") && group.channels.length > 1;
@@ -131,6 +145,37 @@ function ChannelMenu({ group, channel, x, y, onRename, onCreate, onChanged, onCl
         <Item icon={<PencilIcon className="h-4 w-4" />} onClick={() => choose(() => onRename(channel))}>
           Renomear canal
         </Item>
+      )}
+      {canRename && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            aria-haspopup="true"
+            aria-expanded={slowOpen}
+            onClick={() => setSlowOpen((v) => !v)}
+            className={normal}
+          >
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+              <HourglassIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1 truncate">Modo lento{(channel.slowmodeMs ?? 0) > 0 ? `: ${formatSpan(channel.slowmodeMs ?? 0)}` : ""}</span>
+            <ChevronDownIcon className={`h-4 w-4 shrink-0 transition-transform ${slowOpen ? "rotate-180" : ""}`} />
+          </button>
+          {slowOpen && (
+            <div role="group" aria-label="Intervalo do modo lento" className="mb-1 ml-3 border-l border-surface-600 pl-1.5">
+              {SLOWMODE_CHOICES.map((c) => {
+                const current = (channel.slowmodeMs ?? 0) === c.ms;
+                return (
+                  <button key={c.ms} type="button" role="menuitemradio" aria-checked={current} onClick={() => void chooseSlowmode(c.ms)} className={`${normal} py-1 ${current ? "font-semibold text-accent" : ""}`}>
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">{current && <CheckIcon className="h-4 w-4" />}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
       {canCreate && (
         <Item icon={<PlusIcon className="h-4 w-4" />} onClick={() => choose(onCreate)}>
