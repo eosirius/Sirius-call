@@ -460,6 +460,18 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const [reminderNote, setReminderNote] = useState<ReminderView | null>(null);
   const [reminderList, setReminderList] = useState<ReminderView[] | null>(null);
   const [eventList, setEventList] = useState<UpcomingEvent[] | null>(null);
+  // Avisos curtos somem sozinhos: o texto de info (ex.: "Lembrete cancelado.") em alguns segundos, o
+  // lembrete recém-criado (com Desfazer) um pouco depois. Cada novo aviso reinicia a contagem.
+  useEffect(() => {
+    if (!info) return undefined;
+    const id = setTimeout(() => setInfo(null), 4000 + info.length * 40);
+    return () => clearTimeout(id);
+  }, [info]);
+  useEffect(() => {
+    if (!reminderNote) return undefined;
+    const id = setTimeout(() => setReminderNote(null), 12000);
+    return () => clearTimeout(id);
+  }, [reminderNote]);
   // Modo lento: a hora em que esta pessoa pode enviar de novo (só para a tela; quem decide é o servidor).
   const [slowUntil, setSlowUntil] = useState(0);
   const [, setClockBump] = useState(0);
