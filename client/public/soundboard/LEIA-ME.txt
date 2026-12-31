@@ -16,6 +16,38 @@ Coloque aqui um arquivo para cada som, com o NOME IGUAL AO ID abaixo e a extens�
   error.mp3       Erro
   tada.mp3        Tcharam
 
+Sons de CONQUISTA (ja estao aqui; cada um abre com uma conquista facil, veja Configuracoes > Colecao > Sons):
+
+  cr7bomdia.mp3   CR7 bom dia
+  faaah.mp3       FAAAH
+  aichaves.mp3    Ai, Chaves
+  craude.mp3      Craude
+  traidor.mp3     Maldito traidor
+  mentalista.mp3  Mentalista
+  romance.mp3     Romance
+  enaldinho.mp3   Enaldinho
+  sixseven.mp3    67
+  lutador.mp3     É lutador
+  heehee.mp3      Hee-hee
+  samsung.mp3     Alarme Samsung
+  pou.mp3         Pou
+  jingobeu.mp3    Jingo Beu
+  grito.mp3       Aaaaiii
+  corno.mp3       Corno detectado
+  anonovo.mp3     Nem é ano novo
+  ogro.mp3        Ogro, não ciclope
+  aimeuuc.mp3     Ai meu UC
+  batida.mp3      Batida na porta
+  fortin.mp3      Fortin
+  spiderman.mp3   Homem-Aranha
+  spongefail.mp3  Bob Esponja fail
+  freio.mp3       Largar o freio
+  ilari.mp3       Ilari ilari
+  aura.mp3        Aura
+  corinthians.mp3 Vai Corinthians
+
+Esses nao tem versao sintetizada: sem o arquivo o som fica mudo, entao nao apague nenhum.
+
 Regras (as mesmas do Discord): até 5,2 segundos e 512 KB, MP3 ou OGG. Um arquivo só por som.
 Som sem arquivo continua tocando a versao sintetizada, entao pode colocar aos poucos.
 

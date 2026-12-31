@@ -1006,8 +1006,16 @@ export interface BadgeOverview {
 export type Metric = "callSeconds" | "streamSeconds" | "watchSeconds" | "messages" | "activeDays" | "event";
 
 export interface Reward {
-  type: "banner" | "frame" | "badge";
+  type: "banner" | "frame" | "badge" | "sound";
   id: string;
+}
+
+/** Um som do soundboard por conquista: se já abriu e a conquista que o abre (com o progresso). */
+export interface SoundState {
+  id: string;
+  unlocked: boolean;
+  unlockedAt: number | null;
+  achievement: { id: string; name: string; description: string; metric: Metric; target: number; progress: number };
 }
 
 /** Uma conquista como o servidor entrega (textos, meta, progresso, prazo e o que ela dá). */
@@ -1054,6 +1062,8 @@ export interface Collection {
   unseenAchievements?: string[];
   /** Os avatares de conquista: cada um, se já abriu e quais conquistas ele pede (ids de `achievements`). */
   avatars: { id: string; unlocked: boolean; requires: string[] }[];
+  /** Os sons do soundboard por conquista (servidor antigo sem o campo: lista vazia). */
+  sounds?: SoundState[];
   stats: ActivityStats;
 }
 
@@ -1566,6 +1576,11 @@ export interface RareStickerState {
   id: string;
   unlocked: boolean;
   requires: { id: string; name: string; description: string; unlocked: boolean; progress: number; target: number }[];
+}
+
+/** Os sons do soundboard por conquista desta pessoa (convidado recebe todos trancados). */
+export async function fetchSoundStates(): Promise<{ sounds: SoundState[]; guest: boolean }> {
+  return request<{ sounds: SoundState[]; guest: boolean }>("/api/profile/sounds");
 }
 
 export async function fetchRareStickers(): Promise<RareStickerState[]> {

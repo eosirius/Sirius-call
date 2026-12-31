@@ -31,7 +31,10 @@ export interface BoardSound {
   id: string;
   label: string;
   emoji: string;
+  /** Receita sintetizada: serve de reserva quando o arquivo do som não existe. Vazia nos sons por conquista (só existem como arquivo). */
   layers: Layer[];
+  /** Som por conquista: só quem ganhou a conquista dele pode soltar (a regra está em server/src/profile/soundRewards.ts). Ouvir é livre. */
+  earned?: true;
 }
 
 const tone = (wave: ToneLayer["wave"], from: number, to: number, at: number, dur: number, gain: number): ToneLayer => ({ kind: "tone", wave, from, to, at, dur, gain });
@@ -64,20 +67,66 @@ export const BOARD_SOUNDS: readonly BoardSound[] = [
   { id: "tada", label: "Tcharam", emoji: "🎉", layers: [tone("triangle", 523, 523, 0, 0.14, 0.26), tone("triangle", 659, 659, 0.14, 0.14, 0.26), tone("triangle", 784, 784, 0.28, 0.14, 0.26), tone("triangle", 1047, 1047, 0.42, 0.9, 0.3), tone("triangle", 784, 784, 0.42, 0.9, 0.18), noise("highpass", 7000, 0.42, 0.5, 0.06)] },
 ];
 
-export const BOARD_IDS: readonly string[] = BOARD_SOUNDS.map((s) => s.id);
+/** Sons que se ganham por conquista (arquivos em client/public/soundboard). Os ids espelham SOUND_REWARDS do servidor. */
+const earned = (id: string, label: string, emoji: string): BoardSound => ({ id, label, emoji, layers: [], earned: true });
+
+const EARNED_SOUNDS: readonly BoardSound[] = [
+  earned("cr7bomdia", "CR7 bom dia", "☀️"),
+  earned("faaah", "FAAAH", "😩"),
+  earned("aichaves", "Ai, Chaves", "😭"),
+  earned("craude", "Craude", "🎙️"),
+  earned("traidor", "Maldito traidor", "😠"),
+  earned("mentalista", "Mentalista", "🔮"),
+  earned("romance", "Romance", "💘"),
+  earned("enaldinho", "Enaldinho", "🏃"),
+  earned("sixseven", "67", "🔢"),
+  earned("lutador", "É lutador", "🥊"),
+  earned("heehee", "Hee-hee", "🕺"),
+  earned("samsung", "Alarme Samsung", "⏰"),
+  earned("pou", "Pou", "🐣"),
+  earned("jingobeu", "Jingo Beu", "🎄"),
+  earned("grito", "Aaaaiii", "😱"),
+  earned("corno", "Corno detectado", "🦌"),
+  earned("anonovo", "Nem é ano novo", "🎆"),
+  earned("ogro", "Ogro, não ciclope", "👹"),
+  earned("aimeuuc", "Ai meu UC", "😖"),
+  earned("batida", "Batida na porta", "🚪"),
+  earned("fortin", "Fortin", "🎮"),
+  earned("spiderman", "Homem-Aranha", "🕸️"),
+  earned("spongefail", "Bob Esponja fail", "🧽"),
+  earned("freio", "Largar o freio", "🛑"),
+  earned("ilari", "Ilari ilari", "🤪"),
+  earned("aura", "Aura", "✨"),
+  earned("corinthians", "Vai Corinthians", "⚽"),
+];
+
+/** Os 12 sons básicos (livres) e os por conquista, nesta ordem. */
+export const BASIC_SOUNDS: readonly BoardSound[] = BOARD_SOUNDS;
+export const EARNED_SOUND_LIST: readonly BoardSound[] = EARNED_SOUNDS;
+export const ALL_SOUNDS: readonly BoardSound[] = [...BOARD_SOUNDS, ...EARNED_SOUNDS];
+
+export const BOARD_IDS: readonly string[] = ALL_SOUNDS.map((s) => s.id);
+export const EARNED_IDS: readonly string[] = EARNED_SOUNDS.map((s) => s.id);
 
 export function isBoardId(value: unknown): value is string {
   return typeof value === "string" && BOARD_IDS.includes(value);
 }
 
 export function boardSound(id: string): BoardSound | null {
-  return BOARD_SOUNDS.find((s) => s.id === id) ?? null;
+  return ALL_SOUNDS.find((s) => s.id === id) ?? null;
 }
 
 /** Duração total de um som, em segundos (o fim da camada que termina por último). */
 export function boardDuration(sound: BoardSound): number {
-  return Math.max(...sound.layers.map((l) => l.at + l.dur));
+  return sound.layers.length === 0 ? 0 : Math.max(...sound.layers.map((l) => l.at + l.dur));
 }
 
 /** Teto de duração aceito: nenhum som passa disso (o teste confere). */
 export const BOARD_MAX_SECONDS = 2.6;
+
+/** Eu posso soltar este som? Os básicos são livres; os por conquista só se ela já foi ganha (`unlocked` = ids abertos). Id desconhecido: não. */
+export function canUseSound(id: string, unlocked: ReadonlySet<string>): boolean {
+  const sound = boardSound(id);
+  if (!sound) return false;
+  return sound.earned ? unlocked.has(id) : true;
+}

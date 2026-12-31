@@ -13,7 +13,10 @@ const dir = path.join(root, "client", "public", "soundboard");
 const lib = path.join(root, "client", "src", "lib", "soundboard");
 
 const catalog = await readFile(path.join(lib, "catalog.ts"), "utf8");
-const ids = [...catalog.matchAll(/\{ id: "([a-z]+)", label: "([^"]+)"/g)].map((m) => ({ id: m[1], label: m[2] }));
+// Os básicos (sintetizados, `{ id: "x", label: "..."`) e os de conquista (`earned("x", "...", "emoji")`, sempre com arquivo).
+const basics = [...catalog.matchAll(/\{ id: "([a-z]+)", label: "([^"]+)"/g)].map((m) => ({ id: m[1], label: m[2], earned: false }));
+const earned = [...catalog.matchAll(/earned\(\s*"([a-z0-9]+)",\s*"([^"]+)"/g)].map((m) => ({ id: m[1], label: m[2], earned: true }));
+const ids = [...basics, ...earned];
 if (ids.length === 0) {
   console.error("Não achei a lista de sons em lib/soundboard/catalog.ts.");
   process.exit(1);
@@ -63,7 +66,10 @@ for (const name of names.sort()) {
 }
 
 const missing = ids.filter((s) => !withFile.has(s.id));
-if (missing.length > 0) console.log(`Sem arquivo (toca o sintetizado): ${missing.map((s) => `${s.id} (${s.label})`).join(", ")}`);
+const missingBasic = missing.filter((s) => !s.earned);
+if (missingBasic.length > 0) console.log(`Sem arquivo (toca o sintetizado): ${missingBasic.map((s) => `${s.id} (${s.label})`).join(", ")}`);
+// Som de conquista não tem versão sintetizada: sem o arquivo ele ficaria mudo.
+for (const s of missing.filter((x) => x.earned)) problems.push(`${s.id}.mp3: falta o arquivo do som de conquista "${s.label}" (sem ele o som fica mudo)`);
 console.log(`${withFile.size} de ${ids.length} sons com arquivo.`);
 if (problems.length > 0) {
   console.error("\nProblemas:");

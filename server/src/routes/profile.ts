@@ -7,6 +7,7 @@ import { ageDays, bannerOverview, isBannerId, isBannerUnlocked, isPhotoBanner, b
 import { currentStreak } from "../profile/activity.js";
 import { achievementOverview, earnedBadges, earnedRewards, knownAchievementIds } from "../profile/achievements.js";
 import { BADGE_IDS, isBadgeId } from "../profile/badges.js";
+import { soundOverview } from "../profile/soundRewards.js";
 import { frameOverview, isFrameId, isFrameUnlocked } from "../profile/frames.js";
 import {
   getBanner,
@@ -164,6 +165,7 @@ profileRouter.get("/collection", requireAccount, (req, res) => {
     achievements: achievementOverview(user, now),
     unseenAchievements: knownAchievementIds(user.achievementsUnseen),
     avatars: avatarRewardOverview(user),
+    sounds: soundOverview(user),
     stats: {
       callSeconds: user.stats?.callSeconds ?? 0,
       streamSeconds: user.stats?.streamSeconds ?? 0,
@@ -174,6 +176,13 @@ profileRouter.get("/collection", requireAccount, (req, res) => {
       bestStreak: Math.max(user.stats?.bestStreak ?? 0, currentStreak(user.stats, now)),
     },
   });
+});
+
+// GET /api/profile/sounds  -> os sons do soundboard que se ganham por conquista: cada um, se já abriu e o que falta. Convidado não ganha
+// conquistas: recebe todos trancados (a bandeja da chamada mostra os sons básicos e os trancados igual para todo mundo).
+profileRouter.get("/sounds", (req, res) => {
+  const user = getDb().get().users.find((u) => u.id === req.auth!.subjectId);
+  res.json({ sounds: soundOverview(user ?? null), guest: !user });
 });
 
 // GET /api/profile/achievements/unseen  -> { ids } conquistas ganhas que a pessoa ainda não viu na Coleção (selo "Novo"). Só contas.

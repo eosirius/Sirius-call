@@ -2,6 +2,12 @@
 
 Mais novo primeiro.
 
+## 31/12/2026 (tarde) — 27 sons de memes no soundboard, abertos por conquistas fáceis
+- **27 sons novos** na bandeja de reações da chamada (CR7 bom dia, FAAAH, Ai Chaves, Craude, Maldito traidor, Mentalista, Romance, Enaldinho, 67, É lutador, Hee-hee, Alarme Samsung, Pou, Jingo Beu, Aaaaiii, Corno detectado, Nem é ano novo, Ogro não ciclope, Ai meu UC, Batida na porta, Fortin, Homem-Aranha, Bob Esponja fail, Largar o freio, Ilari ilari, Aura, Vai Corinthians). Cada um abre com **uma conquista fácil**: de 1 mensagem a 40; de 1 a 45 minutos em chamada; de 1 a 5 dias de uso; de 1 a 5 minutos transmitindo ou assistindo. Quem já tinha uso ganha na próxima atividade, num aviso só.
+- Os sons trancados aparecem com cadeado; tocar neles mostra o que falta. A aba **Coleção → Sons** lista os 27 com progresso e botão **Ouvir**. Ouvir os sons dos outros é livre para todos; a trava vale só para quem envia (feita na interface, porque o som viaja direto pela chamada).
+- Arquivos tratados com ffmpeg: volume parecido entre eles e corte em 5,1 s com fade quando o original passava de 5,2 s (limite do Discord). Os 12 sons básicos seguem sintetizados até haver arquivos para eles.
+- Servidor: `profile/soundRewards.ts`, `GET /api/profile/sounds`, `sounds` na Coleção. Sem variável e sem migração. `npm run check:soundboard` agora também exige o arquivo de cada som de conquista. Novo `routes38`; `routes30` ignora as conquistas `s-...`.
+
 ## 31/12/2026 (manhã) — Eventos com RSVP e soundboard da chamada
 - **/evento sexta 20h Noite de jogos | traga o controle** (também `amanhã 9h`, `25/12 20:00`, `2d`...: o mesmo "quando" do /lembrar; descrição depois do `|`): vira um cartão no canal com o horário no relógio de quem olha, a descrição e **Vou / Talvez / Não vou** (clicar de novo tira a resposta). Quem vai aparece ao vivo. Quem criou já conta como "Vou". **Adicionar à agenda** baixa um .ics (Google Agenda, Outlook, Apple). Só nos canais das constelações.
 - **Avisos**: quem disse "Vou" ou "Talvez" recebe "Começa em 15 min" e "Começou" (cartão no canto com o app aberto; push com o app fechado, pelo mesmo caminho dos lembretes) e "Cancelado" se o evento for cancelado. Cada aviso sai uma vez; se o servidor estava dormindo e acordou muito depois, ele não avisa de um evento que já passou.

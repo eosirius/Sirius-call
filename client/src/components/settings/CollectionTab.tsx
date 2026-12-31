@@ -5,7 +5,7 @@ import { useAuth } from "../../hooks/useAuth";
 import { useCollection } from "../../hooks/useCollection";
 import { useRareStickers } from "../../hooks/useRareStickers";
 import { useSettings } from "../../hooks/useSettings";
-import { setPresetAvatar, type Achievement, type BannerState, type Collection, type FrameState, type RareStickerState, type Reward } from "../../lib/api";
+import { setPresetAvatar, type Achievement, type BannerState, type Collection, type FrameState, type RareStickerState, type Reward, type SoundState } from "../../lib/api";
 import { badgeInfo, parseBadge } from "../../lib/badges/catalog";
 import { bannerInfo, bannerMilestone, daysLeftText, milestoneProgress, parseBanner } from "../../lib/banners/catalog";
 import {
@@ -20,6 +20,10 @@ import {
 } from "../../lib/collection";
 import { frameInfo, parseFrame } from "../../lib/frames/catalog";
 import { HEROES } from "../../lib/avatars/heroes";
+import { EARNED_SOUND_LIST } from "../../lib/soundboard/catalog";
+import { playBoardSound } from "../../lib/soundboard/engine";
+import { soundProgress } from "../../lib/soundboard/hints";
+import { getBoardSettings } from "../../lib/soundboard/settings";
 import { RARE_STICKERS } from "../../lib/stickers/catalog";
 import { BASIC_THEMES, THEMES, type ThemeId } from "../../lib/theme/themes";
 import Avatar from "../Avatar";
@@ -248,16 +252,19 @@ function AchievementCard({
       {deadline && <p className={`mt-1 text-xs ${a.status === "active" && a.until !== null ? "text-amber-300" : "text-gray-400"}`}>{deadline}</p>}
 
       <div className="mt-2 flex flex-wrap gap-2">
-        {a.rewards.map((r) => (
-          <RewardChip
-            key={`${r.type}:${r.id}`}
-            reward={r}
-            unlocked={a.unlocked}
-            avatar={avatar}
-            name={name}
-            onPreview={() => onPreview({ type: r.type, id: r.id })}
-          />
-        ))}
+        {/* Os sons do soundboard têm a própria categoria (Sons); aqui só os itens com prévia. */}
+        {a.rewards
+          .filter((r): r is Reward & { type: "banner" | "frame" | "badge" } => r.type !== "sound")
+          .map((r) => (
+            <RewardChip
+              key={`${r.type}:${r.id}`}
+              reward={r}
+              unlocked={a.unlocked}
+              avatar={avatar}
+              name={name}
+              onPreview={() => onPreview({ type: r.type, id: r.id })}
+            />
+          ))}
       </div>
     </li>
   );
@@ -296,7 +303,7 @@ function StatsCard({ collection }: { collection: Collection }) {
   );
 }
 
-type Category = "resumo" | "conquistas" | "temas" | "banners" | "molduras" | "avatares" | "selos" | "figurinhas";
+type Category = "resumo" | "conquistas" | "temas" | "banners" | "molduras" | "avatares" | "selos" | "figurinhas" | "sons";
 
 /** Uma categoria da Coleção: o cabeçalho (título, descrição e quantos já abriram) e o conteúdo, num bloco só dela. */
 function CategoryBlock({ id, title, hint, count, children }: { id: Category; title: string; hint: string; count?: string; children: ReactNode }) {
@@ -417,6 +424,63 @@ function AvatarsCategory({ collection, equipped, busy, onChoose }: { collection:
                   <span className="text-[11px] text-gray-400">Bloqueado</span>
                 )}
               </div>
+            </li>
+          );
+        })}
+      </ul>
+    </CategoryBlock>
+  );
+}
+
+function SoundsCategory({ sounds }: { sounds: SoundState[] }) {
+  const byId = new Map(sounds.map((sound) => [sound.id, sound]));
+  const open = sounds.filter((sound) => sound.unlocked).length;
+  return (
+    <CategoryBlock
+      id="sons"
+      title="Sons"
+      hint="Sons do soundboard da chamada que se abrem com conquistas fáceis (mandar mensagens, ficar um tempo em chamada, voltar em outros dias...). Cada som aberto aparece na bandeja de reações da chamada; ouvir os sons dos outros é livre."
+      count={`${open} de ${EARNED_SOUND_LIST.length}`}
+    >
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {EARNED_SOUND_LIST.map((info) => {
+          const state = byId.get(info.id);
+          const unlocked = state?.unlocked === true;
+          const a = state?.achievement;
+          const fraction = a && a.target > 0 ? Math.min(1, a.progress / a.target) : 0;
+          return (
+            <li key={info.id} className="flex items-start gap-3 rounded-xl bg-surface-800 p-3">
+              <span className={`text-2xl leading-none ${unlocked ? "" : "opacity-35 grayscale"}`} aria-hidden="true">
+                {info.emoji}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{info.label}</p>
+                {unlocked ? (
+                  <p className="text-xs text-speaking">Conquistado: {a?.name}</p>
+                ) : (
+                  <>
+                    <p className="text-xs text-gray-400">{a ? `${a.name}: ${a.description}` : "Abre com uma conquista."}</p>
+                    {a && (
+                      <>
+                        <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface-600" aria-hidden="true">
+                          <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.round(fraction * 100)}%` }} />
+                        </span>
+                        <p className="mt-0.5 text-[11px] text-gray-400">{soundProgress(a.metric, a.progress, a.target)}</p>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+              {unlocked && (
+                <button
+                  type="button"
+                  onClick={() => playBoardSound(info.id, getBoardSettings().volume)}
+                  aria-label={`Ouvir ${info.label}`}
+                  className="shrink-0 rounded-lg bg-surface-700 px-2.5 py-1 text-xs font-semibold text-ink outline-none transition hover:bg-surface-600 focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  Ouvir
+                </button>
+              )}
             </li>
           );
         })}
@@ -585,6 +649,7 @@ export default function CollectionTab() {
   const avatarsOpen = collection.avatars.filter((r) => r.unlocked).length;
   const badgesOpen = collection.badges.items.filter((i) => i.unlocked).length;
   const stickersOpen = (stickers.rare ?? []).filter((r) => r.unlocked).length;
+  const soundsOpen = (collection.sounds ?? []).filter((sound) => sound.unlocked).length;
   const themeCount = THEMES.length + BASIC_THEMES.length;
 
   const categories: { id: Category; label: string; count: string }[] = [
@@ -596,6 +661,7 @@ export default function CollectionTab() {
     { id: "avatares", label: "Avatares", count: `${avatarsOpen}/${collection.avatars.length}` },
     { id: "selos", label: "Selos", count: `${badgesOpen}/${collection.badges.items.length}` },
     { id: "figurinhas", label: "Figurinhas", count: stickers.rare ? `${stickersOpen}/${stickers.rare.length}` : "" },
+    { id: "sons", label: "Sons", count: `${soundsOpen}/${EARNED_SOUND_LIST.length}` },
   ];
 
   const bannerCaption = (item: BannerState): string => {
@@ -858,6 +924,8 @@ export default function CollectionTab() {
       )}
 
       {category === "figurinhas" && <StickersCategory rare={stickers.rare} error={stickers.error} reload={stickers.reload} />}
+
+      {category === "sons" && <SoundsCategory sounds={collection.sounds ?? []} />}
 
       {error && (
         <p role="alert" className="rounded bg-red-500/10 px-3 py-2 text-sm text-red-400">

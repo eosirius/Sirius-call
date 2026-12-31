@@ -1,5 +1,5 @@
 import { getSoundOutputDeviceId } from "../sounds/engine";
-import { BOARD_IDS, boardSound, type BoardSound, type Layer } from "./catalog";
+import { BASIC_SOUNDS, BOARD_IDS, boardSound, type BoardSound, type Layer } from "./catalog";
 import { playableSeconds, SOUND_FILE_LIMITS, sniffSoundFile, soundFileUrls } from "./files";
 
 // Toca um som do soundboard pelo Web Audio. Se existir o arquivo gravado (client/public/soundboard/<id>.mp3 ou .ogg) toca ele;
@@ -125,13 +125,11 @@ export function loadBoardFile(id: string): Promise<AudioBuffer | null> {
   return pending;
 }
 
-let preloaded = false;
-/** Baixa e decodifica os arquivos de todos os sons, para o primeiro toque já sair com o som gravado. Roda uma vez, sem pressa. */
-export function preloadBoardSounds(): void {
-  if (preloaded || typeof window === "undefined") return;
-  preloaded = true;
+/** Baixa e decodifica os arquivos (por padrão, os dos sons básicos), para o primeiro toque já sair com o som gravado. Sem pressa, e cada som uma vez só. */
+export function preloadBoardSounds(ids: readonly string[] = BASIC_SOUNDS.map((s) => s.id)): void {
+  if (typeof window === "undefined") return;
   setTimeout(() => {
-    for (const id of BOARD_IDS) void loadBoardFile(id);
+    for (const id of ids) void loadBoardFile(id);
   }, 1500);
 }
 
@@ -172,6 +170,10 @@ export function playBoardSound(id: string, volume: number): boolean {
     const file = files.get(id);
     if (file) {
       total = playBuffer(audio, file);
+    } else if (sound.layers.length === 0) {
+      // Som só de arquivo (por conquista) e o arquivo não está aqui: não há o que tocar; tenta baixar para a próxima.
+      if (file === undefined) void loadBoardFile(id);
+      return false;
     } else {
       // Sem arquivo (ou ainda carregando): toca o sintetizado e deixa o arquivo vindo para a próxima vez.
       if (file === undefined) void loadBoardFile(id);
@@ -184,6 +186,23 @@ export function playBoardSound(id: string, volume: number): boolean {
       activeSounds = Math.max(0, activeSounds - 1);
     }, total * 1000 + 100);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Como `playBoardSound`, mas para um som só de arquivo (por conquista) que ainda não foi baixado espera o arquivo chegar, até
+ * `waitMs`, em vez de ficar mudo. Quem recebe o som de outra pessoa sem tê-lo carregado usa isto.
+ */
+export async function playBoardSoundReady(id: string, volume: number, waitMs = 1500): Promise<boolean> {
+  try {
+    const sound = boardSound(id);
+    if (!sound) return false;
+    if (sound.layers.length === 0 && files.get(id) === undefined) {
+      await Promise.race([loadBoardFile(id), new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs))]);
+    }
+    return playBoardSound(id, volume);
   } catch {
     return false;
   }

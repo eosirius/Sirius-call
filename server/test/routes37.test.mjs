@@ -12,7 +12,7 @@ const ts = createRequire(import.meta.url)(process.env.SIRIUS_TS_MODULE ?? "types
 const clientLib = new URL("../../client/src/lib/", import.meta.url);
 const out = await mkdtemp(path.join(os.tmpdir(), "e37-"));
 await writeFile(path.join(out, "package.json"), '{"type":"module"}');
-for (const file of ["soundboard/catalog.ts", "soundboard/limits.ts", "soundboard/files.ts", "call/signals.ts"]) {
+for (const file of ["soundboard/catalog.ts", "soundboard/limits.ts", "soundboard/files.ts", "soundboard/hints.ts", "call/signals.ts"]) {
   const source = await readFile(new URL(file, clientLib), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText.replace(/from "(\.[^"]+)"/g, 'from "$1.js"');
   const target = path.join(out, file.replace(/\.ts$/, ".js"));
@@ -20,13 +20,16 @@ for (const file of ["soundboard/catalog.ts", "soundboard/limits.ts", "soundboard
   await writeFile(target, js);
 }
 const load = (f) => import(pathToFileURL(path.join(out, f)).href);
-const { BOARD_SOUNDS, BOARD_IDS, isBoardId, boardSound, boardDuration, BOARD_MAX_SECONDS } = await load("soundboard/catalog.js");
+const { BOARD_SOUNDS, BOARD_IDS, EARNED_IDS, EARNED_SOUND_LIST, ALL_SOUNDS, canUseSound, isBoardId, boardSound, boardDuration, BOARD_MAX_SECONDS } = await load("soundboard/catalog.js");
+const { soundProgress, lockedHint } = await load("soundboard/hints.js");
 const { BOARD_LIMITS, canSend, createReceiveGate } = await load("soundboard/limits.js");
 const { SOUND_FILE_LIMITS, SOUND_FILE_DIR, soundFileUrls, isCustomSoundId, sniffSoundFile, mp3Seconds, oggSeconds, checkSoundFile, playableSeconds } = await load("soundboard/files.js");
 const { encodeSignal, decodeSignal, SIGNAL_TOPIC, REACTION_EMOJIS } = await load("call/signals.js");
 
 // ================= catálogo =================
-assert.equal(BOARD_SOUNDS.length, 12, "12 sons");
+assert.equal(BOARD_SOUNDS.length, 12, "12 sons básicos (sintetizados)");
+assert.equal(EARNED_SOUND_LIST.length, 27, "27 sons de conquista");
+assert.equal(BOARD_IDS.length, 39, "39 ids no total");
 assert.equal(new Set(BOARD_IDS).size, BOARD_IDS.length, "ids únicos");
 for (const s of BOARD_SOUNDS) {
   assert.match(s.id, /^[a-z]{3,12}$/, `id de ${s.label}`); assert.ok(s.label.length >= 2 && s.label.length <= 16, `rótulo de ${s.id}`); assert.ok([...s.emoji].length >= 1 && [...s.emoji].length <= 2, `emoji de ${s.id}`);
@@ -42,6 +45,31 @@ for (const s of BOARD_SOUNDS) {
   const peak = Math.max(...marks.map((t) => s.layers.filter((l) => l.at <= t && t < l.at + l.dur).reduce((sum, l) => sum + l.gain, 0)));
   assert.ok(peak <= 1.05, `${s.id}: ganho somado ${peak.toFixed(2)} pode estourar`);
 }
+// sons de conquista: arquivo sempre, nenhuma camada sintetizada, e só tocam para quem abriu
+assert.equal(ALL_SOUNDS.length, 39);
+for (const s of EARNED_SOUND_LIST) {
+  assert.equal(s.earned, true, s.id); assert.deepEqual(s.layers, [], `${s.id} não tem versão sintetizada`);
+  assert.match(s.id, /^[a-z0-9]{3,14}$/, `id de ${s.label}`); assert.ok(s.label.length >= 2 && s.label.length <= 24, `rótulo de ${s.id}`); assert.ok([...s.emoji].length >= 1, `emoji de ${s.id}`);
+  assert.equal(boardDuration(s), 0, `${s.id}: a duração vem do arquivo`);
+  assert.equal(BOARD_SOUNDS.some((b) => b.id === s.id), false, "não repete id de som básico");
+}
+assert.equal(BOARD_SOUNDS.every((b) => !b.earned), true, "os básicos são livres");
+assert.deepEqual([...EARNED_IDS].sort(), EARNED_SOUND_LIST.map((s) => s.id).sort());
+{
+  const open = new Set(["cr7bomdia"]);
+  assert.equal(canUseSound("airhorn", new Set()), true, "básico é livre");
+  assert.equal(canUseSound("cr7bomdia", open), true, "aberto");
+  assert.equal(canUseSound("faaah", open), false, "trancado");
+  assert.equal(canUseSound("nada", open), false, "id desconhecido");
+  assert.equal(canUseSound("airhorn", new Set(["faaah"])), true);
+}
+// textos da trava
+assert.equal(soundProgress("messages", 2, 5), "2 de 5 mensagens"); assert.equal(soundProgress("messages", 0, 1), "0 de 1 mensagem");
+assert.equal(soundProgress("activeDays", 1, 1), "1 de 1 dia"); assert.equal(soundProgress("activeDays", 2, 5), "2 de 5 dias");
+assert.equal(soundProgress("callSeconds", 150, 300), "2 de 5 minutos"); assert.equal(soundProgress("watchSeconds", 59, 60), "0 de 1 minuto");
+assert.equal(soundProgress("messages", 99, 5), "5 de 5 mensagens", "nunca passa da meta"); assert.equal(soundProgress("messages", -3, 5), "0 de 5 mensagens");
+assert.equal(lockedHint("Bom dia!", "Envie 1 mensagem.", "messages", 0, 1, false), "Bom dia!: Envie 1 mensagem. (0 de 1 mensagem)");
+assert.match(lockedHint("Bom dia!", "Envie 1 mensagem.", "messages", 0, 1, true), /crie uma conta/);
 assert.equal(boardSound("airhorn").label, "Buzina"); assert.equal(boardSound("nada"), null); assert.equal(boardSound("__proto__"), null);
 // os sons são iguais em qualquer aparelho (nada de Math.random no catálogo)
 const again = await import(pathToFileURL(path.join(out, "soundboard/catalog.js")).href + "?x=1");

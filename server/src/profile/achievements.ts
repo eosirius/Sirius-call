@@ -11,9 +11,10 @@ import type { UserRecord, UserStats } from "../storage/types.js";
 import { isBannerId } from "./banners.js";
 import { isBadgeId } from "./badges.js";
 import { isFrameId } from "./frames.js";
+import { awardSoundRewards, isSoundRewardId, soundUnlockPayload } from "./soundRewards.js";
 
 export type Metric = "callSeconds" | "streamSeconds" | "watchSeconds" | "messages" | "activeDays" | "event";
-export type RewardType = "banner" | "frame" | "badge";
+export type RewardType = "banner" | "frame" | "badge" | "sound";
 
 export interface Reward {
   type: RewardType;
@@ -176,7 +177,7 @@ export function validateCatalog(defs: readonly AchievementDef[] = ACHIEVEMENTS):
     if (def.window && def.window.until <= def.window.from) problems.push(`${def.id}: janela inválida`);
     if (def.metric === "event" && !def.window) problems.push(`${def.id}: evento precisa de janela`);
     for (const r of def.rewards) {
-      const ok = r.type === "banner" ? isBannerId(r.id) : r.type === "frame" ? isFrameId(r.id) : isBadgeId(r.id);
+      const ok = r.type === "banner" ? isBannerId(r.id) : r.type === "frame" ? isFrameId(r.id) : r.type === "badge" ? isBadgeId(r.id) : isSoundRewardId(r.id);
       if (!ok) problems.push(`${def.id}: recompensa inexistente ${r.type}:${r.id}`);
     }
   }
@@ -226,7 +227,9 @@ export function awardEarned(user: UserRecord, now: number): string[] {
     }
   }
   markUnseen(user, won);
-  return won;
+  // As conquistas dos sons do soundboard (soundRewards.ts) usam os mesmos números de uso; o aviso sai igual, mas elas não
+  // entram no "Novo" da Coleção (que só lista as conquistas deste catálogo).
+  return [...won, ...awardSoundRewards(user, now)];
 }
 
 /** Ganha as conquistas de evento cuja janela está aberta agora (a pessoa está numa chamada com mais gente). */
@@ -252,7 +255,7 @@ export interface UnlockPayload {
 
 export function unlockPayload(id: string): UnlockPayload | null {
   const def = BY_ID.get(id);
-  return def ? { achievementId: def.id, name: def.name, description: def.description, rewards: def.rewards } : null;
+  return def ? { achievementId: def.id, name: def.name, description: def.description, rewards: def.rewards } : soundUnlockPayload(id);
 }
 
 /** Ids que ainda existem no catálogo (conquista removida some do "Novo"). */

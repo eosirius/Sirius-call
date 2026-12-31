@@ -30,7 +30,9 @@ const events = { [ana.id]: [], [bia.id]: [] };
 for (const u of [ana, bia]) {
   getChatHub().add({ subjectId: u.id, res: { write: (t) => { events[u.id].push(t); return true; }, end() {} } });
 }
-const unlocks = (u) => events[u.id].filter((t) => t.startsWith("event: achievement_unlocked")).map((t) => JSON.parse(t.split("\ndata: ")[1].split("\n")[0]));
+const unlocksAll = (u) => events[u.id].filter((t) => t.startsWith("event: achievement_unlocked")).map((t) => JSON.parse(t.split("\ndata: ")[1].split("\n")[0]));
+// Os sons do soundboard têm as próprias conquistas ("s-...", veja routes38); aqui só as principais.
+const unlocks = (u) => unlocksAll(u).filter((e) => !e.achievementId.startsWith("s-"));
 const stats = (u) => db.get().users.find((x) => x.id === u.id).stats;
 const set = (u, patch) => db.update((d) => { const x = d.users.find((y) => y.id === u.id); x.stats = { ...(x.stats ?? { callSeconds: 0, streamSeconds: 0, watchSeconds: 0, messages: 0, activeDays: 0, lastDay: "" }), ...patch }; });
 

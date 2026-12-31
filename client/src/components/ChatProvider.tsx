@@ -4,6 +4,7 @@ import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessa
 import { ANDROID_OPEN_CHANNEL_EVENT } from "../lib/android";
 import { getTauriBridge } from "../lib/desktop";
 import { ChatStore } from "../lib/chat/store";
+import { refreshSoundUnlocks } from "../lib/soundboard/unlocks";
 import { isDirectChannel } from "../lib/chat/direct";
 import { parseThreadKey, threadKey } from "../lib/chat/threads";
 import { levelFor } from "../lib/notify/levels";
@@ -217,7 +218,11 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         onReaction: (channelId, id, reactions, threadId) => store.setReactions(channelId, id, reactions, threadId),
         onFriends: () => store.signalFriends(),
         onCall: (event) => store.signalCall(event),
-        onUnlock: (unlock) => store.signalUnlock(unlock),
+        onUnlock: (unlock) => {
+          store.signalUnlock(unlock);
+          // Conquista de som: a bandeja da chamada já abre o som novo, sem precisar recarregar.
+          if (unlock.rewards.some((r) => r.type === "sound")) void refreshSoundUnlocks(true);
+        },
         onPoll: (channelId, messageId, poll) => store.setPoll(channelId, messageId, poll),
         onEvent: (channelId, messageId, event) => store.setEvent(channelId, messageId, event),
         onReminder: (reminder) => {

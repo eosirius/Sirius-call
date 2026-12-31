@@ -60,7 +60,7 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
     const d = data as { achievementId?: unknown; name?: unknown; description?: unknown; rewards?: unknown } | null;
     if (typeof d?.achievementId !== "string" || typeof d.name !== "string" || typeof d.description !== "string") return null;
     const rewards = Array.isArray(d.rewards)
-      ? d.rewards.filter((r): r is { type: "banner" | "frame" | "badge"; id: string } => !!r && typeof (r as { id?: unknown }).id === "string" && ["banner", "frame", "badge"].includes((r as { type?: string }).type ?? ""))
+      ? d.rewards.filter((r): r is { type: "banner" | "frame" | "badge" | "sound"; id: string } => !!r && typeof (r as { id?: unknown }).id === "string" && ["banner", "frame", "badge", "sound"].includes((r as { type?: string }).type ?? ""))
       : [];
     return { type: "unlock", unlock: { achievementId: d.achievementId.slice(0, 60), name: d.name.slice(0, 80), description: d.description.slice(0, 200), rewards } };
   }

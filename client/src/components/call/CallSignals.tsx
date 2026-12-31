@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CallSignalsContext, type CallSignalsValue, type FloatingReaction } from "../../contexts/callSignalsContext";
 import { decodeSignal, encodeSignal, REACTION_EMOJIS, SIGNAL_TOPIC, type Signal } from "../../lib/call/signals";
 import { playSound } from "../../lib/sounds/engine";
-import { boardSound, isBoardId } from "../../lib/soundboard/catalog";
-import { playBoardSound, preloadBoardSounds } from "../../lib/soundboard/engine";
+import { boardSound, EARNED_IDS, isBoardId } from "../../lib/soundboard/catalog";
+import { playBoardSoundReady, preloadBoardSounds } from "../../lib/soundboard/engine";
 import { canSend, createReceiveGate } from "../../lib/soundboard/limits";
 import { getBoardSettings } from "../../lib/soundboard/settings";
+import { isSoundOpen, refreshSoundUnlocks } from "../../lib/soundboard/unlocks";
 import { accountIdOfIdentity, getVoicePref } from "../../lib/voice/prefs";
 
 /** Quanto uma reação fica flutuando (a animação em CSS dura o mesmo). */
@@ -82,8 +83,9 @@ export default function CallSignals({ children, deafened = false }: { children: 
         const settings = getBoardSettings();
         if (!settings.listen || deafenedRef.current || getVoicePref(accountIdOfIdentity(who)).muted) return;
         if (!gate.current.accept(who, Date.now())) return;
+        // Ouvir é livre: toca mesmo um som que eu ainda não abri (se o arquivo ainda não chegou, espera um pouco por ele).
         const sound = boardSound(signal.id);
-        if (sound && playBoardSound(signal.id, settings.volume)) addReaction(who, sound.emoji);
+        if (sound) void playBoardSoundReady(signal.id, settings.volume).then((played) => played && addReaction(who, sound.emoji));
       } else {
         const now = Date.now();
         if (now - (lastFrom.current.get(who) ?? 0) < REACTION_GAP_MS) return;
@@ -100,7 +102,9 @@ export default function CallSignals({ children, deafened = false }: { children: 
       // Quem acabou de entrar não sabe da minha mão: eu conto só para ele.
       if (myHand.current) send({ t: "hand", on: true }, [participant.identity]);
     }
+    // Baixa em segundo plano os arquivos dos sons básicos e dos que eu já abri (os dos outros chegam sob demanda, ao tocarem).
     preloadBoardSounds();
+    void refreshSoundUnlocks().then(() => preloadBoardSounds(EARNED_IDS.filter((id) => isSoundOpen(id))));
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.ParticipantDisconnected, onLeft);
     room.on(RoomEvent.ParticipantConnected, onJoined);
@@ -135,14 +139,14 @@ export default function CallSignals({ children, deafened = false }: { children: 
 
   const playBoard = useCallback(
     (id: string) => {
-      if (!isBoardId(id)) return;
+      if (!isBoardId(id) || !isSoundOpen(id)) return;
       const now = Date.now();
       if (!canSend(lastBoard.current, now)) return;
       lastBoard.current = now;
       send({ t: "sound", id });
       const sound = boardSound(id);
       // O meu eu ouço sempre (se não estou ensurdecido), mesmo com "ouvir os outros" desligado.
-      if (sound && !deafenedRef.current && playBoardSound(id, getBoardSettings().volume)) addReaction(room.localParticipant.identity, sound.emoji);
+      if (sound && !deafenedRef.current) void playBoardSoundReady(id, getBoardSettings().volume).then((played) => played && addReaction(room.localParticipant.identity, sound.emoji));
     },
     [room, send, addReaction]
   );
