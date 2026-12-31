@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-screen-share-loopback"
+description = "Enables the stop_screen_share_loopback command without any pre-configured scope."
+commands.allow = ["stop_screen_share_loopback"]
+
+[[permission]]
+identifier = "deny-stop-screen-share-loopback"
+description = "Denies the stop_screen_share_loopback command without any pre-configured scope."
+commands.deny = ["stop_screen_share_loopback"]
