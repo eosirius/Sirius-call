@@ -1,3 +1,4 @@
+import { isDoNotDisturb } from "../presence/self";
 import { stepsFor, type NoteStep, type SoundName, type SoundProfileId, type SweepStep } from "./catalog";
 import { loadSoundSettings, type SoundSettings } from "./settings";
 
@@ -146,6 +147,7 @@ export function playSound(name: SoundName, { force = false, profile }: { force?:
     // A notificação tem a sua própria chave (começa desligada) e não depende da chave dos efeitos da chamada.
     if (name === "notify") {
       if (!force && !current.notify) return;
+      if (!force && isDoNotDisturb()) return; // Não perturbar: nem o som de aviso
     } else if (!force && !current.enabled) return;
     if (current.volume <= 0) return;
 

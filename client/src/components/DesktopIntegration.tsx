@@ -35,7 +35,8 @@ export default function DesktopIntegration({ onJoin }: DesktopIntegrationProps) 
   latest.current = { friends, openChat, show };
 
   // Status da bandeja <-> servidor. A bandeja só avisa; quem troca o status é a conta logada.
-  const presence = friends.overview?.presence ?? "online";
+  // A bandeja só conhece Online e Invisível: Ausente e Não perturbar contam como Online.
+  const presence = friends.overview?.presence === "invisible" ? "invisible" : "online";
   useEffect(() => {
     void bridge?.setTrayPresence(presence);
   }, [bridge, presence]);

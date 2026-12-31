@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import type { Group } from "../../lib/api";
 import { saveGroupEdit, type IconChoice } from "../../lib/groups/iconChoice";
 import Modal from "../Modal";
 import IconPicker from "./IconPicker";
+
+const WelcomeScreenEditor = lazy(() => import("./WelcomeScreenEditor"));
 
 interface EditGroupDialogProps {
   group: Group;
@@ -17,6 +19,7 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
   const [name, setName] = useState(group.name);
   const [choice, setChoice] = useState<IconChoice>({ kind: "keep" });
   const { loading, error, run } = useAsyncAction();
+  const [tab, setTab] = useState<"general" | "welcome">("general");
 
   const trimmed = name.trim();
   const changed = trimmed !== group.name || choice.kind !== "keep";
@@ -31,9 +34,34 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
     }, "Não foi possível salvar.");
   }
 
+  const tabButton = (id: "general" | "welcome", text: string) => (
+    <button
+      type="button"
+      role="tab"
+      id={`edit-group-tab-${id}`}
+      aria-selected={tab === id}
+      aria-controls={`edit-group-panel-${id}`}
+      onClick={() => setTab(id)}
+      className={`rounded-lg px-3 py-1.5 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${tab === id ? "bg-accent/20 text-ink" : "text-gray-400 hover:text-ink"}`}
+    >
+      {text}
+    </button>
+  );
+
   return (
-    <Modal title="Editar constelação" size="md" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <Modal title="Editar constelação" size={tab === "welcome" ? "lg" : "md"} onClose={onClose}>
+      <div role="tablist" aria-label="Seções" className="mb-4 flex gap-1">
+        {tabButton("general", "Geral")}
+        {tabButton("welcome", "Acolhimento")}
+      </div>
+      {tab === "welcome" ? (
+        <div role="tabpanel" id="edit-group-panel-welcome" aria-labelledby="edit-group-tab-welcome">
+          <Suspense fallback={<p className="py-6 text-center text-sm text-gray-400">Carregando...</p>}>
+            <WelcomeScreenEditor group={group} onSaved={onSaved} />
+          </Suspense>
+        </div>
+      ) : (
+      <form onSubmit={handleSubmit} role="tabpanel" id="edit-group-panel-general" aria-labelledby="edit-group-tab-general" className="space-y-4">
         <div>
           <label htmlFor="edit-group-name" className="mb-1 block text-xs font-semibold uppercase text-gray-400">
             Nome
@@ -74,6 +102,7 @@ export default function EditGroupDialog({ group, onClose, onSaved }: EditGroupDi
           </button>
         </div>
       </form>
+      )}
     </Modal>
   );
 }

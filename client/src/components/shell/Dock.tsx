@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { AuthUser } from "../../lib/api";
 import Avatar from "../Avatar";
+import StatusPicker from "../status/StatusPicker";
 
 /** A barra flutuante de baixo: uma pílula com os controles. Ocupa seu próprio espaço, então nada fica escondido atrás dela. */
 export function DockShell({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
@@ -78,18 +79,22 @@ export function DockDivider() {
 /** Quem sou eu: o avatar e o nome. Clicar abre a aba Perfil das Configurações. */
 export function DockIdentity({ user, onClick, subtitle, hideOnPhone = false }: { user: AuthUser; onClick: () => void; subtitle?: ReactNode; hideOnPhone?: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title="Editar perfil e avatar"
-      aria-label={`Editar perfil de ${user.displayName}`}
-      className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-ink sm:pr-3`}
-    >
-      <Avatar avatar={user.avatar} name={user.displayName} frame={user.frame} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
-      <span className="hidden min-w-0 text-left sm:block">
-        <span className="block max-w-[8rem] truncate text-sm font-semibold leading-tight">{user.displayName}</span>
-        <span className="block text-xs leading-tight text-gray-400">{subtitle ?? (user.kind === "guest" ? "Convidado" : "Conta")}</span>
-      </span>
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={onClick}
+        title="Editar perfil e avatar"
+        aria-label={`Editar perfil de ${user.displayName}`}
+        className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 items-center gap-2 rounded-full p-1 pr-1 outline-none transition hover:bg-surface-700 focus-visible:ring-2 focus-visible:ring-ink sm:pr-3`}
+      >
+        <Avatar avatar={user.avatar} name={user.displayName} frame={user.frame} className="h-9 w-9 text-xs sm:h-10 sm:w-10" />
+        <span className="hidden min-w-0 text-left sm:block">
+          <span className="block max-w-[8rem] truncate text-sm font-semibold leading-tight">{user.displayName}</span>
+          <span className="block text-xs leading-tight text-gray-400">{subtitle ?? (user.kind === "guest" ? "Convidado" : "Conta")}</span>
+        </span>
+      </button>
+      {/* só contas: convidado não tem status */}
+      {user.kind === "user" && <StatusPicker placement="up" align="left" className={hideOnPhone ? "hidden sm:block" : ""} />}
+    </>
   );
 }

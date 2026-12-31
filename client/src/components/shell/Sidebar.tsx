@@ -7,6 +7,8 @@ import { formatSpan } from "../../lib/moderation";
 import Avatar from "../Avatar";
 import type { HomeView } from "../../lib/friends/home";
 import HomeNav from "../friends/HomeNav";
+import { PRESENCE_LABEL } from "../friends/StatusDot";
+import StatusPicker from "../status/StatusPicker";
 import InlineCreateForm from "../groups/InlineCreateForm";
 import { BoltIcon, GearIcon, HandRaiseIcon, HashIcon, HeadphonesIcon, HomeIcon, LeaveIcon, PlusIcon, SearchIcon, HourglassIcon, SpeakerIcon, StageIcon, ThreadIcon, UserPlusIcon, UsersIcon } from "../icons";
 import { StarMark } from "../Logo";
@@ -381,10 +383,11 @@ export default function Sidebar(props: SidebarProps) {
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold leading-tight">{user.displayName}</span>
               <span className="block truncate text-xs leading-tight text-gray-400">
-                {inCall ? "Em chamada" : user.kind === "guest" ? "Convidado" : "Online"}
+                {inCall ? "Em chamada" : user.kind === "guest" ? "Convidado" : PRESENCE_LABEL[friends.overview?.presence ?? "online"]}
               </span>
             </span>
           </button>
+          <StatusPicker placement="up" align="right" />
           {props.onLogout && (
             <button
               type="button"

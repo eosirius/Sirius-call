@@ -522,8 +522,8 @@ export async function pruneGuestMembers(db: DbStore, now: number = Date.now()): 
   );
   const isStale = (id: string) => isGuestId(id) && !activeGuests.has(id);
 
-  // Só mexe no arquivo se houver mesmo algo a remover.
-  if (!db.get().groups.some((g) => g.memberIds.some(isStale))) return 0;
+  // Só mexe no arquivo se houver mesmo algo a remover (membros ou respostas do Acolhimento de convidados que já foram embora).
+  if (!db.get().groups.some((g) => g.memberIds.some(isStale) || Object.keys(g.welcomeAnswers ?? {}).some(isStale))) return 0;
 
   return db.update((data) => {
     let removed = 0;
@@ -531,6 +531,7 @@ export async function pruneGuestMembers(db: DbStore, now: number = Date.now()): 
       const before = group.memberIds.length;
       for (const id of group.memberIds.filter(isStale)) removeMember(group, id);
       removed += before - group.memberIds.length;
+      for (const id of Object.keys(group.welcomeAnswers ?? {}).filter(isStale)) delete group.welcomeAnswers?.[id];
     }
     return removed;
   });

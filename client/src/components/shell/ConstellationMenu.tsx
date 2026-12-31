@@ -137,6 +137,7 @@ export default function ConstellationMenu({ groups, viewed, user, onView, onAddG
                               {online > 0 ? `${online} em chamada` : group.memberCount === 1 ? "1 tripulante" : `${group.memberCount} tripulantes`}
                             </span>
                           </span>
+                          {group.welcomePending && <span className="shrink-0 rounded-full bg-accent px-1.5 py-px text-[10px] font-bold leading-none text-surface-900">Novo</span>}
                           {online > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-speaking" aria-label="Há gente em chamada" />}
                           {selected && <CheckIcon className="h-4 w-4 shrink-0 text-accent-hover" />}
                         </button>

@@ -6,6 +6,7 @@ import { nameInGroup, nicknameOf } from "./nicknames.js";
 import { roleViews, type RoleView } from "./customRoles.js";
 import { everyoneOf, permissionsOf, standingOf, staffOf, type Permission, type Role } from "./roles.js";
 import { buildStageView, type StageView } from "./stage.js";
+import { welcomePending } from "./welcome.js";
 
 /** Uma pessoa conectada numa sala agora. `avatar` é o texto descrito em profile/avatars.ts, `banner` o id de profile/banners.ts `frame` o de profile/frames.ts e `badge` o de profile/badges.ts (ou null). */
 export interface PresenceParticipant {
@@ -70,6 +71,8 @@ export interface GroupView {
   memberCount: number;
   /** Até quando quem pediu está em timeout nesta constelação (ms), ou null. */
   myTimeoutUntil: number | null;
+  /** O Acolhimento desta constelação espera resposta de quem pediu (o app abre a tela de boas-vindas). */
+  welcomePending: boolean;
   channels: ChannelView[];
 }
 
@@ -108,6 +111,7 @@ export function buildGroupViews(
       everyone: everyoneOf(group),
       memberCount: group.memberIds.length,
       myTimeoutUntil: activeTimeout(group, subjectId, Date.now())?.until ?? null,
+      welcomePending: welcomePending(group, subjectId),
       channels: group.channels.map((channel) => {
         const room = channelRoomName(channel.id);
         // Em cada canal vale o apelido que a pessoa tem NESTA constelação (o nome vindo do LiveKit é o de quando ela entrou).

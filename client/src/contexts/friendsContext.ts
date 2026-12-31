@@ -15,7 +15,8 @@ export interface FriendsContextValue {
   remove: (userId: string) => Promise<void>;
   block: (userId: string) => Promise<void>;
   unblock: (userId: string) => Promise<void>;
-  setPresence: (presence: Presence) => Promise<void>;
+  /** Troca o modo de status (`minutes`: por quanto tempo; sem ele vale até eu mudar). */
+  setPresence: (presence: Presence, minutes?: number) => Promise<void>;
   /** Abri a conversa com este amigo: zera as não lidas (aqui e no servidor). */
   markRead: (userId: string) => Promise<void>;
   /** Aceita (ou recusa) a solicitação de mensagem de quem não é amigo. */

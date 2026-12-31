@@ -77,8 +77,32 @@ export function hasBlocked(db: DbStore, blockerId: string, blockedId: string): b
   return db.get().blocks.some((b) => b.blockerId === blockerId && b.blockedId === blockedId);
 }
 
-export function presenceOf(db: DbStore, id: string): Presence {
-  return db.get().users.find((u) => u.id === id)?.presence === "invisible" ? "invisible" : "online";
+export const PRESENCE_VALUES: readonly Presence[] = ["online", "idle", "dnd", "invisible"];
+/** A duração mais longa que o menu aceita (7 dias, em minutos). Sem duração, o modo vale até a pessoa mudar. */
+export const PRESENCE_MAX_MINUTES = 7 * 24 * 60;
+
+export function isPresence(value: unknown): value is Presence {
+  return typeof value === "string" && (PRESENCE_VALUES as readonly string[]).includes(value);
+}
+
+/** O modo de status que vale AGORA: um modo com duração que já passou volta a "online" sem ninguém precisar gravar nada. */
+export function presenceOf(db: DbStore, id: string, now: number = Date.now()): Presence {
+  const user = db.get().users.find((u) => u.id === id);
+  if (!user || !isPresence(user.presence) || user.presence === "online") return "online";
+  if (typeof user.presenceUntil === "number" && user.presenceUntil <= now) return "online";
+  return user.presence;
+}
+
+/** O que os outros veem de quem está com o app aberto: Disponível, Ausente ou Não perturbar (Invisível já virou offline antes). */
+export function visibleMode(mode: Presence): "online" | "idle" | "dnd" {
+  return mode === "idle" || mode === "dnd" ? mode : "online";
+}
+
+/** Quando o modo atual vence (ms), ou null se vale até a pessoa mudar (ou se é "online"). */
+export function presenceUntilOf(db: DbStore, id: string, now: number = Date.now()): number | null {
+  if (presenceOf(db, id, now) === "online") return null;
+  const until = db.get().users.find((u) => u.id === id)?.presenceUntil;
+  return typeof until === "number" ? until : null;
 }
 
 /** Acha uma conta pelo nome de usuário (maiúsculas não importam). */
@@ -196,9 +220,18 @@ export async function unblockUser(db: DbStore, me: string, otherId: string): Pro
   });
 }
 
-export async function setPresence(db: DbStore, id: string, presence: Presence): Promise<void> {
+/**
+ * Troca o modo de status. `minutes` (1 a 7 dias) é por quanto tempo vale antes de voltar a "online"; sem ele vale até a pessoa
+ * mudar. "online" nunca tem duração. Devolve quando vence (ms) ou null.
+ */
+export async function setPresence(db: DbStore, id: string, presence: Presence, minutes?: number, now: number = Date.now()): Promise<number | null> {
+  const until = presence !== "online" && minutes !== undefined ? now + minutes * 60_000 : null;
   await db.update((data) => {
     const user = data.users.find((u) => u.id === id);
-    if (user) user.presence = presence;
+    if (!user) return;
+    user.presence = presence;
+    if (until !== null) user.presenceUntil = until;
+    else delete user.presenceUntil;
   });
+  return until;
 }

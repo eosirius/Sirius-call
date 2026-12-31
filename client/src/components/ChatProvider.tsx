@@ -10,6 +10,7 @@ import { levelFor } from "../lib/notify/levels";
 import { getNotifyPrefs, onNotifyPrefsChange, resetNotifyPrefs, setNotifyPrefs } from "../lib/notify/prefsStore";
 import { runChatStream } from "../lib/chat/stream";
 import { watchNativePush } from "../lib/push/subscribe";
+import { isDoNotDisturb } from "../lib/presence/self";
 import { playSound } from "../lib/sounds/engine";
 
 const PAGE_SIZE = 50;
@@ -81,7 +82,7 @@ function notificationBody(message: ChatMessage): string {
 /** Aviso nativo do app Tauri. Só quando a pessoa não está olhando para o app; no navegador e no Electron não faz nada. */
 function notifyDesktop(message: ChatMessage, mentioned: boolean): void {
   const bridge = getTauriBridge();
-  if (!bridge) return;
+  if (!bridge || isDoNotDisturb()) return;
   const watching = document.visibilityState === "visible" && document.hasFocus();
   if (watching) return;
   const title = mentioned ? `${message.authorName} mencionou você` : message.authorName;

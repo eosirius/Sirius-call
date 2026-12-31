@@ -8,6 +8,8 @@ import {
   findUserByUsername,
   removeRelation,
   sendRequest,
+  isPresence,
+  PRESENCE_MAX_MINUTES,
   setPresence,
   shareGroup,
   unblockUser,
@@ -98,17 +100,23 @@ friendsRouter.post("/requests", async (req, res, next) => {
   }
 });
 
-// PUT /api/friends/status  { status: "online" | "invisible" }
+// PUT /api/friends/status  { status: "online" | "idle" | "dnd" | "invisible", minutes?: 1..10080 }
+// `minutes` = por quanto tempo vale antes de voltar a "online" (o menu oferece 15, 60, 180, 480 e 1440); sem ele vale até a pessoa mudar.
 friendsRouter.put("/status", async (req, res, next) => {
   try {
     const status = req.body?.status;
-    if (status !== "online" && status !== "invisible") {
-      res.status(400).json({ error: 'Status inválido (use "online" ou "invisible").' });
+    if (!isPresence(status)) {
+      res.status(400).json({ error: 'Status inválido (use "online", "idle", "dnd" ou "invisible").' });
       return;
     }
-    await setPresence(getDb(), req.auth!.subjectId, status);
+    const minutes = req.body?.minutes;
+    if (minutes !== undefined && minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > PRESENCE_MAX_MINUTES)) {
+      res.status(400).json({ error: "Duração inválida (de 1 minuto a 7 dias)." });
+      return;
+    }
+    const until = await setPresence(getDb(), req.auth!.subjectId, status, minutes ?? undefined);
     notifyFriendsOfPresence(req.auth!.subjectId);
-    res.json({ presence: status });
+    res.json({ presence: status, presenceUntil: until });
   } catch (err) {
     next(err);
   }

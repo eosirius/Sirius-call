@@ -1,4 +1,4 @@
-import { friendIdsOf } from "../friends/friends.js";
+import { friendIdsOf, presenceOf } from "../friends/friends.js";
 import { groupOfChannel } from "../groups/nicknames.js";
 import { levelFor, prefsOf, shouldNotify } from "../notify/prefs.js";
 import type { DbStore } from "../storage/database.js";
@@ -79,6 +79,8 @@ export async function pushNewMessage(deps: PushDeps, message: PushableMessage, r
       if (id === message.authorId || deps.isOnline(id)) continue;
       const user = db.get().users.find((u) => u.id === id);
       if (!user || ((user.pushSubs?.length ?? 0) === 0 && (user.nativePush?.length ?? 0) === 0)) continue;
+      // Não perturbar: nenhum aviso, nem de menção (como no Discord).
+      if (presenceOf(db, id) === "dnd") continue;
       // Conversa direta: só entre amigos (uma solicitação de mensagem de desconhecido não acorda o celular de ninguém).
       if (direct && !friendIdsOf(db, message.authorId).includes(id)) continue;
       const level = levelFor(prefsOf(user), { channelId: message.channelId, groupId: group?.id ?? null });

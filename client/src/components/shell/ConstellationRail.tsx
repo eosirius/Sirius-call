@@ -75,7 +75,7 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
               }
               aria-haspopup={menu ? "menu" : undefined}
               aria-current={selected ? "true" : undefined}
-              aria-label={`Constelação ${group.name}, ${status}`}
+              aria-label={`Constelação ${group.name}, ${status}${group.welcomePending ? ", boas-vindas pendentes" : ""}`}
               title={`${group.name} · ${status}`}
               className={`${button} ${
                 selected
@@ -89,6 +89,11 @@ export default function ConstellationRail({ groups, viewed, orientation, onView,
                   aria-hidden="true"
                   className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-speaking ring-2 ring-surface-800"
                 />
+              )}
+              {group.welcomePending && (
+                <span className="absolute -right-0.5 -top-0.5 rounded-full bg-accent px-1.5 py-px text-[9px] font-bold leading-none text-surface-900 ring-2 ring-surface-800">
+                  Novo
+                </span>
               )}
             </button>
           </li>

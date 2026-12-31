@@ -187,6 +187,8 @@ export interface Group {
   memberCount: number;
   /** Até quando VOCÊ está em timeout nesta constelação (ms), ou null. */
   myTimeoutUntil?: number | null;
+  /** O Acolhimento desta constelação espera a sua resposta (o app abre a tela de boas-vindas). */
+  welcomePending?: boolean;
   channels: Channel[];
 }
 
@@ -203,7 +205,7 @@ export interface Invite {
   canRevoke?: boolean;
 }
 
-export type MemberStatus = "in-call" | "online" | "offline";
+export type MemberStatus = "in-call" | "online" | "idle" | "dnd" | "offline";
 
 /** Como a pessoa entrou: criou a constelação, usou o convite com este código, ou "unknown" (membro antigo, de antes do registro). */
 export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string } | { type: "unknown" };
@@ -1069,8 +1071,10 @@ export function reportWatching(): Promise<{ credited: boolean }> {
 // ---- Amigos e mensagens diretas -----------------------------------------------------------------
 // Só contas. As mensagens diretas usam as mesmas funções do chat de canal, com a id da conversa (`dm:...`).
 
-export type Presence = "online" | "invisible";
-export type FriendStatus = "online" | "in-call" | "offline";
+/** Os modos do menu de status: Disponível, Ausente, Não perturbar e Invisível. */
+export type Presence = "online" | "idle" | "dnd" | "invisible";
+/** O que os outros veem: Invisível aparece como "offline". */
+export type FriendStatus = "online" | "idle" | "dnd" | "in-call" | "offline";
 
 /** Onde o amigo está em chamada: o canal (se você é do mesmo grupo) ou só "em chamada". */
 export type FriendCall =
@@ -1132,6 +1136,8 @@ export interface DirectConversation {
 
 export interface FriendsOverview {
   presence: Presence;
+  /** Quando o modo vence e eu volto a "online" (ms), ou null se vale até eu mudar. */
+  presenceUntil: number | null;
   friends: Friend[];
   /** O máximo de amigos por pessoa (o servidor é quem manda; o app só mostra e bloqueia os botões ao chegar nele). */
   friendLimit: number;
@@ -1171,13 +1177,13 @@ export async function unblockPerson(userId: string): Promise<void> {
   await request<unknown>(`/api/friends/blocks/${encodeURIComponent(userId)}`, { method: "DELETE" });
 }
 
-export async function setFriendPresence(presence: Presence): Promise<Presence> {
-  const data = await request<{ presence: Presence }>("/api/friends/status", {
+/** Troca o modo de status. `minutes` = por quanto tempo vale antes de voltar a "online"; sem ele vale até eu mudar. */
+export async function setFriendPresence(presence: Presence, minutes?: number): Promise<{ presence: Presence; presenceUntil: number | null }> {
+  return request<{ presence: Presence; presenceUntil: number | null }>("/api/friends/status", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: presence }),
+    body: JSON.stringify(minutes === undefined ? { status: presence } : { status: presence, minutes }),
   });
-  return data.presence;
 }
 
 /** Aceita (ou recusa) a solicitação de mensagem de quem não é seu amigo. Aceitar libera a conversa sem virar amizade. */
@@ -1541,6 +1547,65 @@ export function removePushSubscription(endpoint: string): Promise<{ ok: true }> 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint }),
   });
+}
+
+// ---- Acolhimento (tela de boas-vindas da constelação) -------------------------------------------------
+
+export type WelcomeQuestionType = "single_choice" | "multiple_choice" | "text" | "channel_select";
+
+/** O que quem entra vê (sem o cargo de cada opção). */
+export interface WelcomeMemberView {
+  title: string;
+  description: string;
+  image: string | null;
+  questions: { id: string; text: string; type: WelcomeQuestionType; required: boolean; channelId: string | null; options: { id: string; label: string }[] }[];
+  /** Todas as perguntas são opcionais: dá para pular a tela inteira. */
+  canSkipAll: boolean;
+}
+
+/** O que o Comandante edita. `id` só existe nas perguntas e opções já salvas (o servidor cria os novos). */
+export interface WelcomeConfig {
+  enabled: boolean;
+  title: string;
+  description: string;
+  image: string | null;
+  questions: { id?: string; text: string; type: WelcomeQuestionType; required: boolean; channelId?: string | null; options: { id?: string; label: string; roleId?: string | null }[] }[];
+}
+
+export const WELCOME_LIMITS = { title: 100, description: 500, question: 200, option: 80, textAnswer: 500, questions: 10, options: 10 } as const;
+
+export function fetchWelcome(groupId: string): Promise<{ welcome: WelcomeMemberView | null; pending: boolean; config?: WelcomeConfig | null }> {
+  return request(`/api/groups/${encodeURIComponent(groupId)}/welcome`);
+}
+
+export async function saveWelcome(groupId: string, config: WelcomeConfig): Promise<WelcomeConfig> {
+  const data = await request<{ config: WelcomeConfig }>(`/api/groups/${encodeURIComponent(groupId)}/welcome`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+  return data.config;
+}
+
+/** Envia as respostas (`answers`: pergunta -> opção, lista de opções, texto ou canal) ou pula a tela inteira (`skip`). */
+export function submitWelcomeAnswers(
+  groupId: string,
+  body: { answers: Record<string, string | string[]> } | { skip: true }
+): Promise<{ channelId: string | null; roleIds: string[] }> {
+  return postJson(`/api/groups/${encodeURIComponent(groupId)}/welcome/answers`, body);
+}
+
+export interface WelcomeAnswerView {
+  userId: string;
+  name: string;
+  at: number;
+  skipped: boolean;
+  answers: { question: string; answer: string }[];
+}
+
+export async function fetchWelcomeAnswers(groupId: string): Promise<WelcomeAnswerView[]> {
+  const data = await request<{ answers: WelcomeAnswerView[] }>(`/api/groups/${encodeURIComponent(groupId)}/welcome/answers`);
+  return data.answers;
 }
 
 // ---- Cargos personalizados (só o Comandante) ---------------------------------------------------------

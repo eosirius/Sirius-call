@@ -47,6 +47,8 @@ import { announceNewMessage } from "../push/announce.js";
 import { accountNameOf, parseNickname, setNickname } from "../groups/nicknames.js";
 import { isAssignableRole, MAX_MODERATORS } from "../groups/roles.js";
 import { buildGroupViews } from "../groups/view.js";
+import { listWelcomeAnswers, memberWelcomeView, saveWelcomeScreen, submitWelcomeAnswers, welcomePending, type WelcomeResult } from "../groups/welcome.js";
+import { can, standingOf } from "../groups/roles.js";
 import { THREAD_LIMITS } from "../chat/threadState.js";
 import { applyGroupCallAccess, applyStageAccess } from "../services/groupAccess.js";
 import { sanitizeLabel } from "../lib/validate.js";
@@ -960,4 +962,59 @@ groupsRouter.post("/:groupId/leave", async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+// ---- Acolhimento (tela de boas-vindas) ----------------------------------------------------------------------------
+
+const welcomeLimiter = createRateLimiter({ max: 20, windowMs: 10 * 60 * 1000 });
+
+function sendWelcomeError(res: Response, result: Extract<WelcomeResult<unknown>, { ok: false }>): void {
+  if (result.error === "invalid") res.status(400).json({ error: result.message });
+  else if (result.error === "duplicate") res.status(409).json({ error: "Você já respondeu o Acolhimento desta constelação." });
+  else sendGroupError(res, result.error);
+}
+
+// GET /api/groups/:groupId/welcome  -> { welcome: {title, description, image, questions, canSkipAll} | null, pending, config? }
+// Qualquer membro. `config` (com o cargo de cada opção) só vai para quem pode editar (o Comandante).
+groupsRouter.get("/:groupId/welcome", (req, res) => {
+  const group = getDb().get().groups.find((g) => g.id === req.params.groupId);
+  const standing = group ? standingOf(group, req.auth!.subjectId) : null;
+  if (!group || !standing) return sendGroupError(res, "not-found");
+  res.json({
+    welcome: memberWelcomeView(group),
+    pending: welcomePending(group, req.auth!.subjectId),
+    ...(can(standing, "group.edit") ? { config: group.welcomeScreen ?? null } : {}),
+  });
+});
+
+// PUT /api/groups/:groupId/welcome  { enabled, title, description, image?, questions: [...] }   (só o Comandante)
+groupsRouter.put("/:groupId/welcome", requireAccount, async (req, res, next) => {
+  try {
+    if (!welcomeLimiter.consume(`save:${req.auth!.subjectId}`)) return void res.status(429).json({ error: "Muitas alterações. Aguarde alguns minutos." });
+    const result = await saveWelcomeScreen(getDb(), req.auth!.subjectId, req.params.groupId, req.body);
+    if (!result.ok) return sendWelcomeError(res, result);
+    res.json({ config: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/groups/:groupId/welcome/answers  { answers: { <perguntaId>: valor } } ou { skip: true }   (qualquer membro, uma vez)
+// -> { channelId, roleIds }
+groupsRouter.post("/:groupId/welcome/answers", async (req, res, next) => {
+  try {
+    if (!welcomeLimiter.consume(`answer:${req.auth!.subjectId}`)) return void res.status(429).json({ error: "Muitas tentativas. Aguarde alguns minutos." });
+    const result = await submitWelcomeAnswers(getDb(), req.auth!.subjectId, req.params.groupId, req.body);
+    if (!result.ok) return sendWelcomeError(res, result);
+    res.json(result.value);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/groups/:groupId/welcome/answers  -> { answers: [{ userId, name, at, skipped, answers: [{ question, answer }] }] }   (só o Comandante)
+groupsRouter.get("/:groupId/welcome/answers", requireAccount, (req, res) => {
+  const result = listWelcomeAnswers(getDb(), req.auth!.subjectId, req.params.groupId);
+  if (!result.ok) return sendGroupError(res, result.error);
+  res.json({ answers: result.value });
 });

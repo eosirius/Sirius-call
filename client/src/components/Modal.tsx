@@ -1,5 +1,6 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useClosing } from "../hooks/useClosing";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 
 interface ModalProps {
   title: string;
@@ -13,6 +14,8 @@ interface ModalProps {
 export default function Modal({ title, size = "sm", onClose, children }: ModalProps) {
   const titleId = useId();
   const { close, state } = useClosing(onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -25,12 +28,14 @@ export default function Modal({ title, size = "sm", onClose, children }: ModalPr
   return (
     <div data-state={state} className="ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-surface-900/75 p-4" onClick={close}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         data-state={state}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className={`ui-dialog max-h-[90vh] w-full overflow-y-auto panel rounded-2xl bg-surface-700 ${size === "lg" ? "max-w-3xl" : size === "md" ? "max-w-md" : "max-w-sm"}`}
+        className={`ui-dialog outline-none max-h-[90vh] w-full overflow-y-auto panel rounded-2xl bg-surface-700 ${size === "lg" ? "max-w-3xl" : size === "md" ? "max-w-md" : "max-w-sm"}`}
       >
         <header className="flex items-center justify-between border-b border-surface-600 px-4 py-3">
           <h2 id={titleId} className="font-semibold">

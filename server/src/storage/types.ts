@@ -23,8 +23,10 @@ export interface UserRecord {
   stats?: UserStats;
   /** Conquistas já ganhas: id (profile/achievements.ts) -> quando foi ganha. Uma vez ganha, vale para sempre. */
   achievements?: Record<string, number>;
-  /** Como a pessoa aparece para os amigos. Sem o campo = "online". "invisible" = aparece offline (friends/friends.ts). */
+  /** Como a pessoa aparece para os amigos. Sem o campo = "online" (Disponível). "invisible" = aparece offline; "idle" = Ausente; "dnd" = Não perturbar (friends/friends.ts). */
   presence?: Presence;
+  /** Quando o modo acima vence e a pessoa volta a "online" (ms desde 1970). Sem o campo = até ela mudar. */
+  presenceUntil?: number;
   /** E-mail de recuperação, sempre em minúsculas e único entre as contas. Só entra aqui depois de confirmado por código. Opcional: sem ele a conta entra só com usuário e senha. */
   email?: string | null;
   /** Quando o e-mail foi confirmado. Presente sempre que `email` está. */
@@ -110,7 +112,8 @@ export interface PendingContact extends CodeRecord {
   value: string;
 }
 
-export type Presence = "online" | "invisible";
+/** Os modos do menu de status: Disponível, Ausente, Não perturbar e Invisível. */
+export type Presence = "online" | "idle" | "dnd" | "invisible";
 
 /** Um pedido de amizade ou uma amizade. `a` e `b` são os dois ids em ordem alfabética (um registro por par). */
 export interface FriendshipRecord {
@@ -325,6 +328,50 @@ export interface GroupRecord {
   timeouts?: Record<string, TimeoutRecord>;
   /** AutoMod: regras e fila de mensagens retidas (groups/automod.ts). Sem o campo = tudo desligado. */
   automod?: AutomodRecord;
+  /** Acolhimento (tela de boas-vindas para quem entra, groups/welcome.ts). Sem o campo = desligado. */
+  welcomeScreen?: WelcomeScreenRecord;
+  /** Quem já respondeu (ou pulou) o Acolhimento: id da pessoa -> respostas. Fica mesmo se a pessoa sai: quem volta não vê de novo. */
+  welcomeAnswers?: Record<string, WelcomeAnswerRecord>;
+}
+
+export type WelcomeQuestionType = "single_choice" | "multiple_choice" | "text" | "channel_select";
+
+/** Uma opção de pergunta de escolha. `roleId` = o cargo personalizado que quem escolhe esta opção recebe (só contas). */
+export interface WelcomeOptionRecord {
+  id: string;
+  label: string;
+  roleId?: string | null;
+}
+
+export interface WelcomeQuestionRecord {
+  id: string;
+  text: string;
+  type: WelcomeQuestionType;
+  /** Só nas perguntas de escolha. */
+  options: WelcomeOptionRecord[];
+  required: boolean;
+  /** Só em `channel_select`: o canal sugerido (já vem marcado). */
+  channelId?: string | null;
+}
+
+export interface WelcomeScreenRecord {
+  enabled: boolean;
+  title: string;
+  description: string;
+  /** Imagem do topo: "g:<id>" da galeria do universo (groups/icons.ts), ou null. */
+  image: string | null;
+  questions: WelcomeQuestionRecord[];
+  /** Desde quando está ligado: só quem entrou DEPOIS disto vê a tela (quem já estava na constelação não é incomodado). */
+  since: number;
+  updatedAt: number;
+}
+
+/** O que uma pessoa respondeu: pergunta -> id da opção (escolha única), ids (várias), texto ou id de canal. */
+export interface WelcomeAnswerRecord {
+  at: number;
+  /** Pulou a tela inteira (só vale quando nenhuma pergunta é obrigatória). */
+  skipped?: boolean;
+  answers: Record<string, string | string[]>;
 }
 
 /** Um cargo personalizado de uma constelação: criado e dado pelo Comandante. */

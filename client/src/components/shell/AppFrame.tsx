@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useChat } from "../../hooks/useChat";
 import { useCommandShortcut } from "../../hooks/useCommandShortcut";
+import { useFirstRun } from "../../hooks/useFirstRun";
 import { useFriends } from "../../hooks/useFriends";
 import type { AuthUser, Channel, Group, Participant } from "../../lib/api";
 import { directChannelId, isDirectChannel } from "../../lib/chat/direct";
@@ -14,6 +15,7 @@ import ChatPanel from "../chat/ChatPanel";
 
 // O painel de tópico só carrega quando alguém abre um (a maioria das sessões nunca abre).
 const ThreadPanel = lazy(() => import("../chat/ThreadPanel"));
+const WelcomeScreen = lazy(() => import("../groups/WelcomeScreen"));
 import DirectChat, { type DirectPeer } from "../chat/DirectChat";
 import FriendsHome from "../friends/FriendsHome";
 import EditGroupDialog from "../groups/EditGroupDialog";
@@ -120,6 +122,9 @@ export default function AppFrame(props: AppFrameProps) {
   const [addingGroup, setAddingGroup] = useState(false);
   const [invitingTo, setInvitingTo] = useState<Group | null>(null);
   const [quickRoomOpen, setQuickRoomOpen] = useState(false);
+  // Acolhimento: constelações cuja tela de boas-vindas a pessoa fechou com "Agora não" (volta na próxima vez que o app abrir).
+  const [welcomeDismissed, setWelcomeDismissed] = useState<string[]>([]);
+  const firstRun = useFirstRun();
 
   const togglePalette = useCallback(() => setPaletteOpen((open) => !open), []);
   useCommandShortcut(togglePalette);
@@ -244,6 +249,22 @@ export default function AppFrame(props: AppFrameProps) {
     },
     [directId, closeChat]
   );
+
+  // Botões do tutorial de primeiro uso: abrem a janela de cada passo.
+  const { pendingAction, consumeAction } = firstRun;
+  const friendsOn = friends.enabled;
+  useEffect(() => {
+    if (!pendingAction) return;
+    if (pendingAction === "add-group") setAddingGroup(true);
+    else if (pendingAction === "quick-room") setQuickRoomOpen(true);
+    else if (pendingAction === "friends") {
+      if (friendsOn) setHomeOpen(true);
+    } else onOpenSettings("profile");
+    consumeAction();
+  }, [pendingAction, consumeAction, friendsOn, onOpenSettings]);
+
+  // Acolhimento pendente: abre a tela de boas-vindas da primeira constelação que espera resposta (nunca por cima do tutorial nem numa chamada).
+  const welcomeGroup = !firstRun.visible && props.currentRoom === undefined ? (groups ?? []).find((g) => g.welcomePending === true && !welcomeDismissed.includes(g.id)) : undefined;
 
   const chat: ChatSlot = {
     layout: showHome ? "full" : chatLayout,
@@ -464,6 +485,22 @@ export default function AppFrame(props: AppFrameProps) {
       )}
 
       {invitingTo && <InviteDialog group={invitingTo} onClose={() => setInvitingTo(null)} />}
+
+      {welcomeGroup && (
+        <Suspense fallback={null}>
+          <WelcomeScreen
+            key={welcomeGroup.id}
+            group={welcomeGroup}
+            onClose={() => setWelcomeDismissed((list) => [...list, welcomeGroup.id])}
+            onDone={async (channelId) => {
+              setWelcomeDismissed((list) => [...list, welcomeGroup.id]);
+              await props.refresh();
+              viewGroup(welcomeGroup.id);
+              if (channelId) openChat(channelId);
+            }}
+          />
+        </Suspense>
+      )}
 
       {editing && <EditGroupDialog group={editing} onClose={() => setEditing(null)} onSaved={props.refresh} />}
 

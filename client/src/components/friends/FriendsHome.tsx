@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useFriends } from "../../hooks/useFriends";
-import type { Channel, Friend, FriendPerson, Group, MessageRequest, Presence } from "../../lib/api";
+import type { Channel, Friend, FriendPerson, Group, MessageRequest } from "../../lib/api";
 import type { HomeView } from "../../lib/friends/home";
 import Avatar from "../Avatar";
 import Badge from "../Badge";
@@ -9,6 +9,7 @@ import ConfirmButton from "../groups/ConfirmButton";
 import { ChatIcon, SearchIcon, UserPlusIcon, UsersIcon } from "../icons";
 import SkeletonRows from "../Skeleton";
 import DmList from "./DmList";
+import StatusPicker from "../status/StatusPicker";
 import StatusDot, { STATUS_LABEL } from "./StatusDot";
 
 interface FriendsHomeProps {
@@ -112,7 +113,6 @@ export default function FriendsHome({ view, onView, groups, busy, onOpenDirect, 
     return groups?.find((g) => g.id === groupId)?.channels.find((c) => c.id === channelId) ?? null;
   }
 
-  const presence: Presence = overview?.presence ?? "online";
   const incoming = overview?.incoming ?? [];
   const outgoing = overview?.outgoing ?? [];
   const requests = overview?.messageRequests ?? [];
@@ -184,21 +184,7 @@ export default function FriendsHome({ view, onView, groups, busy, onOpenDirect, 
               Adicionar amigo
             </button>
           </div>
-          <div role="group" aria-label="Como você aparece para os amigos" className="ml-auto flex rounded-lg bg-surface-900/60 p-0.5 text-xs">
-            {(["online", "invisible"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={presence === value}
-                onClick={() => void guarded(() => friends.setPresence(value), "Não foi possível trocar o status.")}
-                className={`rounded-md px-2 py-1 outline-none transition focus-visible:ring-2 focus-visible:ring-accent ${
-                  presence === value ? "bg-surface-600 text-ink" : "text-gray-400 hover:text-ink"
-                }`}
-              >
-                {value === "online" ? "Online" : "Invisível"}
-              </button>
-            ))}
-          </div>
+          <StatusPicker variant="label" placement="down" align="right" className="ml-auto" />
         </>
       )}
     </header>

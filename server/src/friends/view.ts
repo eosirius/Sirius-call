@@ -6,7 +6,7 @@ import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js"
 import type { DbStore } from "../storage/database.js";
 import type { Presence } from "../storage/types.js";
 import { dmAccess, dmChannelId, dmState, parseDmChannel } from "./dm.js";
-import { areFriends, blocksOf, FRIEND_LIMITS, incomingOf, outgoingOf, presenceOf } from "./friends.js";
+import { areFriends, blocksOf, FRIEND_LIMITS, incomingOf, outgoingOf, presenceOf, presenceUntilOf, visibleMode } from "./friends.js";
 
 /** O recorte do que o LiveKit devolve que interessa aqui: as salas e as identidades conectadas. */
 export interface CallRoom {
@@ -14,7 +14,8 @@ export interface CallRoom {
   participants: { identity: string }[];
 }
 
-export type FriendStatus = "online" | "in-call" | "offline";
+/** Em chamada, online (Disponível), idle (Ausente), dnd (Não perturbar) ou offline (inclui quem está invisível). */
+export type FriendStatus = "online" | "idle" | "dnd" | "in-call" | "offline";
 
 /** Onde o amigo está em chamada. Só mostro o canal se quem pergunta é do mesmo grupo; senão é só "em chamada". */
 export type FriendCall =
@@ -79,6 +80,8 @@ export interface ConversationView {
 export interface FriendsOverview {
   /** Como eu apareço para os amigos. */
   presence: Presence;
+  /** Quando esse modo vence e eu volto a "online" (ms), ou null se vale até eu mudar. */
+  presenceUntil: number | null;
   friends: FriendView[];
   /** O máximo de amigos por pessoa (o app mostra "n/100" e bloqueia os botões ao chegar nele). */
   friendLimit: number;
@@ -93,7 +96,7 @@ export interface FriendsOverview {
   attention: number;
 }
 
-const STATUS_ORDER: Record<FriendStatus, number> = { "in-call": 0, online: 1, offline: 2 };
+const STATUS_ORDER: Record<FriendStatus, number> = { "in-call": 0, online: 1, idle: 2, dnd: 3, offline: 4 };
 
 function nameOf(db: DbStore, id: string): string {
   return db.get().users.find((u) => u.id === id)?.username ?? "(conta removida)";
@@ -137,9 +140,10 @@ export function buildFriendsOverview(
     .map((f) => {
       const id = f.a === me ? f.b : f.a;
       const who = { kind: "user" as const, subjectId: id };
-      const hidden = presenceOf(db, id) === "invisible";
+      const mode = presenceOf(db, id);
+      const hidden = mode === "invisible";
       const room = hidden ? null : roomOf(rooms, id);
-      const status: FriendStatus = hidden ? "offline" : room ? "in-call" : isOnline(id) ? "online" : "offline";
+      const status: FriendStatus = hidden ? "offline" : room ? "in-call" : isOnline(id) ? visibleMode(mode) : "offline";
       const channelId = dmChannelId(me, id);
       const state = dmState(db, channelId);
       return {
@@ -202,6 +206,7 @@ export function buildFriendsOverview(
 
   return {
     presence: presenceOf(db, me),
+    presenceUntil: presenceUntilOf(db, me),
     friends,
     friendLimit: FRIEND_LIMITS.friends,
     incoming: incoming.sort((x, y) => y.at - x.at),

@@ -1,5 +1,5 @@
 import { isGuestId } from "../auth/sessions.js";
-import { presenceOf } from "../friends/friends.js";
+import { presenceOf, visibleMode } from "../friends/friends.js";
 import type { CallRoom } from "../friends/view.js";
 import { subjectOfIdentity } from "../profile/activity.js";
 import { getPublicProfile } from "../profile/profile.js";
@@ -11,7 +11,7 @@ import { fail, ok, type GroupResult } from "./result.js";
 import { can, outranks, rankOf, standingOf, type Role } from "./roles.js";
 
 /** O que a lista mostra de cada pessoa: em chamada (num canal desta constelação), online (com o app aberto) ou offline (ou invisível). */
-export type MemberStatus = "in-call" | "online" | "offline";
+export type MemberStatus = "in-call" | "online" | "idle" | "dnd" | "offline";
 
 /** Como a pessoa entrou. "unknown" = membro antigo, de antes de o app registrar isso. */
 export type MemberOrigin = { type: "creator" } | { type: "invite"; code: string } | { type: "unknown" };
@@ -99,7 +99,8 @@ export function listMembers(db: DbStore, actorId: string, groupId: string, prese
     const join = group.memberInfo?.[id];
     // Quem está invisível aparece offline (como na lista de amigos); para a própria pessoa, que está pedindo a lista, vale online.
     const hidden = id !== actorId && presenceOf(db, id) === "invisible";
-    const status: MemberStatus = hidden ? "offline" : inGroupCall.has(id) ? "in-call" : presence.isOnline(id) || inAnyCall.has(id) || id === actorId ? "online" : "offline";
+    const here = presence.isOnline(id) || inAnyCall.has(id) || id === actorId;
+    const status: MemberStatus = hidden ? "offline" : inGroupCall.has(id) ? "in-call" : here ? visibleMode(presenceOf(db, id)) : "offline";
     // Sem registro: se o Comandante nunca recebeu o comando de outra pessoa, ele criou o grupo (data = criação); os demais são membros antigos.
     const legacyCreator = !join && group.ownerId === id && !(group.audit ?? []).some((a) => a.action === "owner.transfer");
     const joinedAt = join ? join.joinedAt : legacyCreator ? group.createdAt : null;

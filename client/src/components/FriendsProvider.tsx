@@ -16,6 +16,7 @@ import {
   type Presence,
 } from "../lib/api";
 import { samePayload } from "../lib/samePayload";
+import { setSelfPresence } from "../lib/presence/self";
 import { playSound } from "../lib/sounds/engine";
 
 const POLL_MS = 5000;
@@ -89,13 +90,29 @@ export default function FriendsProvider({ user, children }: { user: AuthUser; ch
   const block = useCallback(async (userId: string) => (await blockPerson(userId), refresh()), [refresh]);
   const unblock = useCallback(async (userId: string) => (await unblockPerson(userId), refresh()), [refresh]);
 
-  const setPresence = useCallback(
-    async (presence: Presence) => {
-      const saved = await setFriendPresence(presence);
-      setOverview((current) => (current ? { ...current, presence: saved } : current));
-    },
-    []
-  );
+  const setPresence = useCallback(async (presence: Presence, minutes?: number) => {
+    const saved = await setFriendPresence(presence, minutes);
+    setSelfPresence(saved.presence);
+    setOverview((current) => (current ? { ...current, presence: saved.presence, presenceUntil: saved.presenceUntil } : current));
+  }, []);
+
+  // O servidor é quem manda: o modo vigente (já sem o que venceu) vai para o "não perturbe" que silencia som e aviso.
+  const presence = overview?.presence ?? "online";
+  useEffect(() => {
+    setSelfPresence(presence);
+    return () => setSelfPresence("online");
+  }, [presence]);
+
+  // Modo com duração: ao vencer, volta a Disponível (e avisa os amigos, que só leem o servidor).
+  const presenceUntil = overview?.presenceUntil ?? null;
+  useEffect(() => {
+    if (presenceUntil === null) return;
+    const wait = Math.max(0, presenceUntil - Date.now());
+    const timer = setTimeout(() => {
+      setPresence("online").catch(() => void refresh());
+    }, wait + 500);
+    return () => clearTimeout(timer);
+  }, [presenceUntil, setPresence, refresh]);
 
   const markRead = useCallback(async (userId: string) => {
     // Tira o selo na hora; o servidor confirma na próxima consulta.

@@ -236,11 +236,9 @@ export default function MemberSidebar({ group, onClose, onOpenCrew, onManage, on
                               <Badge badge={m.badge} compact />
                               <TimeoutBadge until={m.timeoutUntil} />
                             </span>
-                            {(m.status === "in-call" || m.role === "moderator") && (
+                            {(m.status === "in-call" || m.status === "idle" || m.status === "dnd" || m.role === "moderator") && (
                               <span className="block truncate text-xs text-gray-400">
-                                {m.role === "moderator" ? "Oficial" : ""}
-                                {m.role === "moderator" && m.status === "in-call" ? " · " : ""}
-                                {m.status === "in-call" ? "Em chamada" : ""}
+                                {[m.role === "moderator" ? "Oficial" : "", m.status === "in-call" || m.status === "idle" || m.status === "dnd" ? STATUS_LABEL[m.status] : ""].filter(Boolean).join(" · ")}
                               </span>
                             )}
                             {m.roleIds.length > 0 && <MemberRoles ids={m.roleIds} roles={group.roles} />}
