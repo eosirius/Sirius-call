@@ -3,6 +3,8 @@ import express, { Router } from "express";
 import { createRateLimiter } from "../auth/rateLimit.js";
 import { getChatHub } from "../chat/hub.js";
 import { getMessageStore } from "../chat/store.js";
+import { removeEventsOfChannels } from "../chat/events.js";
+import { removePollsOfChannels } from "../chat/polls.js";
 import {
   channelIdOfRoom,
   channelRoomName,
@@ -179,6 +181,8 @@ groupsRouter.delete("/:groupId", requireAccount, async (req, res, next) => {
     await Promise.all(result.value.roomNames.map(closeRoom));
     // As conversas dos canais apagados vão embora junto.
     await getMessageStore().removeChannels(result.value.roomNames.map(channelIdOfRoom));
+    await removePollsOfChannels(getDb(), result.value.roomNames.map(channelIdOfRoom)).catch(() => undefined);
+    await removeEventsOfChannels(getDb(), result.value.roomNames.map(channelIdOfRoom)).catch(() => undefined);
     // A foto enviada da constelação apagada vai embora junto.
     if (result.value.photoKey) await getPhotoStore().remove(result.value.photoKey);
     res.json({ ok: true });
@@ -387,6 +391,8 @@ groupsRouter.delete("/:groupId/channels/:channelId", requireAccount, async (req,
 
     await closeRoom(result.value.roomName);
     await getMessageStore().removeChannels([channelIdOfRoom(result.value.roomName)]);
+    await removePollsOfChannels(getDb(), [channelIdOfRoom(result.value.roomName)]).catch(() => undefined);
+    await removeEventsOfChannels(getDb(), [channelIdOfRoom(result.value.roomName)]).catch(() => undefined);
     res.json({ ok: true });
   } catch (err) {
     next(err);

@@ -10,6 +10,8 @@ import { getAvatar, getBadge, getBanner, getFrame } from "../profile/profile.js"
 import type { MessageAttachment } from "./media.js";
 import { parseReactionEmoji, replyOf, type MessageReply, type ReplyKind } from "./social.js";
 import { applySlashCommand } from "./commands.js";
+import { createEvent, eventBody, eventView, getEvent, removeEvent, type EventView, type NewEvent } from "./events.js";
+import { createPoll, getPoll, pollBody, pollView, removePoll, type NewPoll, type PollView } from "./polls.js";
 import { canUseSticker, missingForSticker, parseSticker } from "./stickers.js";
 import type { DbStore } from "../storage/database.js";
 import { recordMessage } from "../profile/activity.js";
@@ -57,6 +59,10 @@ export interface ChatMessageView {
   threadId: number | null;
   /** Só na mensagem de origem de um tópico: o resumo do tópico (null = sem tópico). */
   thread: ThreadSummary | null;
+  /** Enquete (null = a mensagem não é uma enquete). Os votos vivem em chat/polls.ts. */
+  poll: PollView | null;
+  /** Evento marcado (null = a mensagem não é um evento). As respostas vivem em chat/events.ts. */
+  event: EventView | null;
   /** A constelação do canal (null nas conversas diretas): o app usa para aplicar o nível de aviso da constelação. */
   groupId: string | null;
   createdAt: number;
@@ -84,6 +90,12 @@ export type ChatError =
   | "no-permission"
   /** Comando de barra conhecido usado do jeito errado (o texto da explicação vai junto). */
   | "bad-command"
+  /** Enquete: já encerrada (não aceita voto). */
+  | "poll-closed"
+  /** Enquete: a opção não existe. */
+  | "bad-option"
+  /** Evento: já cancelado ou encerrado (não aceita resposta). */
+  | "event-closed"
   | "reaction-limit"
   /** Solicitação de mensagem: já mandou o máximo de mensagens e a pessoa ainda não aceitou. */
   | "request-limit"
@@ -155,13 +167,18 @@ function replyView(db: DbStore, channelId: string, reply: MessageReply): ReplyVi
   return { ...reply, authorName: authorNameOf(db, { authorId: reply.authorId, authorName: reply.authorName, channelId }) };
 }
 
-export function toMessageView(db: DbStore, message: StoredMessage): ChatMessageView {
+/** `viewerId` (quando se sabe quem vai ler) põe na enquete as escolhas dessa pessoa: é assim que o voto anônimo volta para quem votou. */
+export function toMessageView(db: DbStore, message: StoredMessage, viewerId?: string): ChatMessageView {
   // `thread` cru (com quem abriu etc.) não vai para o app: só o resumo.
   const { thread: _thread, ...rest } = message;
   void _thread;
   const who = { kind: isGuestId(message.authorId) ? ("guest" as const) : ("user" as const), subjectId: message.authorId };
+  const poll = getPoll(db, message.channelId, message.id);
+  const event = getEvent(db, message.channelId, message.id);
   return {
     ...rest,
+    poll: poll ? pollView(db, poll, viewerId) : null,
+    event: event ? eventView(db, event) : null,
     attachment: message.attachment ?? null,
     sticker: message.sticker ?? null,
     reactions: (message.reactions ?? []).map((r) => ({ emoji: r.emoji, users: r.users })),
@@ -400,9 +417,19 @@ export async function postMessage(
   if (!typed.ok) return typed;
   if (!access.canSend) return fail("no-permission");
   // Comandos de barra (/roll, /flip...): o servidor decide o resultado e o texto final segue por todas as barreiras abaixo.
-  const command = applySlashCommand(typed.value);
+  const command = applySlashCommand(typed.value, undefined, now);
   if (command.kind === "error") return fail("bad-command", { message: command.message });
-  const body = command.kind === "replace" ? normalizeBody(command.body) : typed;
+  // Enquete: a mensagem leva "📊 pergunta"; só em canais de constelação (a conversa direta não tem votação).
+  if (command.kind === "poll" && access.peerId) return fail("bad-command", { message: "Enquetes só existem nos canais das constelações." });
+  if (command.kind === "event" && access.peerId) return fail("bad-command", { message: "Eventos só existem nos canais das constelações." });
+  const body =
+    command.kind === "replace"
+      ? normalizeBody(command.body)
+      : command.kind === "poll"
+        ? normalizeBody(pollBody(command.poll.question))
+        : command.kind === "event"
+          ? normalizeBody(eventBody(command.event.title))
+          : typed;
   if (!body.ok) return body;
   const blocked = gateDm(access, { sticker: null, attachment: null });
   if (blocked) return fail(blocked);
@@ -410,9 +437,27 @@ export async function postMessage(
   if (!thread.ok) return thread;
   const reply = await resolveReply(store, channelId, replyToId, thread.value);
   if (!reply.ok) return reply;
-  const gate = await groupSendGate(db, actor, channelId, access, { text: body.value, kind: "text" }, now);
+  // O AutoMod lê também as opções da enquete (senão uma palavra barrada passaria escondida numa opção).
+  const gateText =
+    command.kind === "poll" ? `${command.poll.question}\n${command.poll.options.join("\n")}` : command.kind === "event" ? `${command.event.title}\n${command.event.description}` : body.value;
+  const gate = await groupSendGate(db, actor, channelId, access, { text: gateText, kind: "text" }, now);
   if (!gate.ok) return gate;
-  return ok(await storeMessage(db, store, actor, channelId, access, { body: body.value, sticker: null, attachment: null, replyTo: reply.value, threadId: thread.value }, now));
+  const posted = await storeMessage(db, store, actor, channelId, access, { body: body.value, sticker: null, attachment: null, replyTo: reply.value, threadId: thread.value }, now);
+  if (command.kind === "poll") return ok(await withPoll(db, posted, actor.subjectId, command.poll, now));
+  if (command.kind === "event") return ok(await withEvent(db, posted, actor.subjectId, command.event, now));
+  return ok(posted);
+}
+
+/** Cria o evento da mensagem que acabou de ser gravada e devolve a mensagem já com ele. */
+async function withEvent(db: DbStore, posted: Posted, authorId: string, event: NewEvent, now: number): Promise<Posted> {
+  const record = await createEvent(db, { ...event, channelId: posted.message.channelId, messageId: posted.message.id, createdBy: authorId }, now);
+  return { ...posted, message: { ...posted.message, event: eventView(db, record, now) } };
+}
+
+/** Cria a enquete da mensagem que acabou de ser gravada e devolve a mensagem já com ela. */
+async function withPoll(db: DbStore, posted: Posted, authorId: string, poll: NewPoll, now: number): Promise<Posted> {
+  const record = await createPoll(db, { ...poll, channelId: posted.message.channelId, messageId: posted.message.id, createdBy: authorId }, now);
+  return { ...posted, message: { ...posted.message, poll: pollView(db, record) } };
 }
 
 /**
@@ -501,7 +546,7 @@ export async function readMessages(
   if (!accessFor(db, subjectId, channelId)) return fail("not-found");
   const limit = Math.min(CHAT_LIMITS.maxPageSize, Math.max(1, Math.floor(options.limit ?? CHAT_LIMITS.pageSize)));
   const page = await store.list(channelId, { before: options.before, after: options.after, limit });
-  return ok({ messages: page.messages.map((m) => toMessageView(db, m)), hasMore: page.hasMore });
+  return ok({ messages: page.messages.map((m) => toMessageView(db, m, subjectId)), hasMore: page.hasMore });
 }
 
 /** Apaga uma mensagem: quem escreveu, ou um Comandante/Oficial com nível maior que o de quem escreveu. */
@@ -518,6 +563,8 @@ export async function removeMessage(
   if (!message) return fail("not-found");
   if (message.authorId !== subjectId && !access.canModerate(message.authorId)) return fail("forbidden");
   await store.remove(channelId, messageId);
+  await removePoll(db, channelId, messageId).catch(() => undefined);
+  await removeEvent(db, channelId, messageId).catch(() => undefined);
   const attachments: MessageAttachment[] = message.attachment ? [message.attachment] : [];
   // Apagar a origem de um tópico apaga o tópico todo (as respostas e as mídias delas).
   if (message.thread) for (const reply of await store.removeThread(channelId, message.id)) if (reply.attachment) attachments.push(reply.attachment);
@@ -586,6 +633,8 @@ export async function editMessage(
   if (!message) return fail("not-found");
   if (message.authorId !== subjectId) return fail("forbidden");
   if (message.sticker) return fail("not-editable");
+  if (getPoll(db, channelId, messageId)) return fail("not-editable", { message: "Enquetes não podem ser editadas. Apague e crie outra." });
+  if (getEvent(db, channelId, messageId)) return fail("not-editable", { message: "Eventos não podem ser editados. Cancele e crie outro." });
 
   // Mídia pode ficar sem legenda; texto não.
   const hasMedia = !!message.attachment;
@@ -628,7 +677,7 @@ export async function pinMessage(
 /** As mensagens fixadas do canal (a mais recente primeiro). */
 export async function readPins(db: DbStore, store: MessageStore, subjectId: string, channelId: string): Promise<ChatResult<ChatMessageView[]>> {
   if (!accessFor(db, subjectId, channelId)) return fail("not-found");
-  return ok((await store.pinned(channelId)).map((m) => toMessageView(db, m)));
+  return ok((await store.pinned(channelId)).map((m) => toMessageView(db, m, subjectId)));
 }
 
 /**

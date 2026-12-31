@@ -16,8 +16,10 @@ export interface CallSignalsValue {
   /** Manda uma reação (um dos emojis de REACTION_EMOJIS). Sem efeito se for rápido demais. */
   react: (emoji: string) => void;
   reactions: readonly FloatingReaction[];
+  /** Solta um som do soundboard para a sala toda (e toca aqui). Sem efeito se for rápido demais ou se o id não existe. */
+  playBoard: (id: string) => void;
 }
 
-export const INERT_SIGNALS: CallSignalsValue = { hands: [], myHand: false, toggleHand: () => {}, react: () => {}, reactions: [] };
+export const INERT_SIGNALS: CallSignalsValue = { hands: [], myHand: false, toggleHand: () => {}, react: () => {}, reactions: [], playBoard: () => {} };
 
 export const CallSignalsContext = createContext<CallSignalsValue>(INERT_SIGNALS);

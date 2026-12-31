@@ -496,6 +496,73 @@ export interface InviteRecord {
   uses: number;
 }
 
+/** Uma opção de enquete: o id é "o1".."o10" (estável: os votos apontam para ele). */
+export interface PollOption {
+  id: string;
+  text: string;
+}
+
+/**
+ * Uma enquete do chat. A mensagem do canal (`messageId`) carrega só o texto "📊 pergunta"; os dados e os votos ficam aqui, no
+ * documento principal (as alterações são serializadas por `db.update`, então dois votos ao mesmo tempo não se perdem). Chave
+ * em `Database.polls`: `<canal>:<id da mensagem>`. Veja chat/polls.ts.
+ */
+export interface PollRecord {
+  channelId: string;
+  messageId: number;
+  question: string;
+  options: PollOption[];
+  /** Quem votou -> as opções escolhidas (uma só, ou várias se `multiple`). */
+  votes: Record<string, string[]>;
+  /** Voto secreto: o servidor nunca diz quem votou em quê. */
+  anonymous: boolean;
+  multiple: boolean;
+  closed: boolean;
+  closedAt: number | null;
+  closedBy: string | null;
+  createdBy: string;
+  createdAt: number;
+}
+
+/** Resposta de presença num evento. */
+export type RsvpAnswer = "yes" | "maybe" | "no";
+
+/**
+ * Um evento marcado num canal de constelação (/evento). A mensagem do canal leva só "📅 título"; o evento fica em
+ * `Database.events`, chave `<canal>:<id da mensagem>`. Veja chat/events.ts.
+ */
+export interface EventRecord {
+  channelId: string;
+  messageId: number;
+  title: string;
+  description: string;
+  /** Início, em milissegundos (instante absoluto; cada pessoa vê no relógio dela). */
+  startsAt: number;
+  createdBy: string;
+  createdAt: number;
+  /** Quem respondeu -> a resposta. */
+  rsvps: Record<string, RsvpAnswer>;
+  cancelled: boolean;
+  cancelledAt: number | null;
+  /** Quando os avisos (15 min antes e na hora) já saíram: o vigia nunca avisa duas vezes. */
+  notifiedBefore?: number;
+  notifiedStart?: number;
+}
+
+/** Um lembrete pessoal (/lembrar). Dispara uma vez e some. Veja chat/reminders.ts. */
+export interface ReminderRecord {
+  /** 4 caracteres hexadecimais, único por pessoa: é o que se digita em "/lembrar cancelar". */
+  id: string;
+  userId: string;
+  /** Onde foi criado (o aviso leva a pessoa de volta para lá). */
+  channelId: string;
+  text: string;
+  dueAt: number;
+  createdAt: number;
+  /** Ninguém recebeu o aviso (sem app aberto e sem push): tenta de novo a partir daqui, até 24 h depois do horário. */
+  retryAt?: number;
+}
+
 export interface Database {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -505,6 +572,12 @@ export interface Database {
   blocks: BlockRecord[];
   /** Conversas diretas, pela id `dm:<idA>:<idB>` (friends/dm.ts). */
   dms: Record<string, DmState>;
+  /** Enquetes (opcional: sem migração). Chave `<canal>:<id da mensagem>`. */
+  polls?: Record<string, PollRecord>;
+  /** Eventos das constelações (opcional: sem migração). Chave `<canal>:<id da mensagem>`. */
+  events?: Record<string, EventRecord>;
+  /** Lembretes ativos de todas as pessoas (opcional: sem migração). */
+  reminders?: ReminderRecord[];
 }
 
 export function emptyDatabase(): Database {

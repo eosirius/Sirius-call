@@ -40,6 +40,9 @@ import { openFileMessageStore } from "./chat/storeFile.js";
 import { openPgMessageStore } from "./chat/storePg.js";
 import { openFileMediaStore, openPgMediaStore, setMediaStore } from "./chat/mediaStore.js";
 import { validateStickers } from "./chat/stickers.js";
+import { startEventSweeper } from "./chat/eventSweeper.js";
+import { startReminderSweeper } from "./chat/reminders.js";
+import { announceReminder } from "./push/announce.js";
 import { createStaticSite } from "./http/staticSite.js";
 import { pruneGuestMembers } from "./groups/groups.js";
 import { runStageAutoPromote } from "./services/groupAccess.js";
@@ -110,6 +113,9 @@ await pruneGuestMembers(db);
 setInterval(() => void pruneGuestMembers(db).catch(() => undefined), 60 * 60 * 1000).unref();
 // Palcos com "promover automaticamente": a cada 30 s, quem esperou o tempo combinado na fila passa a falar.
 setInterval(() => void runStageAutoPromote(db), 30 * 1000).unref();
+// Lembretes (/lembrar): dispara os que venceram (ao vivo ou por push).
+startReminderSweeper(db, { deliver: announceReminder });
+startEventSweeper(db, { deliver: announceReminder });
 
 // E-mail (códigos de confirmação e de recuperação de senha). Sem provedor configurado, o código aparece só no log.
 const mailer = createMailer(env.mail);

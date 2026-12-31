@@ -1,4 +1,4 @@
-import { ApiError, openChatStream, type AchievementUnlock, type ChatMessage, type ChatReaction, type DirectCallEnd, type DirectCallEvent, type DirectCallView } from "../api";
+import { ApiError, openChatStream, type AchievementUnlock, type ChatMessage, type ChatReaction, type DirectCallEnd, type DirectCallEvent, type DirectCallView, type EventView, type PollView, type ReminderView } from "../api";
 import { createSseParser, type SseEvent } from "./sse";
 
 export type ChatEvent =
@@ -10,7 +10,28 @@ export type ChatEvent =
   | { type: "typing"; channelId: string; userId: string; name: string }
   | { type: "friends" }
   | { type: "call"; event: DirectCallEvent }
-  | { type: "unlock"; unlock: AchievementUnlock };
+  | { type: "unlock"; unlock: AchievementUnlock }
+  | { type: "poll"; channelId: string; messageId: number; poll: PollView }
+  | { type: "event"; channelId: string; messageId: number; event: EventView }
+  | { type: "reminder"; reminder: ReminderView };
+
+function isPoll(value: unknown): value is PollView {
+  if (typeof value !== "object" || value === null) return false;
+  const p = value as Record<string, unknown>;
+  return typeof p.question === "string" && Array.isArray(p.options) && typeof p.closed === "boolean" && typeof p.anonymous === "boolean" && typeof p.multiple === "boolean";
+}
+
+function isEvent(value: unknown): value is EventView {
+  if (typeof value !== "object" || value === null) return false;
+  const e = value as Record<string, unknown>;
+  return typeof e.title === "string" && typeof e.startsAt === "number" && typeof e.status === "string" && typeof e.counts === "object" && e.counts !== null && typeof e.people === "object" && e.people !== null;
+}
+
+function isReminder(value: unknown): value is ReminderView {
+  if (typeof value !== "object" || value === null) return false;
+  const r = value as Record<string, unknown>;
+  return typeof r.id === "string" && typeof r.text === "string" && typeof r.dueAt === "number" && typeof r.channelId === "string";
+}
 
 function isMessage(value: unknown): value is ChatMessage {
   if (typeof value !== "object" || value === null) return false;
@@ -53,6 +74,18 @@ export function parseChatEvent(event: SseEvent): ChatEvent | null {
       return { type: "call", event: { type: "ended", id: d.id, reason: d.reason as DirectCallEnd, peerName: typeof d.peerName === "string" ? d.peerName : "Alguém" } };
     }
     return null;
+  }
+  if (event.event === "poll") {
+    const d = data as { channelId?: unknown; messageId?: unknown; poll?: unknown } | null;
+    return typeof d?.channelId === "string" && typeof d.messageId === "number" && isPoll(d.poll) ? { type: "poll", channelId: d.channelId, messageId: d.messageId, poll: d.poll } : null;
+  }
+  if (event.event === "event") {
+    const d = data as { channelId?: unknown; messageId?: unknown; event?: unknown } | null;
+    return typeof d?.channelId === "string" && typeof d.messageId === "number" && isEvent(d.event) ? { type: "event", channelId: d.channelId, messageId: d.messageId, event: d.event } : null;
+  }
+  if (event.event === "reminder") {
+    const reminder = (data as { reminder?: unknown } | null)?.reminder;
+    return isReminder(reminder) ? { type: "reminder", reminder: { ...reminder, text: reminder.text.slice(0, 300) } } : null;
   }
   if (event.event === "updated") {
     const message = (data as { message?: unknown } | null)?.message;
@@ -107,6 +140,12 @@ export interface StreamHandlers {
   onCall: (event: DirectCallEvent) => void;
   /** Você acabou de ganhar uma conquista. */
   onUnlock: (unlock: AchievementUnlock) => void;
+  /** Os votos de uma enquete mudaram (ou ela foi encerrada). O `poll` do evento não traz as suas escolhas. */
+  onPoll: (channelId: string, messageId: number, poll: PollView) => void;
+  /** Alguém respondeu a um evento, ou ele foi cancelado. */
+  onEvent: (channelId: string, messageId: number, event: EventView) => void;
+  /** Um lembrete seu venceu. */
+  onReminder: (reminder: ReminderView) => void;
   onDisconnected: () => void;
 }
 
@@ -155,6 +194,9 @@ export async function runChatStream(handlers: StreamHandlers, signal: AbortSigna
         else if (event.type === "friends") handlers.onFriends();
         else if (event.type === "call") handlers.onCall(event.event);
         else if (event.type === "unlock") handlers.onUnlock(event.unlock);
+        else if (event.type === "poll") handlers.onPoll(event.channelId, event.messageId, event.poll);
+        else if (event.type === "event") handlers.onEvent(event.channelId, event.messageId, event.event);
+        else if (event.type === "reminder") handlers.onReminder(event.reminder);
         else if (event.type === "reaction") handlers.onReaction(event.channelId, event.id, event.reactions, event.threadId);
         else handlers.onRemoved(event.channelId, event.id, event.threadId);
       });

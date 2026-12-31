@@ -1,4 +1,4 @@
-import type { AchievementUnlock, ChatMessage, ChatPage, ChatReaction, DirectCallEvent, ThreadSummary, ThreadView } from "../api";
+import type { AchievementUnlock, ChatMessage, ChatPage, ChatReaction, DirectCallEvent, EventView, PollView, ReminderView, ThreadSummary, ThreadView } from "../api";
 import { shouldNotify, type NotifyLevel } from "../notify/levels";
 import { isDirectChannel } from "./direct";
 import { parseThreadKey, threadKey } from "./threads";
@@ -57,6 +57,10 @@ export class ChatStore {
   private threadInfo = new Map<string, ThreadView>();
   /** Tópicos que foram apagados (a origem saiu): o painel aberto avisa e fecha. */
   private goneThreads = new Set<string>();
+  /** As minhas escolhas em cada enquete (`canal:id`). O tempo real não traz o voto de ninguém (nas anônimas, nem de quem votou), então cada um guarda o seu. */
+  private pollMine = new Map<string, string[]>();
+  /** Lembretes que dispararam e ainda não foram dispensados (o cartão de aviso mostra estes). */
+  private firedReminders: readonly ReminderView[] = [];
   private friendsListeners = new Set<() => void>();
   private callListeners = new Set<(event: DirectCallEvent) => void>();
   private unlockListeners = new Set<(unlock: AchievementUnlock) => void>();
@@ -123,6 +127,8 @@ export class ChatStore {
   getUnread = (channelId: string): number => this.unread.get(channelId) ?? 0;
   getTotalUnread = (): number => this.totalUnread;
   getConnection = (): Connection => this.connectionState;
+  /** Lembretes que dispararam e esperam o OK. Estável entre mudanças: serve ao useSyncExternalStore. */
+  getFiredReminders = (): readonly ReminderView[] => this.firedReminders;
 
   /** Canais com mensagens carregadas (para recuperar o que passou quando a conexão volta). Os tópicos vêm em `loadedThreads`. */
   loadedChannels(): { channelId: string; lastId: number | null }[] {
@@ -262,8 +268,9 @@ export class ChatStore {
   }
 
   /** A primeira página (as mensagens mais recentes). */
-  setHistory(channelId: string, page: ChatPage): void {
-    const buffered = this.pending.get(channelId) ?? [];
+  setHistory(channelId: string, rawPage: ChatPage): void {
+    const page: ChatPage = { ...rawPage, messages: rawPage.messages.map((m) => this.withMine(m)) };
+    const buffered = (this.pending.get(channelId) ?? []).map((m) => this.withMine(m));
     this.pending.delete(channelId);
     this.set(channelId, {
       status: "ready",
@@ -287,18 +294,19 @@ export class ChatStore {
   /** Uma página de histórico mais antigo, colocada antes das mensagens atuais. */
   prependHistory(channelId: string, page: ChatPage): void {
     const chat = this.getChannel(channelId);
-    this.set(channelId, { ...chat, messages: merge(chat.messages, page.messages), hasMore: page.hasMore, loadingMore: false });
+    this.set(channelId, { ...chat, messages: merge(chat.messages, page.messages.map((m) => this.withMine(m))), hasMore: page.hasMore, loadingMore: false });
   }
 
   /** Mensagens mais novas que a última conhecida (recuperação depois de uma queda). */
   appendNewer(channelId: string, messages: ChatMessage[]): void {
     const chat = this.getChannel(channelId);
-    const merged = merge(chat.messages, messages);
+    const merged = merge(chat.messages, messages.map((m) => this.withMine(m)));
     if (merged !== chat.messages) this.set(channelId, { ...chat, messages: merged });
   }
 
   /** Uma mensagem nova (do tempo real, ou a que eu mesmo acabei de enviar). */
-  receive(message: ChatMessage): void {
+  receive(raw: ChatMessage): void {
+    const message = this.withMine(raw);
     // Resposta de tópico: fica no "canal" do tópico, nunca na lista do canal.
     const channelId = message.threadId ? threadKey(message.channelId, message.threadId) : message.channelId;
     const chat = this.getChannel(channelId);
@@ -363,7 +371,8 @@ export class ChatStore {
   }
 
   /** A mensagem foi editada ou fixada/desafixada (por qualquer pessoa): troca pela versão nova. */
-  updateMessage(message: ChatMessage): void {
+  updateMessage(raw: ChatMessage): void {
+    const message = this.withMine(raw);
     const { id } = message;
     const channelId = message.threadId ? threadKey(message.channelId, message.threadId) : message.channelId;
     // A origem de um tópico mudou (título, respostas, arquivado, reação...): o painel do tópico aberto acompanha.
@@ -410,6 +419,77 @@ export class ChatStore {
     this.set(channelId, { ...chat, messages });
   }
 
+  /** Põe na enquete da mensagem as minhas escolhas que o servidor não mandou (e guarda as que mandou). */
+  private withMine(message: ChatMessage): ChatMessage {
+    const poll = message.poll;
+    if (!poll) return message;
+    const key = `${message.channelId}:${message.id}`;
+    if (poll.mine !== undefined) {
+      this.pollMine.set(key, poll.mine);
+      return message;
+    }
+    const known = this.pollMine.get(key);
+    return known ? { ...message, poll: { ...poll, mine: known } } : message;
+  }
+
+  /**
+   * Os votos de uma enquete mudaram. `mine` (quando vem, de uma resposta minha) vale; o evento de tempo real não o traz, então
+   * ficam as escolhas que já tínhamos.
+   */
+  setPoll(rawChannelId: string, messageId: number, poll: PollView, mine?: string[]): void {
+    const key = `${rawChannelId}:${messageId}`;
+    if (mine !== undefined) this.pollMine.set(key, mine);
+    const merged: PollView = { ...poll, ...(this.pollMine.has(key) ? { mine: this.pollMine.get(key) } : {}) };
+    // A mensagem pode estar no canal ou (se a enquete foi criada dentro de um tópico) no "canal" do tópico.
+    const holders = [rawChannelId, ...[...this.channels.keys()].filter((k) => parseThreadKey(k)?.channelId === rawChannelId)];
+    let changed = false;
+    for (const channelId of holders) {
+      const chat = this.channels.get(channelId);
+      const buffered = this.pending.get(channelId);
+      const at = buffered?.findIndex((m) => m.id === messageId) ?? -1;
+      if (buffered && at !== -1) this.pending.set(channelId, buffered.map((m, i) => (i === at ? { ...m, poll: merged } : m)));
+      const index = chat?.messages.findIndex((m) => m.id === messageId) ?? -1;
+      if (!chat || index === -1) continue;
+      const messages = chat.messages.slice();
+      messages[index] = { ...messages[index], poll: merged };
+      this.channels.set(channelId, { ...chat, messages });
+      changed = true;
+    }
+    if (changed) this.emit();
+  }
+
+  /** As respostas de um evento mudaram (ou ele foi cancelado). As respostas não são secretas: vêm todas no próprio evento. */
+  setEvent(rawChannelId: string, messageId: number, event: EventView): void {
+    const holders = [rawChannelId, ...[...this.channels.keys()].filter((k) => parseThreadKey(k)?.channelId === rawChannelId)];
+    let changed = false;
+    for (const channelId of holders) {
+      const chat = this.channels.get(channelId);
+      const buffered = this.pending.get(channelId);
+      const at = buffered?.findIndex((m) => m.id === messageId) ?? -1;
+      if (buffered && at !== -1) this.pending.set(channelId, buffered.map((m, i) => (i === at ? { ...m, event } : m)));
+      const index = chat?.messages.findIndex((m) => m.id === messageId) ?? -1;
+      if (!chat || index === -1) continue;
+      const messages = chat.messages.slice();
+      messages[index] = { ...messages[index], event };
+      this.channels.set(channelId, { ...chat, messages });
+      changed = true;
+    }
+    if (changed) this.emit();
+  }
+
+  /** Um lembrete venceu: entra na fila do cartão de aviso (o mesmo lembrete não entra duas vezes). */
+  receiveReminder(reminder: ReminderView): void {
+    if (this.firedReminders.some((r) => r.id === reminder.id && r.dueAt === reminder.dueAt)) return;
+    this.firedReminders = [...this.firedReminders, reminder].slice(-10);
+    this.emit();
+  }
+
+  dismissReminder(id: string): void {
+    if (!this.firedReminders.some((r) => r.id === id)) return;
+    this.firedReminders = this.firedReminders.filter((r) => r.id !== id);
+    this.emit();
+  }
+
   /** Quais canais estão silenciados agora (constelações silenciadas): as não lidas deles somem e não voltam a contar. */
   setMuted(channelIds: ReadonlySet<string>): void {
     this.muted = channelIds;
@@ -430,6 +510,8 @@ export class ChatStore {
     this.pending.clear();
     this.threadInfo.clear();
     this.goneThreads.clear();
+    this.pollMine.clear();
+    this.firedReminders = [];
     this.typing.clear();
     for (const timer of this.typingTimers.values()) clearTimeout(timer);
     this.typingTimers.clear();

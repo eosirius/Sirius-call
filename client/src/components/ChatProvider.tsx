@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatMessage, type ChatReaction, type UploadOptions } from "../lib/api";
+import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatMessage, type ChatReaction, type ReminderView, type UploadOptions } from "../lib/api";
 import { ANDROID_OPEN_CHANNEL_EVENT } from "../lib/android";
 import { getTauriBridge } from "../lib/desktop";
 import { ChatStore } from "../lib/chat/store";
@@ -15,6 +15,9 @@ import { playSound } from "../lib/sounds/engine";
 import { addNotification, setNotificationOwner } from "../lib/notifications/center";
 
 const PAGE_SIZE = 50;
+
+// O cartão de lembrete só é baixado na primeira vez que um lembrete dispara.
+const ReminderAlerts = lazy(() => import("./chat/ReminderAlerts"));
 
 /** A mesma conta do servidor, para mostrar a reação antes de ele responder. */
 function applyLocalReaction(list: ChatReaction[], emoji: string, userId: string, on: boolean): ChatReaction[] {
@@ -80,6 +83,25 @@ function notificationBody(message: ChatMessage): string {
   return "Nova mensagem";
 }
 
+/**
+ * Um lembrete venceu com o app aberto: som (lembrete foi pedido por você, então toca mesmo com o som de notificação desligado e em
+ * "Não perturbar"; só o pacote de sons "Nenhum" e o volume 0 o calam), registro na Central de notificações e, no app de computador
+ * com a janela escondida ou sem foco, aviso do sistema. O cartão na tela vem da fila do `store`.
+ */
+function announceReminder(reminder: ReminderView): void {
+  playSound("notify", { force: true });
+  const title = reminder.kind === "event" ? "📅 Evento" : reminder.late ? "⏰ Lembrete (atrasado)" : "⏰ Lembrete";
+  addNotification({
+    kind: "reminder",
+    title,
+    body: reminder.text,
+    channelId: reminder.channelId || undefined,
+    dedupeKey: `reminder:${reminder.id}:${reminder.dueAt}`,
+  });
+  const bridge = getTauriBridge();
+  if (bridge && !(document.visibilityState === "visible" && document.hasFocus())) void bridge.notify(title, reminder.text, reminder.channelId);
+}
+
 /** Aviso nativo do app Tauri. Só quando a pessoa não está olhando para o app; no navegador e no Electron não faz nada. */
 function notifyDesktop(message: ChatMessage, mentioned: boolean): void {
   const bridge = getTauriBridge();
@@ -94,6 +116,7 @@ function notifyDesktop(message: ChatMessage, mentioned: boolean): void {
 export default function ChatProvider({ user, children }: { user: AuthUser; children: ReactNode }) {
   const store = useMemo(() => new ChatStore(), []);
   const [openChannelId, setOpenChannelId] = useState<string | null>(null);
+  const hasFiredReminders = useSyncExternalStore(store.subscribe, () => store.getFiredReminders().length > 0);
 
   useEffect(() => {
     store.setSelf(user.id);
@@ -195,6 +218,12 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
         onFriends: () => store.signalFriends(),
         onCall: (event) => store.signalCall(event),
         onUnlock: (unlock) => store.signalUnlock(unlock),
+        onPoll: (channelId, messageId, poll) => store.setPoll(channelId, messageId, poll),
+        onEvent: (channelId, messageId, event) => store.setEvent(channelId, messageId, event),
+        onReminder: (reminder) => {
+          store.receiveReminder(reminder);
+          announceReminder(reminder);
+        },
         onDisconnected: () => store.setConnection("offline"),
       },
       controller.signal
@@ -259,7 +288,10 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
   const send = useCallback(
     async (channelId: string, body: string, replyTo?: number) => {
       const thread = parseThreadKey(channelId);
-      store.receive(thread ? await sendChatMessage(thread.channelId, body, replyTo, thread.threadId) : await sendChatMessage(channelId, body, replyTo));
+      const result = thread ? await sendChatMessage(thread.channelId, body, replyTo, thread.threadId) : await sendChatMessage(channelId, body, replyTo);
+      if (result.kind === "command") return result.command;
+      store.receive(result.message);
+      return null;
     },
     [store]
   );
@@ -345,5 +377,14 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     [store, openChannelId, ensureLoaded, loadMore, send, sendSticker, sendMedia, remove, edit, pin, react]
   );
 
-  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
+  return (
+    <ChatContext.Provider value={value}>
+      {children}
+      {hasFiredReminders && (
+        <Suspense fallback={null}>
+          <ReminderAlerts />
+        </Suspense>
+      )}
+    </ChatContext.Provider>
+  );
 }

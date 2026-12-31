@@ -1,10 +1,11 @@
 import { useClosing } from "../../hooks/useClosing";
 import { uiMotionEnabled } from "../../lib/motion/ui";
 import SkeletonRows from "../Skeleton";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useChannelChat, useChat, useChatConnection, useJumpRequest, useTyping } from "../../hooks/useChat";
 import { useMentionCandidates, type MentionCandidate } from "../../hooks/useMentionCandidates";
-import { ApiError, createChatThread, HELD_STATUS, sendTyping, type ChatMessage, type ChatReply, type Group } from "../../lib/api";
+import { ApiError, cancelReminder, createChatThread, HELD_STATUS, sendTyping, type ChatMessage, type ChatReply, type Group, type ReminderCommandResponse, type ReminderView, type UpcomingEvent } from "../../lib/api";
+import { createdNotice } from "../../lib/reminders";
 import { isThreadArchived, repliesLabel, threadKey } from "../../lib/chat/threads";
 import { can, nameColorClass } from "../../lib/roles";
 import { continuesGroup, formatMessageTime } from "../../lib/chat/format";
@@ -21,6 +22,12 @@ import MessageMedia from "./MessageMedia";
 import MessageText from "./MessageText";
 import MentionPicker from "./MentionPicker";
 import CommandPicker from "./CommandPicker";
+
+// Enquete e lista de lembretes só são baixadas quando aparecem pela primeira vez.
+const PollMessage = lazy(() => import("./PollMessage"));
+const RemindersDialog = lazy(() => import("./RemindersDialog"));
+const EventMessage = lazy(() => import("./EventMessage"));
+const EventsDialog = lazy(() => import("./EventsDialog"));
 import { commandQuery, matchCommands, type SlashCommand } from "../../lib/chat/commands";
 import PinnedPanel from "./PinnedPanel";
 import { SlowmodeNotice, TimeoutNotice } from "./ModerationNotices";
@@ -141,7 +148,9 @@ function Row({
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editBox = useRef<HTMLTextAreaElement>(null);
-  const canEdit = mine && !message.sticker;
+  const poll = message.poll ?? null;
+  const event = message.event ?? null;
+  const canEdit = mine && !message.sticker && !poll && !event;
 
   useEffect(() => {
     if (!editing) return;
@@ -210,7 +219,7 @@ function Row({
   }
 
   const side = mine ? "items-end" : "items-start";
-  const hasBubble = message.body.length > 0;
+  const hasBubble = message.body.length > 0 && !poll && !event;
   const pinned = !!message.pinnedAt;
   const mentionsMe = (message.mentions ?? []).some((m) => m.id === selfId);
   const quote = message.replyTo ? <ReplyQuote reply={message.replyTo} mine={mine} onJump={onJump} /> : null;
@@ -247,6 +256,16 @@ function Row({
         )}
         {message.sticker && <MessageSticker id={message.sticker} />}
         {message.attachment && <MessageMedia attachment={message.attachment} />}
+        {poll && (
+          <Suspense fallback={<p className="msg-bubble rounded-2xl bg-surface-700 px-3 py-1.5 text-sm text-gray-200">{message.body}</p>}>
+            <PollMessage message={message} poll={poll} selfId={selfId} canClose={canDelete} canVote={canReact} />
+          </Suspense>
+        )}
+        {event && (
+          <Suspense fallback={<p className="msg-bubble rounded-2xl bg-surface-700 px-3 py-1.5 text-sm text-gray-200">{message.body}</p>}>
+            <EventMessage message={message} event={event} selfId={selfId} canCancel={canDelete} canAnswer={canReact} />
+          </Suspense>
+        )}
         {editing ? (
           <div className="w-full min-w-[14rem] max-w-full">
             <textarea
@@ -437,6 +456,10 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
   const [error, setError] = useState<string | null>(null);
   // Aviso que não é erro (mensagem retida para revisão do AutoMod).
   const [info, setInfo] = useState<string | null>(null);
+  // "/lembrar ...": o lembrete recém-criado (com Desfazer) e a lista aberta por "/lembrar lista".
+  const [reminderNote, setReminderNote] = useState<ReminderView | null>(null);
+  const [reminderList, setReminderList] = useState<ReminderView[] | null>(null);
+  const [eventList, setEventList] = useState<UpcomingEvent[] | null>(null);
   // Modo lento: a hora em que esta pessoa pode enviar de novo (só para a tela; quem decide é o servidor).
   const [slowUntil, setSlowUntil] = useState(0);
   const [, setClockBump] = useState(0);
@@ -785,7 +808,16 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
         await sendMedia(key, media.blob, { caption: body, width: media.width, height: media.height, onProgress: setProgress, replyTo: replyTo?.id });
         dropStaged();
       } else {
-        await send(key, body, replyTo?.id);
+        const command = await send(key, body, replyTo?.id);
+        if (command) {
+          // Comando pessoal (/lembrar): nada foi escrito no canal; mostra a resposta e limpa o campo.
+          showReminderResult(command);
+          setReplyTo(null);
+          setDraft("");
+          setCaret(0);
+          lastTypingPing.current = 0;
+          return;
+        }
       }
       setReplyTo(null);
       setDraft("");
@@ -807,6 +839,33 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
     } finally {
       setSending(false);
       input.current?.focus();
+    }
+  }
+
+  /** A resposta do servidor ao "/lembrar ...": confirmação com Desfazer, a lista ou o cancelamento. */
+  function showReminderResult(command: ReminderCommandResponse) {
+    setReminderNote(null);
+    if (command.kind === "created") {
+      setReminderNote(command.reminder);
+      setInfo(null);
+    } else if (command.kind === "events") {
+      setEventList(command.events);
+      setInfo(command.events.length === 0 ? command.notice : null);
+    } else if (command.kind === "list") {
+      setReminderList(command.reminders);
+      setInfo(command.reminders.length === 0 ? command.notice : null);
+    } else {
+      setInfo(command.notice);
+    }
+  }
+
+  async function undoReminder(reminder: ReminderView) {
+    setReminderNote(null);
+    try {
+      await cancelReminder(reminder.id);
+      setInfo("Lembrete cancelado.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível cancelar o lembrete.");
     }
   }
 
@@ -1098,6 +1157,26 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
             {info}
           </p>
         )}
+        {reminderNote && (
+          <p role="status" className="mb-1.5 flex items-center gap-2 rounded bg-accent/10 px-2 py-1 text-xs text-accent">
+            <span className="min-w-0 flex-1 break-words">{createdNotice(reminderNote)}</span>
+            <button
+              type="button"
+              onClick={() => void undoReminder(reminderNote)}
+              className="shrink-0 rounded px-1.5 py-0.5 font-semibold underline outline-none transition hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Desfazer
+            </button>
+            <button
+              type="button"
+              onClick={() => setReminderNote(null)}
+              aria-label="Fechar aviso"
+              className="shrink-0 rounded px-1.5 py-0.5 outline-none transition hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              ×
+            </button>
+          </p>
+        )}
         {slowmodeOn && <SlowmodeNotice intervalMs={slowmodeMs} until={slowUntil} />}
         {replyTo && (
           <div className="mb-2 flex items-center gap-2 rounded-xl bg-surface-700 px-3 py-1.5">
@@ -1297,6 +1376,16 @@ export default function ChatPanel({ channelId, channelName, groupName, prefix = 
       </form>
       )}
       {overlay}
+      {eventList && (
+        <Suspense fallback={null}>
+          <EventsDialog events={eventList} selfId={selfId} onClose={() => setEventList(null)} />
+        </Suspense>
+      )}
+      {reminderList && (
+        <Suspense fallback={null}>
+          <RemindersDialog reminders={reminderList} onClose={() => setReminderList(null)} />
+        </Suspense>
+      )}
       {cameraOpen && <CameraCaptureDialog deviceId={devices.videoinput} onClose={() => setCameraOpen(false)} onPhoto={(file, sendNow) => void takePhoto(file, sendNow)} />}
     </section>
   );

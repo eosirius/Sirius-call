@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { UploadOptions } from "../lib/api";
+import type { ReminderCommandResponse, UploadOptions } from "../lib/api";
 import type { ChatStore } from "../lib/chat/store";
 
 export interface ChatContextValue {
@@ -12,8 +12,11 @@ export interface ChatContextValue {
   ensureLoaded: (channelId: string) => void;
   /** Carrega o histórico mais antigo. */
   loadMore: (channelId: string) => Promise<void>;
-  /** Envia uma mensagem. Lança erro com a mensagem do servidor se falhar. */
-  send: (channelId: string, body: string, replyTo?: number) => Promise<void>;
+  /**
+   * Envia uma mensagem. Lança erro com a mensagem do servidor se falhar. Devolve a resposta do servidor quando o texto era um
+   * comando pessoal ("/lembrar ..."): ele não vira mensagem do canal; a tela mostra o aviso, a lista ou o cancelamento.
+   */
+  send: (channelId: string, body: string, replyTo?: number) => Promise<ReminderCommandResponse | null>;
   /** Envia uma figurinha ("s:rigel.oi", "r:voz-1h"). */
   sendSticker: (channelId: string, sticker: string, replyTo?: number) => Promise<void>;
   /** Envia uma foto ou vídeo (com legenda opcional). */

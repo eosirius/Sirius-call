@@ -1,4 +1,6 @@
 import { randomInt } from "node:crypto";
+import { parseEventCommand, type NewEvent } from "./events.js";
+import { parsePollCommand, type NewPoll } from "./polls.js";
 
 // Comandos de barra do chat (/roll, /flip, /escolher, /me, /shrug, /tableflip, /unflip).
 // Quem decide o resultado é o SERVIDOR (o dado de ninguém pode ser "viciado" no navegador): a mensagem que o app manda é o texto
@@ -20,11 +22,29 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: "shrug", usage: "/shrug [texto]", description: "Põe ¯\\_(ツ)_/¯ no fim do texto." },
   { name: "tableflip", usage: "/tableflip [texto]", description: "Vira a mesa: (╯°□°)╯︵ ┻━┻" },
   { name: "unflip", usage: "/unflip [texto]", description: "Põe a mesa de volta: ┬─┬ ノ( ゜-゜ノ)" },
+  { name: "enquete", usage: "/enquete Pergunta? | opção 1 | opção 2", description: "Cria uma enquete de 2 a 10 opções. Marcas: --anonima (voto secreto) e --multipla." },
+  { name: "lembrar", usage: "/lembrar 20min tirar a pizza", description: "Lembrete só seu: 20min, 2h30m, amanhã 9h, 25/12 20:00. Também: /lembrar lista e /lembrar cancelar." },
+  { name: "evento", usage: "/evento sexta 20h Noite de jogos | traga o controle", description: "Marca um evento no canal com Vou / Talvez / Não vou. Horário como no /lembrar (sexta 20h, 25/12 20:00, amanhã 9h)." },
+  { name: "eventos", usage: "/eventos", description: "Lista os próximos eventos das suas constelações." },
 ];
 
 export const COMMAND_LIMITS = { maxDice: 20, maxSides: 1000, maxModifier: 1000, maxChoices: 20, maxChoiceChars: 100 } as const;
 
-export type CommandOutcome = { kind: "none" } | { kind: "replace"; body: string } | { kind: "error"; message: string };
+export type CommandOutcome = { kind: "none" } | { kind: "replace"; body: string } | { kind: "poll"; poll: NewPoll } | { kind: "event"; event: NewEvent } | { kind: "error"; message: string };
+
+/**
+ * "/lembrar ..." é pessoal: não vira mensagem do canal. A rota o atende ANTES de chamar o envio de mensagens e responde só a quem
+ * escreveu (chat/reminders.ts). Devolve os argumentos, ou null se o texto não é esse comando.
+ */
+export function reminderArgs(body: string): string | null {
+  const m = /^\/lembrar(?:[ \t]+([\s\S]*))?$/iu.exec(body.trim());
+  return m ? (m[1] ?? "").trim() : null;
+}
+
+/** "/eventos" (a lista) também é pessoal: a rota o atende antes do envio, como o /lembrar. */
+export function isEventsListCommand(body: string): boolean {
+  return /^\/eventos[ \t]*$/iu.test(body.trim());
+}
 
 /** Sorteio de 1 a `max`: injetável para o teste. */
 export type Rng = (max: number) => number;
@@ -74,7 +94,7 @@ function choose(args: string, rng: Rng): CommandOutcome {
  * Transforma o texto de um comando de barra. `none` = não é comando (segue como texto), `replace` = este é o texto final,
  * `error` = comando conhecido usado errado (a pessoa vê a mensagem e nada é enviado).
  */
-export function applySlashCommand(body: string, rng: Rng = defaultRng): CommandOutcome {
+export function applySlashCommand(body: string, rng: Rng = defaultRng, now: number = Date.now()): CommandOutcome {
   if (body.startsWith("//")) return { kind: "replace", body: body.slice(1) }; // "//roll" manda "/roll" como texto
   const m = /^\/([\p{L}]{1,20})(?:[ \t]+([\s\S]*))?$/u.exec(body);
   if (!m) return { kind: "none" };
@@ -96,6 +116,19 @@ export function applySlashCommand(body: string, rng: Rng = defaultRng): CommandO
       return { kind: "replace", body: `${args ? `${args} ` : ""}(╯°□°)╯︵ ┻━┻` };
     case "unflip":
       return { kind: "replace", body: `${args ? `${args} ` : ""}┬─┬ ノ( ゜-゜ノ)` };
+    case "enquete": {
+      const parsed = parsePollCommand(args);
+      return parsed.ok ? { kind: "poll", poll: parsed.poll } : { kind: "error", message: parsed.message };
+    }
+    case "evento": {
+      const parsed = parseEventCommand(args, now);
+      return parsed.ok ? { kind: "event", event: parsed.event } : { kind: "error", message: parsed.message };
+    }
+    case "eventos":
+      return { kind: "error", message: "Use /eventos no campo de mensagem de um canal ou conversa." };
+    case "lembrar":
+      // A rota atende este comando antes (reminderArgs); chegar aqui é um envio que não passou por ela.
+      return { kind: "error", message: "Use /lembrar no campo de mensagem de um canal ou conversa." };
     default:
       return { kind: "none" };
   }

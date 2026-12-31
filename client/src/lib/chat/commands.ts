@@ -15,6 +15,10 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "shrug", usage: "/shrug [texto]", description: "Põe ¯\\_(ツ)_/¯ no fim do texto." },
   { name: "tableflip", usage: "/tableflip [texto]", description: "Vira a mesa: (╯°□°)╯︵ ┻━┻" },
   { name: "unflip", usage: "/unflip [texto]", description: "Põe a mesa de volta: ┬─┬ ノ( ゜-゜ノ)" },
+  { name: "enquete", usage: "/enquete Pergunta? | opção 1 | opção 2", description: "Cria uma enquete de 2 a 10 opções. Marcas: --anonima (voto secreto) e --multipla." },
+  { name: "lembrar", usage: "/lembrar 20min tirar a pizza", description: "Lembrete só seu: 20min, 2h30m, amanhã 9h, 25/12 20:00. Também: /lembrar lista e /lembrar cancelar." },
+  { name: "evento", usage: "/evento sexta 20h Noite de jogos | traga o controle", description: "Marca um evento no canal com Vou / Talvez / Não vou. Horário como no /lembrar (sexta 20h, 25/12 20:00, amanhã 9h)." },
+  { name: "eventos", usage: "/eventos", description: "Lista os próximos eventos das suas constelações." },
 ];
 
 /** O trecho "/algo" no começo do texto, se o cursor ainda está nele (sem espaço antes do cursor). */

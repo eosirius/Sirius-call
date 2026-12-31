@@ -3,12 +3,17 @@ import { createRateLimiter } from "../auth/rateLimit.js";
 import { findSession } from "../auth/sessions.js";
 import { accessFor, CHAT_LIMITS, editMessage, MAX_PINS, parseId, pinMessage, postMedia, postMessage, postSticker, reactToMessage, readMessages, readPins, removeMessage, stickerLockedBy, typingTargets, type ChatError } from "../chat/chat.js";
 import { createThread, listThreads, readThread, updateThread } from "../chat/threads.js";
+import { closePoll, readPoll, voteInPoll } from "../chat/pollActions.js";
+import { isEventsListCommand, reminderArgs } from "../chat/commands.js";
+import { answerEvent, cancelEvent, listUpcomingEvents, readEvent } from "../chat/eventActions.js";
+import { sendEventNotices } from "../chat/eventSweeper.js";
+import { cancelReminders, createReminder, listReminders, runReminderCommand } from "../chat/reminders.js";
 import { DM_REQUEST_LIMIT } from "../friends/dm.js";
 import { detectMedia, formatMb, maxBytesFor, parseDimension, type MessageAttachment } from "../chat/media.js";
 import { getMediaStore } from "../chat/mediaStore.js";
 import { env } from "../config/env.js";
 import { formatEvent, getChatHub } from "../chat/hub.js";
-import { announceNewMessage } from "../push/announce.js";
+import { announceNewMessage, announceReminder } from "../push/announce.js";
 import { notifyFriendsOfPresence } from "../friends/notify.js";
 import { getMessageStore } from "../chat/store.js";
 import { applyGroupCallAccess } from "../services/groupAccess.js";
@@ -37,6 +42,9 @@ const ERRORS: Record<ChatError, { status: number; message: string }> = {
   "request-declined": { status: 403, message: "Essa pessoa não aceitou a sua solicitação de mensagem." },
   "not-editable": { status: 400, message: "Figurinhas não podem ser editadas." },
   "bad-command": { status: 400, message: "Comando inválido." },
+  "poll-closed": { status: 409, message: "Esta enquete já foi encerrada." },
+  "bad-option": { status: 400, message: "Essa opção não existe nesta enquete." },
+  "event-closed": { status: 409, message: "Este evento já foi cancelado ou encerrado." },
   "no-permission": { status: 403, message: "Seu cargo nesta constelação não permite isso neste canal." },
   "pin-limit": { status: 409, message: `Este canal já tem ${MAX_PINS} mensagens fixadas. Desafixe alguma antes.` },
   "no-threads": { status: 400, message: "Tópicos só existem nos canais das constelações." },
@@ -138,6 +146,24 @@ chatRouter.post("/:channelId/messages", async (req, res, next) => {
       return;
     }
     const sticker: unknown = req.body?.sticker;
+    // "/lembrar ..." é pessoal: não vai para o canal, e a resposta é só de quem pediu (veja chat/reminders.ts).
+    const reminder = sticker === undefined && typeof req.body?.body === "string" ? reminderArgs(req.body.body) : null;
+    if (reminder !== null) {
+      const outcome = await runReminderCommand(getDb(), auth.subjectId, req.params.channelId, reminder);
+      if (!outcome.ok) {
+        res.status(outcome.status).json({ error: outcome.message });
+        return;
+      }
+      res.json({ command: outcome });
+      return;
+    }
+    // "/eventos" (a lista dos próximos eventos) também é pessoal.
+    if (sticker === undefined && typeof req.body?.body === "string" && isEventsListCommand(req.body.body)) {
+      if (!accessFor(getDb(), auth.subjectId, req.params.channelId)) return sendError(res, "not-found");
+      const events = listUpcomingEvents(getDb(), auth.subjectId);
+      res.json({ command: { ok: true, kind: "events", events, notice: events.length === 0 ? "Nenhum evento marcado. Crie um com /evento sexta 20h Noite de jogos." : `${events.length} evento${events.length === 1 ? "" : "s"} marcado${events.length === 1 ? "" : "s"}.` } });
+      return;
+    }
     const result =
       sticker !== undefined
         ? await postSticker(getDb(), getMessageStore(), auth, req.params.channelId, sticker, req.body?.replyTo, req.body?.threadId)
@@ -195,7 +221,7 @@ chatRouter.patch("/:channelId/messages/:id", async (req, res, next) => {
       return;
     }
     const result = await editMessage(getDb(), getMessageStore(), auth.subjectId, req.params.channelId, id, req.body?.body);
-    if (!result.ok) return sendError(res, result.error);
+    if (!result.ok) return sendError(res, result.error, result.message);
     if (result.value.changed) getChatHub().publish(result.value.recipients, "updated", { message: result.value.message });
     res.json({ message: result.value.message });
   } catch (err) {
@@ -232,6 +258,198 @@ chatRouter.get("/:channelId/pins", async (req, res, next) => {
     const result = await readPins(getDb(), getMessageStore(), req.auth!.subjectId, req.params.channelId);
     if (!result.ok) return sendError(res, result.error);
     res.json({ messages: result.value });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- Eventos -----------------------------------------------------------------------------------------
+// Criar é o POST /messages de sempre com "/evento ..." (a mensagem leva "📅 título"; o evento vem em `message.event`).
+// As respostas (vou / talvez / não vou) não são secretas: o evento SSE "event" ({ channelId, messageId, event }) leva a lista de quem
+// vai, e cada app descobre a própria resposta nela.
+
+const eventLimiter = createRateLimiter({ max: 20, windowMs: 10_000 });
+const EVENT_ERRORS: Partial<Record<ChatError, string>> = { forbidden: "Só quem criou o evento (ou quem modera o canal) pode cancelá-lo." };
+
+function publishEvent(recipients: string[], channelId: string, messageId: number, event: unknown): void {
+  getChatHub().publish(recipients, "event", { channelId, messageId, event });
+}
+
+// GET /api/chat/events  -> { events }   (os próximos eventos das minhas constelações)
+chatRouter.get("/events", (req, res) => {
+  res.json({ events: listUpcomingEvents(getDb(), req.auth!.subjectId) });
+});
+
+// GET /api/chat/:channelId/events/:id  -> { event }
+chatRouter.get("/:channelId/events/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === undefined) return sendError(res, "not-found");
+  const result = readEvent(getDb(), req.auth!.subjectId, req.params.channelId, id);
+  if (!result.ok) return sendError(res, result.error);
+  res.json({ event: result.value.event });
+});
+
+// PUT /api/chat/:channelId/events/:id/rsvp  { answer: "yes" | "maybe" | "no" | null }  -> { event }   (null tira a resposta)
+chatRouter.put("/:channelId/events/:id/rsvp", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "not-found");
+    if (!eventLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está respondendo rápido demais." });
+      return;
+    }
+    const result = await answerEvent(getDb(), auth.subjectId, req.params.channelId, id, req.body?.answer === undefined ? null : req.body.answer);
+    if (!result.ok) return sendError(res, result.error, result.message);
+    publishEvent(result.value.recipients, req.params.channelId, id, result.value.event);
+    res.json({ event: result.value.event });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/chat/:channelId/events/:id/cancel  -> { event }   (quem criou, ou quem modera o canal)
+chatRouter.post("/:channelId/events/:id/cancel", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "not-found");
+    if (!eventLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Muitas ações seguidas." });
+      return;
+    }
+    const result = await cancelEvent(getDb(), auth.subjectId, req.params.channelId, id);
+    if (!result.ok) return sendError(res, result.error, result.message ?? EVENT_ERRORS[result.error]);
+    if (result.value.changed) {
+      publishEvent(result.value.recipients, req.params.channelId, id, result.value.event);
+      // Quem tinha dito "vou" ou "talvez" fica sabendo do cancelamento (cartão ao vivo ou push).
+      void sendEventNotices(getDb(), { deliver: announceReminder }, result.value.notify, req.params.channelId, `Cancelado: ${result.value.event.title}`, `evt:${req.params.channelId}:${id}:cancel`, Date.now()).catch(() => 0);
+    }
+    res.json({ event: result.value.event });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- Enquetes ----------------------------------------------------------------------------------------
+// Criar é o POST /messages de sempre com "/enquete ..." (a mensagem leva "📊 pergunta"; a enquete vem em `message.poll`).
+// Os votos chegam a todos pelo evento SSE "poll" ({ channelId, messageId, poll }); o poll do evento nunca leva `mine` (cada pessoa
+// guarda o seu), e numa enquete anônima ele também não diz quem votou.
+
+const pollLimiter = createRateLimiter({ max: 20, windowMs: 10_000 });
+const POLL_ERRORS: Partial<Record<ChatError, string>> = { forbidden: "Só quem criou a enquete (ou quem modera o canal) pode encerrá-la." };
+
+function publishPoll(recipients: string[], channelId: string, messageId: number, poll: unknown): void {
+  const { mine: _mine, ...shared } = poll as { mine?: string[] } & Record<string, unknown>;
+  void _mine;
+  getChatHub().publish(recipients, "poll", { channelId, messageId, poll: shared });
+}
+
+// GET /api/chat/:channelId/polls/:id  -> { poll, mine }
+chatRouter.get("/:channelId/polls/:id", (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === undefined) return sendError(res, "not-found");
+  const result = readPoll(getDb(), req.auth!.subjectId, req.params.channelId, id);
+  if (!result.ok) return sendError(res, result.error);
+  res.json({ poll: result.value.poll, mine: result.value.mine });
+});
+
+// POST /api/chat/:channelId/polls/:id/vote  { option: "o1", on?: boolean }  -> { poll, mine }
+// Sem `on`, alterna (clicar de novo na mesma opção tira o voto). Escolha única: votar em outra opção troca o voto.
+chatRouter.post("/:channelId/polls/:id/vote", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "not-found");
+    if (!pollLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está votando rápido demais." });
+      return;
+    }
+    const on = typeof req.body?.on === "boolean" ? req.body.on : undefined;
+    const result = await voteInPoll(getDb(), auth.subjectId, req.params.channelId, id, req.body?.option, on);
+    if (!result.ok) return sendError(res, result.error, result.message);
+    publishPoll(result.value.recipients, req.params.channelId, id, result.value.poll);
+    res.json({ poll: result.value.poll, mine: result.value.mine });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/chat/:channelId/polls/:id/close  -> { poll, mine }   (quem criou, ou quem modera o canal)
+chatRouter.post("/:channelId/polls/:id/close", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const id = parseId(req.params.id);
+    if (id === undefined) return sendError(res, "not-found");
+    if (!pollLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+      return;
+    }
+    const result = await closePoll(getDb(), auth.subjectId, req.params.channelId, id);
+    if (!result.ok) return sendError(res, result.error, result.message ?? POLL_ERRORS[result.error]);
+    if (result.value.changed) publishPoll(result.value.recipients, req.params.channelId, id, result.value.poll);
+    res.json({ poll: result.value.poll, mine: result.value.mine });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- Lembretes ----------------------------------------------------------------------------------------
+// Criar, listar e cancelar pelo texto é "/lembrar ..." no POST /messages (a resposta é `{ command: { kind, ... } }`). Estas rotas são
+// para os botões do app (listar, cancelar, adiar). O aviso chega pelo evento SSE "reminder" ({ reminder }) ou por push.
+
+const reminderLimiter = createRateLimiter({ max: 10, windowMs: 10_000 });
+
+// GET /api/chat/reminders  -> { reminders }   (só os seus, do que vence primeiro)
+chatRouter.get("/reminders", (req, res) => {
+  res.json({ reminders: listReminders(getDb(), req.auth!.subjectId) });
+});
+
+// POST /api/chat/reminders  { channelId, text, afterMs }  -> 201 { reminder }   (afterMs: de 10 s a 1 ano)
+chatRouter.post("/reminders", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    if (!reminderLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+      return;
+    }
+    const { channelId, text, afterMs } = (req.body ?? {}) as { channelId?: unknown; text?: unknown; afterMs?: unknown };
+    if (typeof channelId !== "string" || !accessFor(getDb(), auth.subjectId, channelId)) return sendError(res, "not-found");
+    if (typeof text !== "string" || typeof afterMs !== "number") {
+      res.status(400).json({ error: "Informe channelId, text e afterMs." });
+      return;
+    }
+    const now = Date.now();
+    const created = await createReminder(getDb(), auth.subjectId, channelId, now + afterMs, text, now);
+    if (!created.ok) {
+      res.status(created.status).json({ error: created.message });
+      return;
+    }
+    res.status(201).json({ reminder: created.reminder });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/chat/reminders/:id  -> { ok: true }   ("all" cancela todos os seus)
+chatRouter.delete("/reminders/:id", async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    if (!reminderLimiter.consume(auth.subjectId)) {
+      res.status(429).json({ error: "Calma! Você está mexendo rápido demais." });
+      return;
+    }
+    const id = req.params.id === "all" ? "all" : /^[a-f0-9]{4}$/.test(req.params.id) ? req.params.id : null;
+    if (id === null) {
+      res.status(400).json({ error: "Código inválido." });
+      return;
+    }
+    const count = await cancelReminders(getDb(), auth.subjectId, id);
+    if (count === 0) {
+      res.status(404).json({ error: "Esse lembrete não existe mais." });
+      return;
+    }
+    res.json({ ok: true, count });
   } catch (err) {
     next(err);
   }

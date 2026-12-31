@@ -3,6 +3,7 @@ import { useCallSignals } from "../../hooks/useCallSignals";
 import { useStage } from "../../hooks/useStage";
 import { REACTION_EMOJIS } from "../../lib/call/signals";
 import { HandIcon } from "../icons";
+import Soundboard from "./Soundboard";
 
 /**
  * A bandeja acima do dock: as reações (sobem flutuando na tile de quem mandou, para todo mundo ver) e o botão de levantar a mão.
@@ -27,7 +28,7 @@ export default function ReactionTray({ onClose }: { onClose: () => void }) {
       <div
         role="group"
         aria-label="Reações e mão levantada"
-        className="ui-pop-up fixed bottom-24 left-1/2 z-40 flex -translate-x-1/2 origin-bottom flex-col gap-1.5 rounded-2xl bg-surface-700 p-2 panel max-sm:bottom-20"
+        className="ui-pop-up fixed bottom-24 left-1/2 z-40 flex -translate-x-1/2 origin-bottom flex-col gap-1.5 overflow-y-auto rounded-2xl bg-surface-700 p-2 panel max-h-[calc(100vh-8rem)] max-sm:bottom-20"
       >
         <div className="flex items-center gap-0.5">
           {REACTION_EMOJIS.map((emoji) => (
@@ -56,6 +57,7 @@ export default function ReactionTray({ onClose }: { onClose: () => void }) {
           {hands.length > 0 && <span className="rounded-full bg-surface-900/30 px-1.5 text-xs">{hands.length}</span>}
         </button>
         )}
+        <Soundboard />
       </div>
     </>
   );

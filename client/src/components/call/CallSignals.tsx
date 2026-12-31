@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CallSignalsContext, type CallSignalsValue, type FloatingReaction } from "../../contexts/callSignalsContext";
 import { decodeSignal, encodeSignal, REACTION_EMOJIS, SIGNAL_TOPIC, type Signal } from "../../lib/call/signals";
 import { playSound } from "../../lib/sounds/engine";
+import { boardSound, isBoardId } from "../../lib/soundboard/catalog";
+import { playBoardSound } from "../../lib/soundboard/engine";
+import { canSend, createReceiveGate } from "../../lib/soundboard/limits";
+import { getBoardSettings } from "../../lib/soundboard/settings";
+import { accountIdOfIdentity, getVoicePref } from "../../lib/voice/prefs";
 
 /** Quanto uma reação fica flutuando (a animação em CSS dura o mesmo). */
 export const REACTION_MS = 2600;
@@ -15,8 +20,12 @@ const REACTION_GAP_MS = 300;
  * Mão levantada e reações da chamada, pelo canal de dados do LiveKit (nada passa pelo servidor do app).
  * Fica dentro de <LiveKitRoom>. Quem entra depois recebe o estado da minha mão porque eu a reenvio só para ele.
  */
-export default function CallSignals({ children }: { children: ReactNode }) {
+export default function CallSignals({ children, deafened = false }: { children: ReactNode; deafened?: boolean }) {
   const room = useRoomContext();
+  const deafenedRef = useRef(deafened);
+  deafenedRef.current = deafened;
+  const lastBoard = useRef(0);
+  const gate = useRef(createReceiveGate());
   const [hands, setHands] = useState<readonly string[]>([]);
   const [reactions, setReactions] = useState<readonly FloatingReaction[]>([]);
   // O mesmo que `hands`, para decidir (som, reenvio) sem esperar o React redesenhar.
@@ -67,6 +76,14 @@ export default function CallSignals({ children }: { children: ReactNode }) {
       if (signal.t === "hand") {
         // Só toca quando alguém acabou de levantar (não quando reenvia para mim ao eu entrar).
         if (changeHand(who, signal.on) && signal.on) playSound("hand");
+      } else if (signal.t === "sound") {
+        // Soundboard: só toca se eu escolhi ouvir, não estou ensurdecido, não silenciei essa pessoa e ela pode falar na sala.
+        if (participant.permissions?.canPublish === false) return;
+        const settings = getBoardSettings();
+        if (!settings.listen || deafenedRef.current || getVoicePref(accountIdOfIdentity(who)).muted) return;
+        if (!gate.current.accept(who, Date.now())) return;
+        const sound = boardSound(signal.id);
+        if (sound && playBoardSound(signal.id, settings.volume)) addReaction(who, sound.emoji);
       } else {
         const now = Date.now();
         if (now - (lastFrom.current.get(who) ?? 0) < REACTION_GAP_MS) return;
@@ -77,6 +94,7 @@ export default function CallSignals({ children }: { children: ReactNode }) {
     function onLeft(participant: RemoteParticipant) {
       changeHand(participant.identity, false);
       lastFrom.current.delete(participant.identity);
+      gate.current.forget(participant.identity);
     }
     function onJoined(participant: RemoteParticipant) {
       // Quem acabou de entrar não sabe da minha mão: eu conto só para ele.
@@ -114,9 +132,23 @@ export default function CallSignals({ children }: { children: ReactNode }) {
     [room, send, addReaction]
   );
 
+  const playBoard = useCallback(
+    (id: string) => {
+      if (!isBoardId(id)) return;
+      const now = Date.now();
+      if (!canSend(lastBoard.current, now)) return;
+      lastBoard.current = now;
+      send({ t: "sound", id });
+      const sound = boardSound(id);
+      // O meu eu ouço sempre (se não estou ensurdecido), mesmo com "ouvir os outros" desligado.
+      if (sound && !deafenedRef.current && playBoardSound(id, getBoardSettings().volume)) addReaction(room.localParticipant.identity, sound.emoji);
+    },
+    [room, send, addReaction]
+  );
+
   const value = useMemo<CallSignalsValue>(
-    () => ({ hands, myHand: myHandShown, toggleHand, react, reactions }),
-    [hands, myHandShown, toggleHand, react, reactions]
+    () => ({ hands, myHand: myHandShown, toggleHand, react, reactions, playBoard }),
+    [hands, myHandShown, toggleHand, react, reactions, playBoard]
   );
 
   return <CallSignalsContext.Provider value={value}>{children}</CallSignalsContext.Provider>;

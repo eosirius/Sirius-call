@@ -104,7 +104,7 @@ export default function RoomPage({ session, user, onLeave, onDisconnected, onSwi
         <BandwidthSaver />
 
         {/* Mão levantada e reações (pelo canal de dados do LiveKit). */}
-        <CallSignals>
+        <CallSignals deafened={deafened}>
         {/* O mesmo quadro do lobby (constelações e canais no alto, dock embaixo) em volta da sala. */}
         <CallFrame
           session={session}

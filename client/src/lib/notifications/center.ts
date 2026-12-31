@@ -2,7 +2,7 @@
 // pedidos de amizade e conquistas). Fica só neste navegador, por conta, num anel de no máximo MAX itens. Nada vai ao servidor.
 // É um registro SILENCIOSO: "Não perturbar" corta som e aviso do sistema, mas as notificações continuam aparecendo aqui.
 
-export type NotificationKind = "mention" | "dm" | "message" | "friend" | "request" | "achievement";
+export type NotificationKind = "mention" | "dm" | "message" | "friend" | "request" | "achievement" | "reminder";
 
 export interface NotificationItem {
   id: string;

@@ -1301,8 +1301,73 @@ export interface ChatMessage {
   threadId?: number | null;
   /** Só na mensagem de origem de um tópico: o resumo dele (null/ausente = sem tópico). */
   thread?: ThreadSummary | null;
+  /** Enquete (null/ausente = a mensagem não é uma). */
+  poll?: PollView | null;
+  /** Evento marcado (null/ausente = a mensagem não é um). */
+  event?: EventView | null;
   createdAt: number;
 }
+
+/** Uma enquete como o servidor a entrega. `mine` = as suas escolhas (ausente quando o servidor não sabe quem lê; o app guarda as suas). */
+export interface PollView {
+  question: string;
+  options: { id: string; text: string; votes: number; voters?: { id: string; name: string }[] }[];
+  voterCount: number;
+  anonymous: boolean;
+  multiple: boolean;
+  closed: boolean;
+  closedAt: number | null;
+  createdBy: string;
+  mine?: string[];
+}
+
+export type RsvpAnswer = "yes" | "maybe" | "no";
+export type EventStatus = "upcoming" | "live" | "ended" | "cancelled";
+
+/** Um evento marcado com /evento. As respostas não são secretas: `people` diz quem vai, quem talvez vá e quem não vai. */
+export interface EventView {
+  title: string;
+  description: string;
+  /** Início em milissegundos (cada pessoa vê no relógio dela). */
+  startsAt: number;
+  createdBy: string;
+  createdByName: string;
+  status: EventStatus;
+  counts: { yes: number; maybe: number; no: number };
+  people: { yes: { id: string; name: string }[]; maybe: { id: string; name: string }[]; no: { id: string; name: string }[] };
+  cancelled: boolean;
+}
+
+/** Um evento da lista "/eventos". */
+export interface UpcomingEvent {
+  channelId: string;
+  messageId: number;
+  channelName: string;
+  groupName: string;
+  event: EventView;
+}
+
+/** Um lembrete pessoal (/lembrar). `late`: o horário passou há mais de 2 minutos (o servidor estava dormindo). */
+export interface ReminderView {
+  id: string;
+  text: string;
+  dueAt: number;
+  channelId: string;
+  createdAt: number;
+  late?: boolean;
+  /** Aviso de um evento (começa em 15 min, começou, cancelado). */
+  kind?: "event";
+}
+
+/** A resposta do servidor a "/lembrar ...": não vira mensagem do canal. */
+export type ReminderCommandResponse =
+  | { kind: "created"; reminder: ReminderView; notice: string }
+  | { kind: "list"; reminders: ReminderView[]; notice: string }
+  | { kind: "cancelled"; count: number; notice: string }
+  | { kind: "events"; events: UpcomingEvent[]; notice: string };
+
+/** O que o envio de uma mensagem devolve: a mensagem criada, ou a resposta de um comando pessoal (/lembrar). */
+export type SendResult = { kind: "message"; message: ChatMessage } | { kind: "command"; command: ReminderCommandResponse };
 
 /** O resumo de um tópico, que vai na mensagem de origem. */
 export interface ThreadSummary {
@@ -1374,11 +1439,49 @@ export function fetchChatMessages(channelId: string, options: { before?: number;
   return request<ChatPage>(`/api/chat/${encodeURIComponent(channelId)}/messages${query ? `?${query}` : ""}`);
 }
 
-export async function sendChatMessage(channelId: string, body: string, replyTo?: number, threadId?: number): Promise<ChatMessage> {
-  const data = await postJson<{ message?: ChatMessage; held?: boolean; notice?: string }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}), ...(threadId ? { threadId } : {}) });
+export async function sendChatMessage(channelId: string, body: string, replyTo?: number, threadId?: number): Promise<SendResult> {
+  const data = await postJson<{ message?: ChatMessage; command?: ReminderCommandResponse; held?: boolean; notice?: string }>(`/api/chat/${encodeURIComponent(channelId)}/messages`, { body, ...(replyTo ? { replyTo } : {}), ...(threadId ? { threadId } : {}) });
+  // "/lembrar ...": o servidor atende sem escrever no canal e responde só a quem pediu.
+  if (data.command) return { kind: "command", command: data.command };
   // AutoMod: mensagem de conta nova retida para os moderadores (202). A tela mostra o aviso e limpa o campo.
   if (!data.message) throw new ApiError(data.notice ?? "Sua mensagem foi enviada para a revisão dos moderadores.", HELD_STATUS);
-  return data.message;
+  return { kind: "message", message: data.message };
+}
+
+/** Vota numa opção da enquete (sem `on`, alterna). Devolve a enquete como todos a veem e as suas escolhas. */
+export async function voteChatPoll(channelId: string, messageId: number, option: string, on?: boolean): Promise<{ poll: PollView; mine: string[] }> {
+  return postJson<{ poll: PollView; mine: string[] }>(`/api/chat/${encodeURIComponent(channelId)}/polls/${messageId}/vote`, { option, ...(on === undefined ? {} : { on }) });
+}
+
+/** Encerra a enquete (quem criou, ou quem modera o canal). */
+export async function closeChatPoll(channelId: string, messageId: number): Promise<{ poll: PollView; mine: string[] }> {
+  return postJson<{ poll: PollView; mine: string[] }>(`/api/chat/${encodeURIComponent(channelId)}/polls/${messageId}/close`, {});
+}
+
+/** Responde a um evento: "yes", "maybe", "no" ou null (tira a resposta). Devolve o evento como todos o veem. */
+export async function answerChatEvent(channelId: string, messageId: number, answer: RsvpAnswer | null): Promise<EventView> {
+  const data = await request<{ event: EventView }>(`/api/chat/${encodeURIComponent(channelId)}/events/${messageId}/rsvp`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) });
+  return data.event;
+}
+
+/** Cancela o evento (quem criou, ou quem modera o canal). */
+export async function cancelChatEvent(channelId: string, messageId: number): Promise<EventView> {
+  return (await postJson<{ event: EventView }>(`/api/chat/${encodeURIComponent(channelId)}/events/${messageId}/cancel`, {})).event;
+}
+
+/** Os seus lembretes ativos, do que vence primeiro. */
+export async function fetchReminders(): Promise<ReminderView[]> {
+  return (await request<{ reminders: ReminderView[] }>("/api/chat/reminders")).reminders;
+}
+
+/** Cria um lembrete daqui a `afterMs` (de 10 s a 1 ano). Usado pelo "Adiar". */
+export async function createReminder(channelId: string, text: string, afterMs: number): Promise<ReminderView> {
+  return (await postJson<{ reminder: ReminderView }>("/api/chat/reminders", { channelId, text, afterMs })).reminder;
+}
+
+/** Cancela um lembrete seu (ou todos, com "all"). */
+export async function cancelReminder(id: string): Promise<void> {
+  await request<{ ok: true }>(`/api/chat/reminders/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /** Reage (ou tira a reação) com um emoji. Devolve a lista de reações nova da mensagem. */

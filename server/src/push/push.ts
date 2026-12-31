@@ -88,29 +88,44 @@ export async function pushNewMessage(deps: PushDeps, message: PushableMessage, r
 
       // Mesmo conteúdo para todos os caminhos (Web Push, FCM, APNs). `threadId` só existe em resposta de tópico.
       const payload: UnifiedPayload = { title, body, tag: message.channelId, channelId: message.channelId, ...(message.threadId ? { threadId: String(message.threadId) } : {}) };
-      const dead: string[] = [];
-      for (const sub of [...(user.pushSubs ?? [])]) {
-        if (!deps.keys) break;
-        const outcome = await send(sub, payload, deps.keys);
-        if (outcome === "ok") sent++;
-        else if (outcome === "gone") dead.push(sub.endpoint);
-      }
-      if (dead.length > 0) await removeSubscriptions(db, id, dead);
-      for (const kind of ["fcm", "apns"] as const) {
-        const deadTokens: string[] = [];
-        for (const device of [...(user.nativePush ?? [])].filter((d) => d.kind === kind)) {
-          const outcome = await sendToApp(device, payload);
-          if (outcome === "ok") sent++;
-          else if (outcome === "gone") deadTokens.push(device.token);
-        }
-        if (deadTokens.length > 0) await dropNativeTokens(db, id, kind, deadTokens);
-      }
+      sent += await pushPayloadToUser({ ...deps, send, sendNative: sendToApp }, id, payload);
     }
     return sent;
   } catch (err) {
     console.error("Web Push: falha ao avisar:", err instanceof Error ? err.message : err);
     return 0;
   }
+}
+
+/**
+ * Entrega um aviso pronto a todos os aparelhos de uma pessoa (navegadores por Web Push, apps por FCM/APNs) e apaga as inscrições
+ * mortas. Não decide SE deve avisar (nível de aviso, Não perturbar, app aberto): quem chama decide. Devolve quantos avisos saíram.
+ */
+export async function pushPayloadToUser(deps: PushDeps, userId: string, payload: UnifiedPayload): Promise<number> {
+  const { db } = deps;
+  const user = db.get().users.find((u) => u.id === userId);
+  if (!user) return 0;
+  const send = deps.send ?? ((target, data, keys) => sendPush(target, data, { keys }));
+  const sendToApp = deps.sendNative ?? sendNative;
+  let sent = 0;
+  const dead: string[] = [];
+  for (const sub of [...(user.pushSubs ?? [])]) {
+    if (!deps.keys) break;
+    const outcome = await send(sub, payload, deps.keys);
+    if (outcome === "ok") sent++;
+    else if (outcome === "gone") dead.push(sub.endpoint);
+  }
+  if (dead.length > 0) await removeSubscriptions(db, userId, dead);
+  for (const kind of ["fcm", "apns"] as const) {
+    const deadTokens: string[] = [];
+    for (const device of [...(user.nativePush ?? [])].filter((d) => d.kind === kind)) {
+      const outcome = await sendToApp(device, payload);
+      if (outcome === "ok") sent++;
+      else if (outcome === "gone") deadTokens.push(device.token);
+    }
+    if (deadTokens.length > 0) await dropNativeTokens(db, userId, kind, deadTokens);
+  }
+  return sent;
 }
 
 async function removeSubscriptions(db: DbStore, userId: string, endpoints: string[]): Promise<void> {

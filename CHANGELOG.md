@@ -2,8 +2,23 @@
 
 Mais novo primeiro.
 
+## 31/12/2026 (manhã) — Eventos com RSVP e soundboard da chamada
+- **/evento sexta 20h Noite de jogos | traga o controle** (também `amanhã 9h`, `25/12 20:00`, `2d`...: o mesmo "quando" do /lembrar; descrição depois do `|`): vira um cartão no canal com o horário no relógio de quem olha, a descrição e **Vou / Talvez / Não vou** (clicar de novo tira a resposta). Quem vai aparece ao vivo. Quem criou já conta como "Vou". **Adicionar à agenda** baixa um .ics (Google Agenda, Outlook, Apple). Só nos canais das constelações.
+- **Avisos**: quem disse "Vou" ou "Talvez" recebe "Começa em 15 min" e "Começou" (cartão no canto com o app aberto; push com o app fechado, pelo mesmo caminho dos lembretes) e "Cancelado" se o evento for cancelado. Cada aviso sai uma vez; se o servidor estava dormindo e acordou muito depois, ele não avisa de um evento que já passou.
+- **/eventos** abre a lista dos próximos eventos das suas constelações, com Vou/Talvez e atalho para o canal. Cancelar é de quem criou ou de quem modera (mesma regra de apagar mensagem); o evento fica 3 h "acontecendo" depois do início e então encerra; não se edita (cancele e crie outro).
+- Responder exige a permissão de reagir e não vale em timeout. Sem variável nova e sem migração (campo opcional `events`). Novo `routes36`.
+- **Soundboard**: na bandeja de reações da chamada (😀) agora há 12 **efeitos sonoros** (Buzina, Aplausos, Ba-dum-tss, Trombone, Uau, Ding, Laser, Moeda, Rufar, Grilos, Erro, Tcharam). Todo mundo na sala ouve, e o emoji do som sobe na tile de quem soltou. Sem arquivos de áudio: tudo sintetizado no navegador.
+- Limites para ninguém encher o ouvido da sala: 1 som a cada 1,5 s por pessoa; quem recebe aceita no máximo 4 sons de cada pessoa a cada 10 s, 3 no total a cada 2 s, e nenhum de quem você silenciou, de quem não pode falar na sala (plateia de um palco, sem a permissão de falar) ou se você está ensurdecido. Escolhas (volume e "Ouvir os outros") ficam só neste navegador. Vai pelo canal de dados do LiveKit: nada passa pelo servidor. Novo `routes37`.
+
+## 31/12/2026 (manhã) — Enquetes e lembretes
+- **/enquete Pergunta? | opção 1 | opção 2** (2 a 10 opções, só nos canais das constelações): vira um cartão no chat com uma barra por opção, contagem e porcentagem. Clique para votar, clique de novo para tirar o voto; os números mudam ao vivo para todo mundo. Marcas: `--anonima` (ninguém vê quem votou) e `--multipla` (várias opções por pessoa). Quem criou ou quem modera (mesma regra de apagar mensagem) clica em **Encerrar**; apagar a mensagem apaga a enquete; fixar funciona como em qualquer mensagem. Enquete não se edita (apague e crie outra).
+- **/lembrar 20min tirar a pizza** (também `2h30m`, `1d2h`, `amanhã 9h`, `sexta 18:30`, `25/12 20:00`): lembrete só seu, até 20 ativos. Nada aparece no canal. Na hora: com o app aberto, cartão no canto com **OK / Adiar 10 min / Abrir conversa**, som e registro na Central de notificações; com o app fechado, aviso push (Web Push, FCM ou APNs) e o clique abre o canal. `/lembrar lista` mostra os seus com **Cancelar**, `/lembrar cancelar <código>` (ou `todos`) apaga, e a confirmação ao criar tem **Desfazer**.
+- Horário em Brasília (UTC-3). Lembrete ignora "Não perturbar" (foi você quem pediu). Se o servidor estiver dormindo no Render gratuito, o aviso chega atrasado e vem marcado "(atrasado)"; o que não for entregue é tentado de novo a cada minuto por até 24 h.
+- Votos de enquete exigem a permissão de reagir e não valem em timeout (quem decide é o servidor). Em enquete anônima o servidor nunca manda quem votou, nem pelo tempo real.
+- Sem variável nova e sem migração (campos opcionais `polls` e `reminders` no banco). Novo `routes35` nos testes do servidor (31 no total).
+
 ## 31/12/2026 (manhã) — Testes do servidor no seu computador e CI
-- `npm run test:server` roda os 30 testes do servidor (cerca de 30 s): cadastro, amigos, cargos, moderação, chat, observabilidade, comandos, webhooks... Compila para `server/.test-build`, usa LiveKit e Express de mentira e roda cada teste com ambiente limpo: seu `.env` e o `DATABASE_URL` NÃO chegam aos testes, então nada é gravado no banco de verdade.
+- `npm run test:server` roda os 30 testes do servidor (hoje 33, com enquetes, lembretes, eventos e soundboard) (cerca de 30 s): cadastro, amigos, cargos, moderação, chat, observabilidade, comandos, webhooks... Compila para `server/.test-build`, usa LiveKit e Express de mentira e roda cada teste com ambiente limpo: seu `.env` e o `DATABASE_URL` NÃO chegam aos testes, então nada é gravado no banco de verdade.
 - `npm run test:server -- 25 33` roda só alguns. Tudo documentado em `server/test/README.md`.
 - Novo `.github/workflows/ci.yml`: a cada push na main e a cada pull request, o GitHub confere tipos, testes, segredos e movimento. Não publica nada.
 

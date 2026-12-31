@@ -27,6 +27,7 @@ const KIND_LABEL: Record<NotificationKind, string> = {
   friend: "Amizade",
   request: "Solicitação",
   achievement: "Conquista",
+  reminder: "Lembrete",
 };
 
 /**

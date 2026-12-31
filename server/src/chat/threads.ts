@@ -107,7 +107,7 @@ export async function readThread(
   if (!hasThread(parent)) return fail("bad-thread");
   const limit = Math.min(CHAT_LIMITS.maxPageSize, Math.max(1, Math.floor(options.limit ?? CHAT_LIMITS.pageSize)));
   const page = await store.list(channelId, { before: options.before, after: options.after, limit, threadId });
-  return ok({ thread: threadViewOf(db, parent, now), messages: page.messages.map((m) => toMessageView(db, m)), hasMore: page.hasMore });
+  return ok({ thread: threadViewOf(db, parent, now), messages: page.messages.map((m) => toMessageView(db, m, subjectId)), hasMore: page.hasMore });
 }
 
 /**

@@ -35,6 +35,11 @@ export function setSoundOutputDevice(deviceId: string | null): void {
   applyOutputDevice();
 }
 
+/** A saída de som escolhida (o soundboard toca na mesma). */
+export function getSoundOutputDeviceId(): string | null {
+  return outputDeviceId;
+}
+
 function applyOutputDevice(): void {
   const sinkable = ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
   if (!sinkable?.setSinkId) return; // navegadores sem suporte tocam na saída padrão

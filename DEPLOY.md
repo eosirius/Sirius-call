@@ -256,6 +256,18 @@ curl -X POST "https://sirius-call.onrender.com/api/webhooks/<id>/<token>" \
 
 A mensagem aparece no canal como "Render [bot]". Limites: 10 mensagens por minuto por webhook, 10 webhooks por canal e 25 por constelação, texto de até 2000 caracteres. Endereço errado (20 vezes em 5 minutos, por IP) bloqueia o IP por um tempo. Webhook não menciona @todos nem cargos; quem modera pode apagar as mensagens dele. O token nunca fica gravado (só o hash) e some de qualquer log.
 
+## Enquetes e lembretes (/enquete e /lembrar)
+
+Não precisa de variável nem de configuração. As enquetes ficam no banco junto das mensagens do canal e os lembretes no próprio banco (`reminders`); um vigia no servidor confere a cada 10 segundos.
+
+- **Render gratuito dorme** depois de uns 15 minutos sem uso. Se um lembrete vencer enquanto o servidor dorme, ele dispara assim que o servidor acordar e vai marcado "(atrasado)"; o que não puder ser entregue é tentado de novo a cada minuto por até 24 horas. Para lembretes pontuais, o plano pago (ou um ping de fora, como o UptimeRobot em `/healthz`) resolve.
+- Com o app fechado o lembrete usa o mesmo caminho do aviso de mensagem (Web Push/VAPID, FCM, APNs): se o aviso com o app fechado já funciona para você, o lembrete também funciona.
+- Horário: Brasília fixo (UTC-3). Lembretes ignoram "Não perturbar".
+
+### Eventos (/evento) e soundboard
+
+Também sem variável e sem migração. Os eventos ficam em `events` no banco e um vigia (a cada 30 s) manda "começa em 15 min" e "começou" a quem respondeu Vou ou Talvez, pelo mesmo caminho dos lembretes (cartão ao vivo ou push). Diferente do lembrete pessoal, o aviso de evento **não é refeito** se ninguém o receber, e se o servidor do Render gratuito estiver dormindo e acordar mais de 30 minutos depois do início, ele não avisa. O soundboard vai só pelo canal de dados do LiveKit: nada a configurar.
+
 ## Se algo der errado
 
 | Sintoma | Causa provável |
