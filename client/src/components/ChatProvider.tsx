@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChatContext, type ChatContextValue } from "../contexts/chatContext";
-import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatReaction, type UploadOptions } from "../lib/api";
+import { deleteChatMessage, editChatMessage, fetchChatMessages, fetchThreadMessages, fetchNotifications, pinChatMessage, sendChatMessage, sendChatSticker, setChatReaction, uploadChatMedia, type AuthUser, type ChatMessage, type ChatReaction, type UploadOptions } from "../lib/api";
+import { getTauriBridge } from "../lib/desktop";
 import { ChatStore } from "../lib/chat/store";
 import { isDirectChannel } from "../lib/chat/direct";
 import { parseThreadKey, threadKey } from "../lib/chat/threads";
@@ -66,6 +67,25 @@ async function catchUp(store: ChatStore): Promise<void> {
   }
 }
 
+/** Texto curto do aviso nativo: o começo da mensagem, ou o tipo dela quando não tem texto. */
+function notificationBody(message: ChatMessage): string {
+  const text = message.body.trim();
+  if (text) return text.length > 140 ? `${text.slice(0, 137)}…` : text;
+  if (message.attachment) return "Enviou uma mídia";
+  if (message.sticker) return "Enviou uma figurinha";
+  return "Nova mensagem";
+}
+
+/** Aviso nativo do app Tauri. Só quando a pessoa não está olhando para o app; no navegador e no Electron não faz nada. */
+function notifyDesktop(message: ChatMessage, mentioned: boolean): void {
+  const bridge = getTauriBridge();
+  if (!bridge) return;
+  const watching = document.visibilityState === "visible" && document.hasFocus();
+  if (watching) return;
+  const title = mentioned ? `${message.authorName} mencionou você` : message.authorName;
+  void bridge.notify(title, notificationBody(message), message.channelId);
+}
+
 /** Guarda as conversas dos canais, mantém a conexão de tempo real aberta e diz qual chat está na tela. */
 export default function ChatProvider({ user, children }: { user: AuthUser; children: ReactNode }) {
   const store = useMemo(() => new ChatStore(), []);
@@ -75,9 +95,13 @@ export default function ChatProvider({ user, children }: { user: AuthUser; child
     store.setSelf(user.id);
   }, [store, user.id]);
 
-  // Som de notificação (só toca se a pessoa ligou em Configurações → Sons).
+  // Som de notificação (só toca se a pessoa ligou em Configurações → Sons). No app desktop (Tauri), com a janela
+  // escondida ou sem foco, também sai um aviso nativo do sistema; é o `store` que já decidiu, pelo nível de aviso, que vale avisar.
   useEffect(() => {
-    store.setNotifier(() => playSound("notify"));
+    store.setNotifier((message, mentioned) => {
+      playSound("notify");
+      notifyDesktop(message, mentioned);
+    });
     return () => store.setNotifier(null);
   }, [store]);
 

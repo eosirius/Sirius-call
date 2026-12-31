@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local",
+  "description": "Tela local de conectar (empacotada no app). Só ela escolhe o servidor.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["allow-get-connect-info", "allow-connect-server"]
+}

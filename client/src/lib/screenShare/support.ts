@@ -7,6 +7,7 @@
  */
 
 import { getAndroidBridge } from "../android";
+import { getTauriBridge } from "../desktop";
 
 export type DevicePlatform = "ios" | "android" | "other";
 
@@ -19,6 +20,8 @@ export interface SupportEnv {
   secureContext: boolean;
   /** Dentro do app Android do Sirius-call: ele captura a tela por conta própria (não usa `getDisplayMedia`). */
   androidApp?: boolean;
+  /** Dentro do app desktop em Tauri: o navegador embutido (WebView2, WKWebView, WebKitGTK) é quem captura a tela. */
+  tauriApp?: boolean;
 }
 
 export type ScreenShareSupport =
@@ -38,6 +41,7 @@ const MESSAGES = {
   ios: "O iPhone e o iPad não permitem compartilhar a tela pelo navegador. Para transmitir, use o Sirius-call no computador.",
   android: "O navegador do Android não permite compartilhar a tela. Para transmitir, use o Sirius-call no computador.",
   insecure: "O compartilhamento de tela só funciona numa conexão segura (https).",
+  tauri: "O navegador embutido do app desktop (Tauri) não consegue compartilhar a tela neste sistema. Use o app Electron ou o Chrome/Edge no computador.",
   other: "Este navegador não permite compartilhar a tela. Use o Chrome, o Edge ou o Firefox no computador, ou o app desktop.",
 } as const;
 
@@ -54,7 +58,8 @@ export function screenShareSupport(env: SupportEnv): ScreenShareSupport {
   if (!env.secureContext) return { supported: false, platform, message: MESSAGES.insecure };
   // iOS nunca tem captura de tela: não vale nem tentar (a função costuma nem existir).
   if (!env.hasGetDisplayMedia || platform === "ios") {
-    return { supported: false, platform, message: MESSAGES[platform] };
+    const message = env.tauriApp && platform === "other" ? MESSAGES.tauri : MESSAGES[platform];
+    return { supported: false, platform, message };
   }
   return { supported: true, platform };
 }
@@ -70,6 +75,7 @@ export function readSupportEnv(): SupportEnv {
     hasGetDisplayMedia: typeof navigator.mediaDevices?.getDisplayMedia === "function",
     secureContext: typeof window === "undefined" ? true : window.isSecureContext !== false,
     androidApp: getAndroidBridge() !== null,
+    tauriApp: getTauriBridge() !== null,
   };
 }
 

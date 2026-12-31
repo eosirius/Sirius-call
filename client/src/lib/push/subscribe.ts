@@ -1,15 +1,15 @@
 import { registerPushSubscription, removePushSubscription } from "../api";
 import { getAndroidBridge } from "../android";
-import { getDesktopBridge } from "../desktop";
+import { isDesktopApp } from "../desktop";
 
 // Aviso com o app fechado (Web Push): o navegador cria uma inscrição, o servidor guarda e cifra cada aviso para ela.
-// Funciona no navegador do computador/celular e no app instalado (PWA). No app de computador (Electron) e no app Android
+// Funciona no navegador do computador/celular e no app instalado (PWA). No app de computador (Electron e Tauri; o Tauri tem aviso nativo, veja ChatProvider) e no app Android
 // (WebView) não existe Web Push: lá o aviso é só com o app aberto.
 
 export type PushSupport = "ok" | "unsupported" | "in-app";
 
 export function pushSupport(): PushSupport {
-  if (getDesktopBridge() !== null || getAndroidBridge() !== null) return "in-app";
+  if (isDesktopApp() || getAndroidBridge() !== null) return "in-app";
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || typeof window === "undefined") return "unsupported";
   if (!("PushManager" in window) || !("Notification" in window)) return "unsupported";
   return "ok";

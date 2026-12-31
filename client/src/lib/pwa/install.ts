@@ -4,6 +4,8 @@
  * `listenForInstallPrompt()` precisa rodar logo no início (main.tsx), antes de qualquer tela: o aviso não se repete.
  */
 
+import { isDesktopApp } from "../desktop";
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -46,6 +48,7 @@ export function installSnapshot(): string {
 /** O app já está sendo usado instalado (janela própria, sem a barra do navegador). */
 export function isRunningInstalled(): boolean {
   if (typeof window === "undefined") return false;
+  if (isDesktopApp()) return true; // dentro do app Tauri/Electron: já é um app instalado
   const standaloneIos = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   return standaloneIos || window.matchMedia?.("(display-mode: standalone)").matches === true;
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>O Sirius-call usa o microfone para você falar nas chamadas.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>O Sirius-call usa a câmera para você aparecer nas chamadas.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>O Sirius-call captura o áudio do sistema para compartilhar o som da sua tela.</string>
+  </dict>
+</plist>

@@ -1,0 +1,113 @@
+# Instaladores do app desktop em Tauri (Windows .msi, macOS .dmg, Linux .AppImage e .deb) e rascunho de Release no GitHub.
+# Roda ao empurrar uma tag `v*` (ex.: v0.1.0) ou à mão (Actions -> "Tauri desktop" -> Run workflow).
+# O app Electron (`desktop/`) NÃO é compilado aqui. Segredos e passo a passo: DEPLOY.md, "App desktop em Tauri".
+name: Tauri desktop
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # criar o rascunho de Release e anexar os instaladores
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-13
+            args: "--target x86_64-apple-darwin"
+          - platform: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    env:
+      # O servidor que o app abre por padrão (tem de bater com tauri/capabilities/remote.json). Opcional: sem isso vale o padrão de tauri/src/config.rs.
+      SIRIUS_DEFAULT_URL: ${{ vars.SIRIUS_DEFAULT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependências do Linux (WebKitGTK e bandeja)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri -> target
+
+      - name: Instalar o Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      # Atualizador: só liga se os dois segredos existirem. A chave PÚBLICA vai para a configuração (é pública, não é segredo
+      # de verdade; fica em "Variables" ou "Secrets" por comodidade); a chave PRIVADA assina o pacote.
+      - name: Preparar o atualizador
+        id: updater
+        shell: bash
+        env:
+          PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          PRIVATE: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$PUBKEY" ] && [ -n "$PRIVATE" ]; then
+            node -e '
+              const fs = require("fs");
+              const file = "tauri/tauri.updater.conf.json";
+              const conf = JSON.parse(fs.readFileSync(file, "utf8"));
+              conf.plugins.updater.pubkey = process.env.PUBKEY;
+              conf.plugins.updater.endpoints = ["https://github.com/" + process.env.GITHUB_REPOSITORY + "/releases/latest/download/latest.json"];
+              fs.writeFileSync(file, JSON.stringify(conf, null, 2));
+            '
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Atualizador desligado: faltam TAURI_UPDATER_PUBKEY e/ou TAURI_SIGNING_PRIVATE_KEY."
+          fi
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Assinatura do pacote de atualização.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # macOS: assinatura e notarização (Apple Developer). Sem estes segredos o .dmg sai sem assinatura.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Windows: com certificado EV em nuvem (Azure Trusted Signing, DigiCert KeyLocker...) a assinatura é feita por um
+          # `signCommand` em tauri.conf.json -> bundle.windows (veja DEPLOY.md). O .msi sem assinatura abre o aviso do SmartScreen.
+        with:
+          projectPath: tauri
+          tauriScript: cargo tauri
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: "Sirius-call ${{ github.ref_name }}"
+          releaseBody: "Instaladores do Sirius-call desktop. Veja DEPLOY.md para instalar e atualizar."
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: ${{ steps.updater.outputs.enabled == 'true' }}
+          args: ${{ matrix.args }} ${{ steps.updater.outputs.enabled == 'true' && '--config tauri.updater.conf.json' || '' }}
+
+      # Sem tag (execução manual), o Release não é criado: guarda os instaladores como artefatos do workflow.
+      - name: Guardar instaladores (execução manual)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sirius-call-${{ matrix.platform }}
+          path: |
+            tauri/target/**/release/bundle/msi/*.msi
+            tauri/target/**/release/bundle/dmg/*.dmg
+            tauri/target/**/release/bundle/appimage/*.AppImage
+            tauri/target/**/release/bundle/deb/*.deb
+          if-no-files-found: warn

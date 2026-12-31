@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useAppDownloads } from "../../hooks/useDesktopDownload";
 import { useInstallApp } from "../../hooks/useInstallApp";
 import { getAndroidBridge } from "../../lib/android";
-import { getDesktopBridge } from "../../lib/desktop";
+import { getTauriBridge, isDesktopApp } from "../../lib/desktop";
+import DesktopOptions from "./DesktopOptions";
 import { platformOf, readSupportEnv } from "../../lib/screenShare/support";
 import { DownloadIcon } from "../icons";
 
@@ -28,8 +29,14 @@ export default function GetAppSection({ variant }: GetAppSectionProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Dentro do app de computador ou do app Android: já é o app.
-  if (getDesktopBridge() !== null || getAndroidBridge() !== null) {
-    return full ? <p className="text-sm text-gray-300">Você já está usando o app do Sirius-call.</p> : null;
+  if (isDesktopApp() || getAndroidBridge() !== null) {
+    if (!full) return null;
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-gray-300">Você já está usando o app do Sirius-call.</p>
+        {getTauriBridge() !== null && <DesktopOptions />}
+      </div>
+    );
   }
 
   const platform = platformOf(readSupportEnv());

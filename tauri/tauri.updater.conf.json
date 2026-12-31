@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "COLE_AQUI_A_CHAVE_PUBLICA_DO_TAURI_SIGNER",
+      "endpoints": ["https://github.com/SEU-USUARIO/SEU-REPOSITORIO/releases/latest/download/latest.json"]
+    }
+  }
+}

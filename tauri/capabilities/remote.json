@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote",
+  "description": "O site do servidor Sirius-call. Se o seu servidor não for este endereço, troque a URL aqui e em src/config.rs antes de compilar.",
+  "windows": ["main"],
+  "local": false,
+  "remote": { "urls": ["https://sirius-call.onrender.com/*"] },
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-desktop-bridge",
+    "allow-show-notification",
+    "allow-set-tray-presence",
+    "allow-set-window-state",
+    "allow-register-protocol",
+    "allow-request-permissions",
+    "allow-take-pending-deep-link",
+    "allow-get-autostart",
+    "allow-set-autostart",
+    "allow-check-updates",
+    "allow-install-update",
+    "allow-start-screen-share-loopback",
+    "allow-stop-screen-share-loopback"
+  ]
+}

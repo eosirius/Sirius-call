@@ -138,6 +138,31 @@ O aviso só sai para quem **não** está com o app aberto, nunca para o autor, e
 
 Depois que o servidor estiver no ar (Caminho A ou B), dá para gerar o instalador do app desktop: veja "App desktop (Electron)" no README. Preencha `siriusDefaultServer` em `desktop/package.json` com o endereço público (`https://...`) antes de rodar `npm run desktop:dist`, e mande o `.exe` de `desktop/release/` para os amigos. O deploy no Render **não** inclui nem compila o Electron.
 
+## App desktop em Tauri (substituto do Electron, em teste)
+
+O app em `tauri/` abre o mesmo site do servidor (como o Electron), mas é um programa pequeno em Rust com o navegador do próprio sistema, e traz o que o Electron faz mal: **aviso nativo do sistema**, **ícone na bandeja** (fechar a janela só a esconde), **atualização automática** e o atalho **`sirius-call://`**. O deploy no Render **não** instala nem compila nada disso, e o Electron (`desktop/`) continua como está até você validar o Tauri.
+
+**Testar no seu computador** (uma vez: instale o [Rust](https://rustup.rs) e, no Windows, o "Microsoft C++ Build Tools"; depois `cargo install tauri-cli --version "^2" --locked`):
+
+1. `npm run dev` na raiz (sobe o site de desenvolvimento) e, em outro terminal, `npm run tauri:dev`. A janela abre `http://localhost:5173`.
+2. Instalador de verdade: `npm run tauri:build`. Saem em `tauri/target/release/bundle/` (`msi/`, `dmg/`, `appimage/`, `deb/`, conforme o sistema).
+3. O servidor padrão é `https://sirius-call.onrender.com`. Para outro endereço, troque a URL em **dois** lugares e recompile: `tauri/capabilities/remote.json` (é ela que libera o site a usar os recursos nativos) e `FALLBACK_SERVER` em `tauri/src/config.rs` (ou defina `SIRIUS_DEFAULT_URL` ao compilar). Em "Trocar servidor" (menu da bandeja) dá para abrir outro endereço, mas ele só ganha os recursos nativos se constar na capability.
+
+**Gerar os instaladores no GitHub** (`.github/workflows/tauri.yml`): empurre uma tag (`git tag v0.1.0 && git push --tags`) ou rode o workflow à mão em **Actions → Tauri desktop**. Com tag, ele cria um **rascunho de Release** com `.msi`, `.dmg`, `.AppImage` e `.deb`; sem tag, os arquivos ficam como artefatos do workflow. A versão do app vem de `tauri/tauri.conf.json` e `tauri/Cargo.toml`: suba as duas antes da tag.
+
+**Atualização automática** (opcional; sem isto o app funciona, só não se atualiza):
+1. Gere o par de chaves **uma vez**: `cargo tauri signer generate -w ~/.tauri/sirius-call.key`. Guarde o arquivo e a senha em local seguro: sem a chave privada você não consegue publicar atualizações que os apps aceitem.
+2. No GitHub → Settings → Secrets and variables → Actions, crie os segredos `TAURI_SIGNING_PRIVATE_KEY` (conteúdo do arquivo da chave privada), `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` e `TAURI_UPDATER_PUBKEY` (o texto da chave **pública**, arquivo `.key.pub`).
+3. Publique o rascunho de Release (o workflow anexa o `latest.json`). O app procura atualização ao abrir e a cada 4 horas, mostra "Nova versão disponível" e só instala pacote com assinatura válida. Vale também o botão **Procurar atualizações** em Configurações → Aplicativo.
+
+**Assinatura de código** (sem ela o Windows mostra o aviso do SmartScreen e o macOS recusa abrir o app):
+- **macOS**: conta Apple Developer. Crie os segredos `APPLE_CERTIFICATE` (certificado "Developer ID Application" em base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (senha de app) e `APPLE_TEAM_ID`. O Tauri assina e notariza sozinho.
+- **Windows**: certificado EV. Os certificados EV de hoje ficam em token ou em nuvem, então a assinatura é feita por um `signCommand` em `tauri/tauri.conf.json` → `bundle.windows` (Azure Trusted Signing, DigiCert KeyLocker ou o `signtool` da sua empresa). Isto não está configurado: depende do serviço que você contratar.
+
+**Atalho `sirius-call://`**: `sirius-call://join/<id do canal>`, `sirius-call://stage/<id do canal>` e `sirius-call://call/<id do amigo>`. O app **sempre pergunta** antes de entrar ou ligar (qualquer site pode disparar esses links). O instalador registra o atalho; em `tauri:dev` o app o registra sozinho.
+
+**Pontos a validar na primeira vez**: aviso nativo com a janela escondida (no Windows, em `tauri:dev` o remetente aparece como "PowerShell"; instalado, aparece como Sirius-call); microfone e câmera (o navegador embutido pergunta na hora de usar; no macOS o sistema pergunta uma vez); compartilhar tela (WebView2 sim; WebKitGTK e WKWebView dependem da versão do sistema). O áudio do sistema na transmissão ainda é experimental (veja `tauri/README.md`).
+
 ## Botão de baixar o app no site
 
 O site pode oferecer, na tela de entrada e em **Configurações → Aplicativo**, o botão **Baixar para Windows** (no computador) e **Instalar no celular** (no Android). O segundo não precisa de nada: funciona sozinho depois do deploy. O primeiro precisa que você diga ao servidor onde está o instalador:

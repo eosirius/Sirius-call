@@ -22,6 +22,8 @@
     "desktop:pack": "npm run pack --prefix desktop",
     "desktop:dist": "npm run dist --prefix desktop",
     "desktop:typecheck": "npm run typecheck --prefix desktop",
+    "tauri:dev": "cd tauri && cargo tauri dev --config tauri.dev.conf.json",
+    "tauri:build": "cd tauri && cargo tauri build",
     "check:secrets": "node scripts/check-secrets.mjs",
     "vapid:generate": "node scripts/generate-vapid.mjs"
   },

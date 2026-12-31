@@ -11,6 +11,7 @@ import { useChat } from "./hooks/useChat";
 import AuthPage from "./pages/AuthPage";
 import JoinPage from "./pages/JoinPage";
 import ThemeChoicePage from "./pages/ThemeChoicePage";
+import DesktopIntegration from "./components/DesktopIntegration";
 import SplashScreen from "./components/SplashScreen";
 
 // A chamada (LiveKit, grade de vídeo, filtro de ruído) é a parte mais pesada do app. Só baixa depois do login.
@@ -149,21 +150,36 @@ function SignedInShell({ user, session, setSession, notice, setNotice }: ShellPr
     setSession(null);
   }
 
+  // Links `sirius-call://`, status e avisos do app Tauri. Fica fora do if abaixo para não reiniciar ao entrar numa sala.
+  const joinFromDesktop = async (target: JoinTarget) => {
+    if (session) await handleSwitch(target);
+    else setSession(await fetchToken(target));
+  };
+  const desktop = <DesktopIntegration onJoin={joinFromDesktop} />;
+
   if (!session) {
-    return <JoinPage user={user} onJoin={setSession} notice={notice} onNoticeShown={() => setNotice(null)} />;
+    return (
+      <>
+        <JoinPage user={user} onJoin={setSession} notice={notice} onNoticeShown={() => setNotice(null)} />
+        {desktop}
+      </>
+    );
   }
 
   return (
-    <Suspense fallback={<SplashScreen label="Entrando na chamada..." />}>
-      <RoomPage
-        // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
-        key={session.room}
-        session={session}
-        user={user}
-        onLeave={() => void leaveRoom()}
-        onDisconnected={handleDisconnected}
-        onSwitch={handleSwitch}
-      />
-    </Suspense>
+    <>
+      <Suspense fallback={<SplashScreen label="Entrando na chamada..." />}>
+        <RoomPage
+          // Muda a "key" ao trocar de sala, o que recria a conexão do zero com o token novo.
+          key={session.room}
+          session={session}
+          user={user}
+          onLeave={() => void leaveRoom()}
+          onDisconnected={handleDisconnected}
+          onSwitch={handleSwitch}
+        />
+      </Suspense>
+      {desktop}
+    </>
   );
 }

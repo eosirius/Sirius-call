@@ -187,6 +187,10 @@ Atenção no app desktop do Windows: com a opção "Sem borda amarela" ligada, *
 
 Sons curtos de "cristal", gerados na hora pelo navegador (Web Audio; nenhum arquivo de áudio): entrar na chamada, sair, alguém entrar ou sair, mutar/desmutar o microfone, ensurdecer/voltar a ouvir e iniciar/encerrar o compartilhamento de tela. Em **Configurações → Áudio e vídeo → Efeitos sonoros** dá para silenciar tudo, ajustar o volume e ouvir um exemplo. Saem pelo mesmo fone/caixa escolhido para a chamada. Quem já estava na sala quando você entra não dispara o som de "alguém entrou".
 
+## App desktop em Tauri (em teste)
+
+A pasta `tauri/` tem uma segunda versão do app desktop, em Rust (Tauri 2), bem menor e mais leve que o Electron, com **aviso nativo do sistema**, **ícone na bandeja** (fechar a janela só a esconde), **atualização automática** e o atalho `sirius-call://`. Ela abre o mesmo site do servidor. O Electron abaixo continua como está até você validar o Tauri. Testar: `npm run dev` e, em outro terminal, `npm run tauri:dev` (precisa do Rust e do `cargo install tauri-cli --version "^2" --locked`). Instaladores, atualização e assinatura: `DEPLOY.md`, seção "App desktop em Tauri".
+
 ## App desktop (Electron)
 
 O app desktop fica na pasta `desktop/` e **abre o seu servidor Sirius-call** numa janela própria: login, grupos, convites e avatares são exatamente os mesmos da versão web (e atualizam junto com o servidor, sem reinstalar). O que o desktop acrescenta:

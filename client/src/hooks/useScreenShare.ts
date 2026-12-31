@@ -4,6 +4,7 @@ import { RoomEvent, Track, type LocalTrackPublication } from "livekit-client";
 import { fetchScreenToken } from "../lib/api";
 import { ANDROID_SCREEN_EVENT, getAndroidBridge, readAndroidScreenState, type AndroidScreenEventDetail, type AndroidScreenState } from "../lib/android";
 import { getDesktopBridge, type ScreenSelection } from "../lib/desktop";
+import { loopbackEnabled, startLoopbackTrack, stopLoopbackTrack } from "../lib/desktop/loopback";
 import { looksLikeInstantRefusal, readSupportEnv, screenShareSupport, unsupportedMessage } from "../lib/screenShare/support";
 import { buildScreenShareOptions } from "../lib/screenShare/options";
 import { playSound } from "../lib/sounds/engine";
@@ -79,6 +80,7 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, 
   useEffect(() => {
     function handleUnpublished(publication: LocalTrackPublication) {
       if (publication.source !== Track.Source.ScreenShare) return;
+      void stopLoopbackTrack(); // app Tauri: solta a captura do áudio do sistema (no-op fora dele)
       const audio = localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
       if (audio?.track) {
         void localParticipant.unpublishTrack(audio.track, true);
@@ -95,6 +97,14 @@ export function useScreenShare({ preset = DEFAULT_SCREEN_SHARE_PRESET, onError, 
     async (audio = true) => {
       const { capture, publish } = buildScreenShareOptions(preset, { audio });
       await localParticipant.setScreenShareEnabled(true, capture, publish);
+      // App Tauri (Windows, experimental, desligado por padrão): se o navegador embutido não trouxe o áudio do sistema,
+      // publica o que o app capturou por conta própria.
+      if (audio && loopbackEnabled() && !localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)?.track) {
+        const track = await startLoopbackTrack();
+        if (track) {
+          await localParticipant.publishTrack(track, { source: Track.Source.ScreenShareAudio, name: "screen_share_audio" }).catch(() => undefined);
+        }
+      }
     },
     [localParticipant, preset]
   );

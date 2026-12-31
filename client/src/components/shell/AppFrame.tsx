@@ -144,6 +144,13 @@ export default function AppFrame(props: AppFrameProps) {
     if (!managingAllowed) setManaging(false);
   }, [managingAllowed]);
 
+  // O app desktop (Tauri) pede "Nova chamada" pelo menu da bandeja: abre a janela de sala rápida.
+  useEffect(() => {
+    const open = () => setQuickRoomOpen(true);
+    window.addEventListener("sirius:new-call", open);
+    return () => window.removeEventListener("sirius:new-call", open);
+  }, []);
+
   const actions: FrameActions = {
     openPalette: () => setPaletteOpen(true),
     toggleMembers,
